@@ -3156,6 +3156,71 @@
         }
       }
     },
+    "/api/flows/templates": {
+      "get": {
+        "tags": [
+          "flows"
+        ],
+        "summary": "Flow Templates",
+        "description": "Flows to start from: Kometa's award collections.",
+        "operationId": "flow_templates_api_flows_templates_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FlowTemplates"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/flows/templates/{key}": {
+      "post": {
+        "tags": [
+          "flows"
+        ],
+        "summary": "Create From Template",
+        "description": "A new flow from a template, as a dry run like every new flow.",
+        "operationId": "create_from_template_api_flows_templates__key__post",
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FlowView"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/flows/check": {
       "post": {
         "tags": [
@@ -4713,6 +4778,44 @@
               "type": "string",
               "default": "",
               "title": "Path"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/img/plex-collection/{rating_key}": {
+      "get": {
+        "summary": "Plex Collection Image",
+        "description": "What Plex shows for a collection (franchises, others): read from Plex, not from the page.",
+        "operationId": "plex_collection_image_img_plex_collection__rating_key__get",
+        "parameters": [
+          {
+            "name": "rating_key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Rating Key"
             }
           }
         ],
@@ -7964,6 +8067,54 @@
           "pages"
         ],
         "title": "FlowRunsPage"
+      },
+      "FlowTemplate": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "title": "Key"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description"
+          },
+          "library": {
+            "type": "string",
+            "enum": [
+              "movie",
+              "show"
+            ],
+            "title": "Library"
+          }
+        },
+        "type": "object",
+        "required": [
+          "key",
+          "name",
+          "description",
+          "library"
+        ],
+        "title": "FlowTemplate"
+      },
+      "FlowTemplates": {
+        "properties": {
+          "templates": {
+            "items": {
+              "$ref": "#/components/schemas/FlowTemplate"
+            },
+            "type": "array",
+            "title": "Templates"
+          }
+        },
+        "type": "object",
+        "required": [
+          "templates"
+        ],
+        "title": "FlowTemplates"
       },
       "FlowTitle": {
         "properties": {

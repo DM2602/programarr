@@ -1050,6 +1050,17 @@ class FlowCreate(Body):
     schedule: str | None = None
 
 
+class FlowTemplate(Model):
+    key: str
+    name: str
+    description: str
+    library: Literal["movie", "show"]
+
+
+class FlowTemplates(Model):
+    templates: list[FlowTemplate]
+
+
 class FlowUpdate(Body):
     """Only the fields sent change. schedule null (or empty) means manual."""
     name: str | None = None

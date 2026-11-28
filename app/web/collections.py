@@ -13,7 +13,7 @@ from ..posters import refsign
 from ..posters.sources import tpdb
 from ..posters.sources.base import SourceError
 from .common import start_job
-from .images import plex_image_url
+from .images import plex_collection_image_url
 from .schemas import (
     CollectionDetail,
     CollectionImages,
@@ -116,7 +116,7 @@ async def other_collections():
     except PlexError as exc:
         return {"collections": [], "error": str(exc)}
     for row in found:
-        row["image"] = plex_image_url(row.pop("thumb"))
+        row["image"] = plex_collection_image_url(row["key"], row.pop("thumb"))
     return {"collections": found, "error": None}
 
 

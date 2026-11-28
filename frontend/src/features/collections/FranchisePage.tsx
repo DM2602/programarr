@@ -12,6 +12,7 @@ import { useToast } from "../../components/Toasts";
 import { Card, Empty, Loading, Notice, PageHeader, Spinner } from "../../components/ui";
 import { plural, timeAgo } from "../../lib/format";
 import { useDebounced } from "../../lib/useDebounced";
+import { useLeaveGuard } from "../../lib/useLeaveGuard";
 import { useTitle } from "../../lib/useTitle";
 import { ChosenFooter, FileTab, ImageChoice, LinkTab, type Chosen } from "../posters/Picker";
 import { FranchiseBadge } from "./Franchises";
@@ -162,6 +163,8 @@ function Editor({ franchise }: { franchise: Detail }) {
   const proposal = useMemo(() => findImage(backgrounds.data, backgrounds.data?.proposal), [backgrounds.data]);
   const background = chosen?.image ?? (proposed ? proposal : null);
   const changed = title !== initialTitle || size !== initialSize || !!chosen || proposed;
+  const [applying, setApplying] = useState(false);
+  useLeaveGuard(changed && !applying, "Leave without applying?");
   const atDefaults = title === franchise.auto_title && size === null && !chosen && (franchise.background_auto || proposed);
 
   const query = new URLSearchParams({ title: typedTitle });
@@ -176,17 +179,23 @@ function Editor({ franchise }: { franchise: Detail }) {
     setProposed(!franchise.background_auto);
   };
 
-  const apply = () =>
-    run(
-      () =>
-        unwrap(
-          api.POST("/api/franchises/{franchise_id}/apply", {
-            params: { path: { franchise_id: franchise.id } },
-            body: { title: title.trim() ? title : null, size, background: chosen?.image.token ?? null, proposal: proposed && !chosen },
-          }),
-        ),
-      "Setting poster…",
-    );
+  const apply = async () => {
+    setApplying(true);
+    try {
+      await run(
+        () =>
+          unwrap(
+            api.POST("/api/franchises/{franchise_id}/apply", {
+              params: { path: { franchise_id: franchise.id } },
+              body: { title: title.trim() ? title : null, size, background: chosen?.image.token ?? null, proposal: proposed && !chosen },
+            }),
+          ),
+        "Setting poster…",
+      );
+    } finally {
+      setApplying(false);
+    }
+  };
 
   const keep = async () => {
     try {

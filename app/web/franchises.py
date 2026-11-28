@@ -11,7 +11,7 @@ from ..plex import PlexError
 from ..posters import refsign
 from ..posters.sources.base import SOURCE_NAMES, SourceError
 from .common import start_job
-from .images import plex_image_url
+from .images import plex_collection_image_url
 from .schemas import (
     FranchiseApply,
     FranchiseBackgrounds,
@@ -38,7 +38,7 @@ def _libraries() -> dict[str, str]:
 def _image(row: dict, status: str) -> str:
     if status != "plex" and row["render_key"]:
         return f"/img/franchise/{row['id']}?v={row['render_key']}"
-    return plex_image_url(row["plex_thumb"])
+    return plex_collection_image_url(row["plex_key"], row["plex_thumb"])
 
 
 def _brief(row: dict, label: str, libraries: dict[str, str]) -> dict:
@@ -81,7 +81,7 @@ def _detail(row: dict) -> dict:
         "background_source": SOURCE_NAMES.get(ref.source, ref.source) if ref else None,
         "background_auto": bool(row["background_auto"]),
         "poster": f"/img/franchise/{row['id']}?size=large&v={row['render_key']}" if row["render_key"] else None,
-        "plex_image": plex_image_url(row["plex_thumb"]),
+        "plex_image": plex_collection_image_url(row["plex_key"], row["plex_thumb"]),
         "tmdb_url": f"https://www.themoviedb.org/collection/{row['tmdb_id']}" if row["tmdb_id"] else None,
         "in_plex": bool(row["in_plex"]),
     }

@@ -325,6 +325,10 @@ export function useFranchiseLayout(id: number, title: string, size: number | nul
   });
 }
 
+export function useFlowTemplates() {
+  return useQuery({ queryKey: ["flow-templates"], queryFn: () => unwrap(api.GET("/api/flows/templates")), staleTime: Infinity });
+}
+
 export function useQueue() {
   return useQuery({ queryKey: ["queue"], queryFn: () => unwrap(api.GET("/api/queue")) });
 }

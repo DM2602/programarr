@@ -3,8 +3,10 @@
 Each sync with Plex lists them in the selected movie libraries. A new franchise gets a proposal: a textless
 poster from TMDB as background (the collection's or one of its movies'), the series' name and the label
 (franchise_poster draws it). With automation on it goes to Plex right away, otherwise it waits under
-Collections › Franchises for Apply. A franchise whose poster was chosen or uploaded in Plex keeps it (Plex
-poster), and so does one whose poster is changed in Plex later, until a poster from here is applied by hand.
+Collections › Franchises for Apply. The franchises a library already has when Programarr first lists them
+wait for Apply (or Apply all) even with automation on: only those Plex makes later are set by themselves.
+A franchise whose poster was chosen or uploaded in Plex keeps it (Plex poster), and so does one whose poster
+is changed in Plex later, until a poster from here is applied by hand.
 """
 from __future__ import annotations
 
@@ -151,6 +153,12 @@ def review_count() -> int:
     return counts()["review"] if enabled() else 0
 
 
+def automatic_allowed(row: dict) -> bool:
+    """Automation may set this franchise's poster: Plex made it after Programarr first listed the library, or
+    a poster from here was applied to it before."""
+    return bool(row["applied_at"]) or not row["existing"]
+
+
 # -- Plex -------------------------------------------------------------------------------------------
 
 async def _kept_in_plex(plex: Plex, rating_key: str) -> bool:
@@ -176,10 +184,16 @@ async def refresh(plex: Plex | None = None) -> list[dict]:
     now = db.now()
     existing = {(row["guid"], row["library_key"]): row for row in database.query("SELECT * FROM franchises")}
     seen: set[tuple[str, str]] = set()
+    first_listed = dict(settings.get("franchise_libraries") or {})
     for lib in poster_library.libraries(enabled_only=True):
         if lib["type"] != "movie":
             continue
-        for meta in await plex.collections(lib["key"]):
+        collections = await plex.collections(lib["key"])
+        first = lib["key"] not in first_listed  # what is there now was there before Programarr: Apply by hand
+        if first:
+            first_listed[lib["key"]] = now
+            settings.set("franchise_libraries", first_listed)
+        for meta in collections:
             if not automatic(meta) or not meta.get("ratingKey"):
                 continue
             key = (str(meta["guid"]), lib["key"])
@@ -196,9 +210,9 @@ async def refresh(plex: Plex | None = None) -> list[dict]:
             mode = "plex" if await _kept_in_plex(plex, values["plex_key"]) else "auto"
             database.execute(
                 "INSERT INTO franchises (guid, library_key, plex_key, title, plex_thumb, item_count, in_plex, mode, "
-                "created_at, seen_at) VALUES (?,?,?,?,?,?,1,?,?,?)",
+                "existing, created_at, seen_at) VALUES (?,?,?,?,?,?,1,?,?,?,?)",
                 (key[0], lib["key"], values["plex_key"], values["title"], values["plex_thumb"], values["item_count"],
-                 mode, now, now))
+                 mode, int(first), now, now))
             event("info", "collections", f"New franchise in Plex: {values['title']}"
                   + (" (poster from Plex kept)" if mode == "plex" else ""))
     for key, row in existing.items():
@@ -582,8 +596,9 @@ async def sync() -> dict:
             continue
         if status == "failed" and (row["tried_at"] or 0) > now - RETRY_SECONDS:
             continue
+        automatic = automation and automatic_allowed(row)
         drawn = row["render_key"] and row["render_key"] == render_key(row, label) and poster_path(row["id"]).exists()
-        if drawn and not automation:
+        if drawn and not automatic:
             continue
         if budget <= 0:
             break
@@ -592,7 +607,7 @@ async def sync() -> dict:
         async with _lock(row["id"]):
             fresh = get(row["id"])
             try:
-                if automation:
+                if automatic:
                     await _upload(fresh, plex, automatic=True)
                     result["applied"] += 1
                 else:

@@ -40,6 +40,15 @@ def plex_image_url(path: str | None) -> str:
     return "/img/plex"
 
 
+def plex_collection_image_url(rating_key: str | None, thumb: str | None = None) -> str:
+    """What Plex shows for a collection, read there when the page asks: its poster (also one Plex' agent only
+    refers to by address), else the composite. The thumb only makes the address new when the poster changes."""
+    if not rating_key or not str(rating_key).isdigit():
+        return "/img/plex"
+    stamp = hashlib.sha1(str(thumb or "").encode("utf-8")).hexdigest()[:10]
+    return f"/img/plex-collection/{rating_key}?v={stamp}"
+
+
 def _kind(data: bytes) -> str:
     if data[:3] == b"\xff\xd8\xff":
         return "image/jpeg"
@@ -151,7 +160,7 @@ async def archive_image(history_id: int):
     return FileResponse(thumb, media_type="image/jpeg", headers=HEADERS)
 
 
-async def _plex_thumb(path: str) -> Response:
+async def _plex_thumb_bytes(path: str) -> bytes | None:
     """A Plex poster or composite through Plex' photo transcoder, else read whole and made small here."""
     key = f"plexthumb:{path}"
     data = cache.image_get(key)
@@ -166,9 +175,66 @@ async def _plex_thumb(path: str) -> Response:
                 whole, _ = await plex.image(path)
                 data = await asyncio.to_thread(imaging.thumbnail, whole, 420)
             except (PlexError, imaging.ImageError):
-                return placeholder()
+                return None
         cache.image_put(key, data)
-    return Response(data, media_type=_kind(data), headers=HEADERS)
+    return data
+
+
+async def _plex_thumb(path: str) -> Response:
+    data = await _plex_thumb_bytes(path)
+    return Response(data, media_type=_kind(data), headers=HEADERS) if data else placeholder()
+
+
+async def _whole_thumb_bytes(path: str) -> bytes | None:
+    """An image Plex refers to by address (an agent's poster) or by a file path: read whole, made small here."""
+    key = f"plexwhole:{path}"
+    data = cache.image_get(key)
+    if data is None:
+        try:
+            whole, _ = await Plex.from_settings().image(path)
+            data = await asyncio.to_thread(imaging.thumbnail, whole, 420)
+        except (PlexError, imaging.ImageError):
+            return None
+        cache.image_put(key, data)
+    return data
+
+
+async def collection_thumb_bytes(rating_key: str, meta: dict | None = None) -> bytes | None:
+    """What Plex shows for a collection: its poster, also one Plex' agent refers to by address; else the
+    composite of the first titles; as a last resort the poster Plex marks as selected."""
+    plex = Plex.from_settings()
+    if meta is None:
+        try:
+            meta = await plex.collection(rating_key)
+        except PlexError:
+            return None
+    if not meta:
+        return None
+    updated = meta.get("updatedAt")
+    candidates = [meta.get("thumb"), meta.get("composite"),
+                  f"/library/collections/{rating_key}/composite/{updated}" if updated else None]
+    for path in (str(candidate or "") for candidate in candidates):
+        local = path.split("?", 1)[0]
+        if local and _PLEX_IMAGE.match(local):
+            data = await _plex_thumb_bytes(local)
+        elif path.startswith(("http://", "https://")):
+            data = await _whole_thumb_bytes(path)
+        else:
+            continue
+        if data:
+            return data
+    try:
+        posters = await plex.posters(rating_key)
+    except PlexError:
+        return None
+    for poster in posters:
+        if poster["selected"]:
+            for path in dict.fromkeys(item for item in (poster["thumb"], poster["key"]) if item):
+                if path.startswith(("http://", "https://", f"/library/metadata/{rating_key}/")):
+                    data = await _whole_thumb_bytes(path)
+                    if data:
+                        return data
+    return None
 
 
 @router.get("/img/plex")
@@ -176,6 +242,15 @@ async def plex_image(path: str = ""):
     if not _PLEX_IMAGE.match(path):
         return placeholder()
     return await _plex_thumb(path)
+
+
+@router.get("/img/plex-collection/{rating_key}")
+async def plex_collection_image(rating_key: str):
+    """What Plex shows for a collection (franchises, others): read from Plex, not from the page."""
+    if not rating_key.isdigit():
+        return placeholder()
+    data = await collection_thumb_bytes(rating_key)
+    return Response(data, media_type=_kind(data), headers=HEADERS) if data else placeholder()
 
 
 @router.get("/img/collection/{collection_id}")
@@ -198,14 +273,8 @@ async def collection_image(collection_id: int):
         return Response(thumb, media_type="image/jpeg", headers=HEADERS)
     if not row["plex_key"]:
         return placeholder()
-    try:
-        meta = await Plex.from_settings().collection(row["plex_key"])
-    except PlexError:
-        return placeholder()
-    path = (meta or {}).get("thumb") or (meta or {}).get("composite")
-    if not path or not _PLEX_IMAGE.match(path):
-        return placeholder()
-    return await _plex_thumb(path)
+    data = await collection_thumb_bytes(str(row["plex_key"]))
+    return Response(data, media_type=_kind(data), headers=HEADERS) if data else placeholder()
 
 
 @router.get("/img/tmdb/{name}")

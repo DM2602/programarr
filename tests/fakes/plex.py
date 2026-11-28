@@ -211,6 +211,8 @@ class FakePlex:
         section = self.sections[collection["section"]]
         thumb = (f"/library/metadata/{collection['ratingKey']}/thumb/{collection['thumb_ts']}" if collection["poster"]
                  else f"/library/collections/{collection['ratingKey']}/composite/{collection['updatedAt']}")
+        if collection.get("remote_thumb") and collection["selected"] == "agent":
+            thumb = collection["remote_thumb"]  # Plex only refers to the agent's poster by its address
         return {
             "Field": [{"name": name, "locked": True} for name in sorted(collection["locked"])],
             "ratingKey": collection["ratingKey"], "key": f"/library/collections/{collection['ratingKey']}/children",

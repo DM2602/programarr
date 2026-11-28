@@ -123,17 +123,30 @@ async def test_new_franchise_waits_for_apply(series):
 async def test_automation_kept_posters_and_changes_in_plex(series):
     world = series
     settings.set("automation", True)
-    # A poster uploaded in Plex by hand stays (Dune).
-    dune = world.plex.add_collection("1", "Dune Filmreihe", [world.keys["Dune"]], automatic=True)
-    world.plex.upload_collection_poster(dune, poster_for("own dune"))
+    agent = world.plex.collections[world.mission]["poster"]
+    # What a library has when Programarr first lists it waits for Apply, even with automation on.
     result = await tasks.sync_and_process()
-    assert result["franchises"]["applied"] == 1
-    assert franchise("Dune Filmreihe")["mode"] == "plex"
-    assert world.plex.collections[dune]["poster"] == poster_for("own dune")
-    row = franchise("Mission: Impossible Filmreihe")
-    assert franchises.state(row) == "applied"
-    assert world.discord.titles() == ["Poster for Mission Impossible"]
+    assert result["franchises"]["applied"] == 0 and result["franchises"]["prepared"] == 1
+    assert franchises.state(franchise("Mission: Impossible Filmreihe")) == "review"
+    assert world.plex.collections[world.mission]["poster"] == agent
+    assert world.discord.titles() == []
+    assert franchise("Mission: Impossible Filmreihe")["existing"] == 1
 
+    # Franchises Plex makes later get their poster right away; one with a poster uploaded in Plex keeps it.
+    dune = world.plex.add_collection("1", "Dune Filmreihe", [world.keys["Dune"]], automatic=True)
+    own = world.plex.add_collection("1", "Alien Filmreihe", [world.keys["Dune"]], automatic=True)
+    world.plex.upload_collection_poster(own, poster_for("own alien"))
+    result = await franchises.sync()
+    assert result["applied"] == 1
+    assert franchises.state(franchise("Dune Filmreihe")) == "applied"
+    assert world.plex.collections[dune]["poster"] == franchises.poster_path(franchise("Dune Filmreihe")["id"]).read_bytes()
+    assert franchise("Alien Filmreihe")["mode"] == "plex"
+    assert world.plex.collections[own]["poster"] == poster_for("own alien")
+    assert world.discord.titles() == ["Poster for Dune"]
+    assert franchises.state(franchise("Mission: Impossible Filmreihe")) == "review"  # still waiting
+
+    # Applied by hand once, it follows along from then on.
+    await franchises.apply(franchise("Mission: Impossible Filmreihe")["id"])
     # Plex makes the collection again (new key, same guid): the poster goes to the new one.
     del world.plex.collections[world.mission]
     again = world.plex.add_collection("1", "Mission: Impossible Filmreihe",
@@ -162,7 +175,7 @@ async def test_automation_kept_posters_and_changes_in_plex(series):
     del world.plex.collections[again]
     await franchises.refresh()
     assert franchise("Mission: Impossible Filmreihe")["in_plex"] == 0
-    assert [row["title"] for row in franchises.rows()] == ["Dune Filmreihe"]
+    assert [row["title"] for row in franchises.rows()] == ["Alien Filmreihe", "Dune Filmreihe"]
 
 
 async def test_failures(series):
@@ -251,7 +264,8 @@ def test_api(series, client):  # noqa: F811
     assert franchises.stored_ref(row).image_id == "/collection-87359-xx-a.jpg"
 
     kept = client.post(f"/api/franchises/{fid}/keep").json()
-    assert kept["state"] == "plex" and kept["image"].startswith("/img/plex?path=")
+    assert kept["state"] == "plex" and kept["image"].startswith(f"/img/plex-collection/{world.mission}?v=")
+    assert client.get(kept["image"]).headers["content-type"] == "image/jpeg"
     assert client.get("/api/franchises/999").status_code == 404
 
     # Apply all: every franchise waiting for it.

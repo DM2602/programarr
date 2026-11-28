@@ -106,6 +106,7 @@ async def build(world) -> None:
         for n in (1, 2, 3, 4, 5)])
     await build_flows(world)
     await build_collections(world)
+    build_awards(world)
 
 
 TOP10_FLOW = {
@@ -237,6 +238,50 @@ async def build_collections(world) -> None:
         page = tpdb.add_item(name, None, "collection")
         for designer in designers:
             tpdb.add_poster(page, name, designer, None, kind="collection")
+
+
+def build_awards(world) -> None:
+    """Kometa's IMDb award data for the templates under Flows › From template: a few ceremonies with titles of
+    the demo library (Oppenheimer won best picture, Dune and Arrival were nominated, Shōgun won the Emmy);
+    titles TMDB does not know here stay unmatched."""
+    tmdb, awards = world.tmdb, world.awards
+    for kind, tmdb_id, imdb, title, date in [
+        ("movie", 872585, "tt15398776", "Oppenheimer", "2023-07-19"), ("movie", 438631, "tt1160419", "Dune", "2021-09-15"),
+        ("movie", 693134, "tt15239678", "Dune: Part Two", "2024-02-27"), ("movie", 329865, "tt2543164", "Arrival", "2016-11-10"),
+        ("tv", 126308, "tt2788316", "Shōgun", "2024-02-27"), ("tv", 136315, "tt14452776", "The Bear", "2022-06-23"),
+        ("tv", 95396, "tt11280740", "Severance", "2022-02-17"), ("tv", 95480, "tt5875444", "Slow Horses", "2022-04-01"),
+    ]:
+        entry = tmdb.catalog.get(f"{kind}:{tmdb_id}")
+        if entry is not None:
+            entry["imdb"] = imdb
+        else:
+            tmdb.add_title(kind, tmdb_id, title, date, imdb=imdb)
+    oscars = "ev0000003"
+    awards.ceremony(oscars, "2026", "oscar", {
+        "best motion picture of the year": (["tt30144839", "tt31193180"], ["tt30144839"]),
+        "best achievement in directing": (["tt30144839"], ["tt30144839"])})
+    awards.ceremony(oscars, "2025", "oscar", {
+        "best motion picture of the year": (["tt28607951", "tt15239678"], ["tt28607951"]),
+        "best achievement in directing": (["tt28607951"], ["tt28607951"]),
+        "best achievement in visual effects": (["tt15239678"], ["tt15239678"])})
+    awards.ceremony(oscars, "2024", "oscar", {
+        "best motion picture of the year": (["tt15398776", "tt14230458"], ["tt15398776"]),
+        "best achievement in directing": (["tt15398776"], ["tt15398776"])})
+    awards.ceremony(oscars, "2023", "oscar", {"best motion picture of the year": (["tt6710474"], ["tt6710474"])})
+    awards.ceremony(oscars, "2022", "oscar", {
+        "best motion picture of the year": (["tt10366460", "tt1160419"], ["tt10366460"]),
+        "best achievement in cinematography": (["tt1160419"], ["tt1160419"])})
+    awards.ceremony(oscars, "2017", "oscar", {
+        "best motion picture of the year": (["tt4975722", "tt2543164"], ["tt4975722"]),
+        "best achievement in sound editing": (["tt2543164"], ["tt2543164"])})
+    awards.ceremony("ev0000292", "2024", "golden globe", {
+        "best motion picture - drama": (["tt15398776"], ["tt15398776"]),
+        "best director - motion picture": (["tt15398776"], ["tt15398776"])})
+    emmys = "ev0000223"
+    awards.ceremony(emmys, "2025", "primetime emmy", {"outstanding drama series": (["tt31938062", "tt11280740"], ["tt31938062"])})
+    awards.ceremony(emmys, "2024", "primetime emmy", {
+        "outstanding drama series": (["tt2788316", "tt5875444"], ["tt2788316"]),
+        "outstanding comedy series": (["tt11815682", "tt14452776"], ["tt11815682"])})
 
 
 async def build_lists(world) -> None:

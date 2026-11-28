@@ -1335,6 +1335,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/flows/templates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Flow Templates
+         * @description Flows to start from: Kometa's award collections.
+         */
+        get: operations["flow_templates_api_flows_templates_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/flows/templates/{key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create From Template
+         * @description A new flow from a template, as a dry run like every new flow.
+         */
+        post: operations["create_from_template_api_flows_templates__key__post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/flows/check": {
         parameters: {
             query?: never;
@@ -1918,6 +1958,26 @@ export interface paths {
         };
         /** Plex Image */
         get: operations["plex_image_img_plex_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/img/plex-collection/{rating_key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Plex Collection Image
+         * @description What Plex shows for a collection (franchises, others): read from Plex, not from the page.
+         */
+        get: operations["plex_collection_image_img_plex_collection__rating_key__get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3003,6 +3063,25 @@ export interface components {
             page: number;
             /** Pages */
             pages: number;
+        };
+        /** FlowTemplate */
+        FlowTemplate: {
+            /** Key */
+            key: string;
+            /** Name */
+            name: string;
+            /** Description */
+            description: string;
+            /**
+             * Library
+             * @enum {string}
+             */
+            library: "movie" | "show";
+        };
+        /** FlowTemplates */
+        FlowTemplates: {
+            /** Templates */
+            templates: components["schemas"]["FlowTemplate"][];
         };
         /** FlowTitle */
         FlowTitle: {
@@ -7174,6 +7253,57 @@ export interface operations {
             };
         };
     };
+    flow_templates_api_flows_templates_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FlowTemplates"];
+                };
+            };
+        };
+    };
+    create_from_template_api_flows_templates__key__post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FlowView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     check_api_flows_check_post: {
         parameters: {
             query?: never;
@@ -8245,6 +8375,37 @@ export interface operations {
             };
             header?: never;
             path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    plex_collection_image_img_plex_collection__rating_key__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                rating_key: string;
+            };
             cookie?: never;
         };
         requestBody?: never;

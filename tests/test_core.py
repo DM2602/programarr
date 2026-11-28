@@ -249,7 +249,7 @@ def test_scheduler_due(world):
 
 def test_fresh_database_and_backup_before_upgrade(tmp_path, monkeypatch):
     database = db.Database(tmp_path / "programarr.db")
-    assert database.scalar("PRAGMA user_version") == db.SCHEMA_VERSION == 6
+    assert database.scalar("PRAGMA user_version") == db.SCHEMA_VERSION == 7
     database.close()
     # A file from version 1: copied before the migration, data kept, the list and flow tables added.
     path = tmp_path / "old.db"
@@ -259,7 +259,7 @@ def test_fresh_database_and_backup_before_upgrade(tmp_path, monkeypatch):
     conn.commit()
     conn.close()
     database = db.Database(path)
-    assert database.scalar("PRAGMA user_version") == 6
+    assert database.scalar("PRAGMA user_version") == 7
     assert database.one("SELECT title, show_status FROM items WHERE key='1'") == {"title": "Old", "show_status": "ended"}
     assert (tmp_path / "programarr-pre-v1.db").exists()
     tables = {row["name"] for row in database.query("SELECT name FROM sqlite_master WHERE type='table'")}
@@ -275,7 +275,7 @@ def test_fresh_database_and_backup_before_upgrade(tmp_path, monkeypatch):
     conn.commit()
     conn.close()
     database = db.Database(path)
-    assert database.scalar("PRAGMA user_version") == 6
+    assert database.scalar("PRAGMA user_version") == 7
     assert database.scalar("SELECT COUNT(*) FROM parser_runs") == 1
     assert (tmp_path / "programarr-pre-v2.db").exists()
     database.close()
@@ -288,10 +288,22 @@ def test_fresh_database_and_backup_before_upgrade(tmp_path, monkeypatch):
     conn.commit()
     conn.close()
     database = db.Database(path)
-    assert database.scalar("PRAGMA user_version") == 6
+    assert database.scalar("PRAGMA user_version") == 7
     assert database.scalar("SELECT name_template FROM collections") == "Trending"
     assert database.scalar("SELECT COUNT(*) FROM franchises") == 0
     assert (tmp_path / "programarr-pre-v5.db").exists()
+    database.close()
+    # A file from version 6 (franchise posters in use): the rows stay and may be set by automation.
+    path = tmp_path / "v6.db"
+    conn = sqlite3.connect(path)
+    conn.executescript(db.SCHEMA_V1 + db.SCHEMA_V2 + db.SCHEMA_V3 + db.SCHEMA_V4 + db.SCHEMA_V5 + db.SCHEMA_V6
+                       + "\nPRAGMA user_version=6;")
+    conn.execute("INSERT INTO franchises (guid, library_key, title) VALUES ('plex://collection/a', '1', 'Dune Filmreihe')")
+    conn.commit()
+    conn.close()
+    database = db.Database(path)
+    assert database.scalar("PRAGMA user_version") == 7
+    assert database.one("SELECT title, existing FROM franchises") == {"title": "Dune Filmreihe", "existing": 0}
     database.close()
     monkeypatch.setattr(db, "SCHEMA_VERSION", 1)
     with pytest.raises(RuntimeError, match="newer Programarr"):

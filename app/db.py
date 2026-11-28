@@ -10,7 +10,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Iterable
 
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 7
 
 SCHEMA_V1 = """
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -278,6 +278,11 @@ CREATE TABLE IF NOT EXISTS franchises (
 );
 """
 
+# A franchise that was there when Programarr first listed its library waits for Apply even with automation on.
+SCHEMA_V7 = """
+ALTER TABLE franchises ADD COLUMN existing INTEGER NOT NULL DEFAULT 0;
+"""
+
 
 class Database:
     def __init__(self, path: Path):
@@ -320,6 +325,8 @@ class Database:
                 script += SCHEMA_V5
             if current < 6:
                 script += SCHEMA_V6
+            if current < 7:
+                script += SCHEMA_V7
             # executescript commits on its own, so the whole migration is one script.
             self.conn.executescript(f"BEGIN;\n{script}\nPRAGMA user_version={SCHEMA_VERSION};\nCOMMIT;")
 

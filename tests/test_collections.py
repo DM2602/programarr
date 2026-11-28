@@ -3,7 +3,7 @@ from datetime import datetime
 
 import pytest
 
-from app import db, settings
+from app import db, imaging, settings
 from app.arr import library as arr_library
 from app.collections import posters
 from app.collections import store as collections
@@ -391,10 +391,15 @@ def test_api(plex_world, client):  # noqa: F811
     assert [(c["title"], c["library"], c["count"], c["automatic"]) for c in other["collections"]] == [
         ("Christmas", "Filme", 1, False), ("Der Grinch Filmreihe", "Filme", 1, True)]
     image = other["collections"][0]["image"]
-    assert image.startswith("/img/plex?path=%2Flibrary%2Fcollections%2F") and "composite" in image
+    assert image.startswith(f"/img/plex-collection/{kometa}?v=")
     world.plex.transcode_composites = False  # Plex' transcoder fails: the composite is read whole
     assert client.get(image).headers["content-type"] == "image/jpeg"
     world.plex.transcode_composites = True
+    # A poster Plex' agent only refers to by address is read from there.
+    world.plex.collections[franchise]["remote_thumb"] = "https://tmdb-images.test/agent/grinch-collection"
+    remote = client.get("/api/collections/other").json()["collections"][1]["image"]
+    assert client.get(remote).content == imaging.thumbnail(poster_for("agent-grinch-collection", "AGENT"), 420)
+    assert client.get("/img/plex-collection/abc").headers["content-type"] == "image/svg+xml"
     assert client.get("/img/plex", params={"path": "/library/sections/1/refresh"}).headers["content-type"] == "image/svg+xml"
     job = wait_job(client, client.post("/api/collections/other/delete",
                                        json={"keys": [kometa, made["ratingKey"], franchise]}).json()["job"])

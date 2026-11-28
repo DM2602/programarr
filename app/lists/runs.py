@@ -8,13 +8,14 @@ from __future__ import annotations
 from .. import db, jobs, settings
 from ..media import mdblist, normalize, store, tmdb
 from ..util import event
+from .awards import Awards
 from .base import Adapter, RawEntry, SourceError
 from .flixpatrol import FlixPatrol
 from .mdblist import Mdblist
 from .tmdb import Tmdb
 from .trakt import Trakt
 
-ADAPTERS: dict[str, Adapter] = {adapter.key: adapter for adapter in (FlixPatrol(), Mdblist(), Tmdb(), Trakt())}
+ADAPTERS: dict[str, Adapter] = {adapter.key: adapter for adapter in (FlixPatrol(), Mdblist(), Tmdb(), Trakt(), Awards())}
 STATUSES = ("matched", "uncertain", "failed", "excluded")
 OPEN = ("uncertain", "failed")
 PAGE = 50

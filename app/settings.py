@@ -81,7 +81,8 @@ DEFAULTS: dict[str, Any] = {
     # Collections
     "queue_days": 30,  # titles in Radarr or Sonarr wait this long for Plex, 0 = no limit
     "franchise_posters": True,  # posters drawn here for Plex' franchises (with automation on, right away)
-    "franchise_label": "",  # the word below the line; empty: the one Plex appends to the names (Filmreihe)
+    "franchise_label": "",
+    "awards_url": "https://raw.githubusercontent.com/Kometa-Team/IMDb-Awards/master",  # Kometa's IMDb award data  # the word below the line; empty: the one Plex appends to the names (Filmreihe)
     # Automation. Off until switched on: Litfass keeps writing posters during the parallel run.
     "automation": False,
     "designers": [],
@@ -109,6 +110,7 @@ DEFAULTS: dict[str, Any] = {
     "last_set_check": 0,
     "last_folder_check": 0,
     "discord_avatar_for": "",
+    "franchise_libraries": {},  # library key -> when Programarr first listed its franchises
 }
 
 SECRETS = {
@@ -126,7 +128,7 @@ SECRETS = {
 }
 
 INTERNAL = {"naming_detected", "mediux_follows", "last_sync", "last_set_check", "last_folder_check", "tpdb_cookies",
-            "discord_avatar_for"}
+            "discord_avatar_for", "franchise_libraries", "awards_url"}
 
 _cache: dict[str, Any] | None = None
 

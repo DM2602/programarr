@@ -263,6 +263,22 @@ async def _read_plex(node_id: str, config: dict, notes: list[str], trace: dict[t
     return titles, stats
 
 
+def _source_name(checked: graphs.Checked, nodes: dict[str, dict], node_id: str) -> str | None:
+    """{list} for an output: the first source (in the flow's order) whose titles can reach it. A flow with
+    several chains (one per collection) names each collection after its own source."""
+    reaching: set[str] = set()
+    todo = [node_id]
+    while todo:
+        for edge in checked.inputs(todo.pop()):
+            upstream = edge["source"]
+            if upstream not in reaching:
+                reaching.add(upstream)
+                todo.append(upstream)
+    return next((nodes[upstream].get("name") for upstream in checked.order
+                 if upstream in reaching and nodes.get(upstream, {}).get("category") == "source"
+                 and nodes[upstream].get("name")), None)
+
+
 async def _collections(flow_id: int, checked: graphs.Checked, nodes: dict[str, dict], waiting: list[tuple[str, list[Title]]],
                        arr_titles: dict[int, str], dry: bool, notes: list[str],
                        trace: dict[tuple[int, str], tuple[str | None, str]]) -> tuple[list[dict], dict]:
@@ -271,8 +287,8 @@ async def _collections(flow_id: int, checked: graphs.Checked, nodes: dict[str, d
     totals = {port: 0 for port in collection_sync.PORTS}
     if not waiting:
         return summaries, totals
-    list_name = next((nodes[node_id].get("name") for node_id in checked.order
-                      if nodes[node_id].get("category") == "source" and nodes[node_id].get("name")), None)
+    first_name = next((nodes[node_id].get("name") for node_id in checked.order
+                       if nodes[node_id].get("category") == "source" and nodes[node_id].get("name")), None)
     if any(collection_store.for_node(flow_id, node_id) is None for node_id, _ in waiting):
         collection_store.sync_definitions(flow_id, checked.graph)
     for node_id, titles in waiting:
@@ -284,6 +300,7 @@ async def _collections(flow_id: int, checked: graphs.Checked, nodes: dict[str, d
         if collection is None:
             notes.append(f"{info['label']}: not set up")
             continue
+        list_name = _source_name(checked, nodes, node_id) or first_name
         outcome = await collection_sync.run_output(collection["id"], titles, arr_titles, list_name, dry)
         for media_id, verdict in outcome.verdicts.items():
             trace[(media_id, node_id)] = (verdict.port, verdict.detail)

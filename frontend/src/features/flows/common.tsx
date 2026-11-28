@@ -1,4 +1,4 @@
-import { ArrowsRightLeftIcon, FunnelIcon, QueueListIcon, RectangleStackIcon } from "@heroicons/react/24/outline";
+import { ArrowsRightLeftIcon, FunnelIcon, QueueListIcon, RectangleStackIcon, TrophyIcon } from "@heroicons/react/24/outline";
 import type { ReactNode } from "react";
 import { siPlex, siRadarr, siSonarr } from "simple-icons";
 import type { Schemas } from "../../api/client";
@@ -79,6 +79,7 @@ export function NodeIcon({ type, category, className = "h-4 w-4" }: { type: stri
   if (type === "radarr") return <BrandIcon icon={siRadarr} className={className} />;
   if (type === "sonarr") return <BrandIcon icon={siSonarr} className={className} />;
   if (type === "plex_library") return <BrandIcon icon={siPlex} className={className} />;
+  if (type === "awards") return <TrophyIcon className={`${className} shrink-0 text-amber-300`} aria-hidden="true" />;
   if (type === COLLECTION_TYPE) return <RectangleStackIcon className={`${className} shrink-0 text-amber-400`} aria-hidden="true" />;
   if (type === "type") return <ArrowsRightLeftIcon className={`${className} shrink-0 text-gray-400`} aria-hidden="true" />;
   if (category === "source") return <QueueListIcon className={`${className} shrink-0 text-indigo-300`} aria-hidden="true" />;

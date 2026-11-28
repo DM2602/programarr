@@ -33,6 +33,7 @@ import { Popover } from "../../components/Popover";
 import { useToast } from "../../components/Toasts";
 import { Badge, Loading, Notice, Spinner } from "../../components/ui";
 import { timeUntil } from "../../lib/format";
+import { useLeaveGuard } from "../../lib/useLeaveGuard";
 import { useTitle } from "../../lib/useTitle";
 import { ModeBadge, NodeIcon, OutputFacts, outcomeLabel, type FlowGraph, type FlowView, type NodeFact, type NodeType, type RunNode } from "./common";
 import { ConfigField, fieldDefaults, nodeDefaults, portsOf, rulesOf, visible, type PortInfo, type Rule } from "./fields";
@@ -549,12 +550,7 @@ function Editor({ flow, types }: { flow: FlowView; types: NodeType[] }) {
     return () => window.clearTimeout(timer);
   }, [graphKey]); // graphKey stands for graph
 
-  useEffect(() => {
-    if (!dirty) return;
-    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
-    window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
-  }, [dirty]);
+  const allowLeave = useLeaveGuard(dirty && !busy);
 
   const lastRun = flow.last_run;
   const runFits = !!lastRun && lastRun.flow_version === flow.version && lastRun.status !== "running";
@@ -712,7 +708,10 @@ function Editor({ flow, types }: { flow: FlowView; types: NodeType[] }) {
       dryRun ? "Dry run…" : "Running…",
     );
     const runId = job?.result?.run;
-    if (runId) navigate(`/flows/runs/${runId}`);
+    if (runId) {
+      allowLeave();
+      navigate(`/flows/runs/${runId}`);
+    }
   };
 
   const setMode = async (live: boolean) => {
@@ -742,6 +741,7 @@ function Editor({ flow, types }: { flow: FlowView; types: NodeType[] }) {
       await unwrap(api.DELETE("/api/flows/{flow_id}", { params: { path: { flow_id: flow.id } } }));
       queryClient.invalidateQueries({ queryKey: ["flows"] });
       setSaved(current);
+      allowLeave();
       navigate("/flows");
     } catch (error) {
       toast.show(errorText(error), { kind: "error", timeout: 8000 });

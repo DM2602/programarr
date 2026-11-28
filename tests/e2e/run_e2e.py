@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import io
+import json
 import os
 import re
 import sys
@@ -621,6 +622,7 @@ def run_browser(world, keep: bool, shots: Path | None) -> int:
         goto(page, "/collections?tab=franchises")
         page.wait_for_selector(".franchise-card")
         cards = page.locator(".franchise-card").evaluate_all("els => els.map(e => [e.dataset.franchise, e.dataset.state])")
+        # Plex made Dune after Programarr first listed the library: automation set its poster.
         assert cards == [["Der Herr der Ringe Filmreihe", "plex"], ["Dune Filmreihe", "applied"]], cards
         goto(page, "/collections?tab=other")
         page.wait_for_selector(".other-collection")
@@ -643,6 +645,12 @@ def run_browser(world, keep: bool, shots: Path | None) -> int:
         page.wait_for_selector("[data-field=franchise-title]")
         assert page.input_value("[data-field=franchise-title]") == "Dune"
         page.fill("[data-field=franchise-title]", "Dune\nDer Wüstenplanet")
+        # Leaving without Apply asks first; Cancel stays with the changes.
+        page.click("a[href='/collections?tab=franchises']")
+        page.wait_for_selector("[role=dialog]:has-text('Leave without applying?')")
+        page.click("[role=dialog] button:has-text('Cancel')")
+        page.wait_for_selector("[role=dialog]", state="detached")
+        assert page.input_value("[data-field=franchise-title]") == "Dune\nDer Wüstenplanet"
         fitted = franchise_poster.layout("Dune\nDer Wüstenplanet").size
         wait_for(lambda: page.inner_text("[data-testid=franchise-size]") == f"{fitted} pt", what="the fitted size")
         page.click("[data-action=change-background]")
@@ -675,6 +683,28 @@ def run_browser(world, keep: bool, shots: Path | None) -> int:
         steps.ok("Queue: a title taken out", page)
 
         # 33
+        goto(page, "/flows")
+        page.wait_for_selector(".flow-row")
+        page.click("[data-action=flow-templates]")
+        page.click("[data-template=oscars]")
+        page.wait_for_url(re.compile(r".*/flows/\d+$"))
+        oscars = db.get().one("SELECT id, graph FROM flows WHERE name='Oscars'")
+        assert oscars is not None and len(json.loads(oscars["graph"])["nodes"]) == 14
+        page.wait_for_selector("[data-node=collection-7]")
+        page.click("[data-action=dry-run]")
+        page.wait_for_url(re.compile(r".*/flows/runs/\d+$"))
+        page.wait_for_selector(".output-card [data-output=collection-7]")
+        names = {card.locator("[data-output]").get_attribute("data-output"): card.locator("h3").inner_text().strip()
+                 for card in page.locator(".output-card").all()}
+        years = {f"collection-{index}": f"Oscars Winners {year}" for index, year in enumerate((2026, 2025, 2024, 2023, 2022), 3)}
+        assert names == {"collection-1": "Oscars Best Picture Winners", "collection-2": "Oscars Best Director Winners",
+                         **years}, names
+        # Dune: Part Two won for its visual effects in 2025: the only title of that ceremony in the library.
+        card = page.locator(".output-card").filter(has=page.locator("[data-output=collection-4]"))
+        assert card.locator("[data-outcome=added]").inner_text().strip() == "1 to add"
+        steps.ok("Flow from the Oscars template: Kometa's award collections, named by ceremony", page)
+
+        # 34
         visited: set[str] = set()
         for path in MAIN_PAGES:
             goto(page, path)

@@ -4,7 +4,7 @@ Self-hosted companion for Plex: posters, content flows and collections now, the 
 Plex stays the source of truth. Posters of titles are written as files next to the media ("Use local
 assets"), nothing is uploaded to or locked in Plex; collections have no folder, their posters are uploaded.
 
-Status: phase 4a. Posters (formerly Litfass), list sources (FlixPatrol, MDBList, TMDB, Trakt) matched
+Status: phase 4a. Posters (formerly Litfass), list sources (FlixPatrol, MDBList, TMDB, Trakt, awards) matched
 to TMDB with a match log, corrections and exclusions, flows that hand list titles to Radarr and Sonarr,
 and collections kept by flows (replacing Kometa's list, genre, decade and award collections). Order on
 the home screen, time rules and rotation follow in phase 4b.
@@ -65,6 +65,11 @@ matched like the FlixPatrol script did: exact title and year, then year ±1, the
 year; TMDB's alternative titles count too. Anything else lands in Lists › Match log with candidates.
 A fix or a skip holds for future runs; excluded titles never appear in a list.
 
+The source Awards reads the winners or nominees of the Oscars, Golden Globes and Emmys from Kometa's
+daily copy of IMDb's award pages ([IMDb-Awards](https://github.com/Kometa-Team/IMDb-Awards), MIT): the
+latest ceremony, one before it, a year or all of them; all categories, Kometa's best picture, best
+director or best series categories, or categories containing a word. The data is read once a day.
+
 Lists › Exclusions is kept in sync with the import list exclusions of Radarr (movies) and Sonarr
 (shows) in both directions: a title excluded there is excluded here, an exclusion here is written
 there, and removing it on either side removes it on the other. The sync runs before every flow run,
@@ -88,7 +93,12 @@ New flows run as a dry run: each run shows what would be added, title by title, 
 anything to Radarr or Sonarr. "Go live" switches a flow to real runs. An output can compare its titles with MDBList lists,
 e.g. the import lists in Radarr and Sonarr, until the flow gives the same result. Flows run manually,
 on an interval (`every:6h`) or by cron (`0 6 * * *`, container time zone). Runs are kept 60 days
-(Settings › Lists), the last run of every flow stays.
+(Settings › Lists), the last run of every flow stays. Leaving the editor with unsaved changes asks first.
+
+From template makes a flow with Kometa's award collections, one source and one collection per chain:
+for the Oscars and Golden Globes the best picture and best director winners, for the Emmys the best
+series winners, and for each the winners of the last five ceremonies («Oscars Winners 2026»). A new
+ceremony moves the names along; the flow runs daily and starts as a dry run like every new flow.
 
 ### Collections
 
@@ -96,8 +106,9 @@ A flow output «Plex collection» keeps a collection in one library with the tit
 can carry the list's name, the month and the year (`Top 10 {list}`, `Trending {month}`). Mirror takes out
 what dropped out of the result, Append only adds. Order: list order (the list's positions, kept with
 as few moves as possible), release date or title; optionally at most N titles. The source «Plex
-library» reads every title of a library, so filters build genre, decade, rating or award collections
-(awards come from MDBList or Trakt lists). Dry runs show what would change and write nothing to Plex.
+library» reads every title of a library, so filters build genre, decade or rating collections; award
+collections come from the source Awards (Flows › From template). Dry runs show what would change and
+write nothing to Plex.
 
 Titles Radarr or Sonarr has but Plex not yet wait in Collections › Queue, by default 30 days (Settings ›
 Services). After each sync with Plex (on schedule or after a webhook), titles that arrived go into their
@@ -120,9 +131,11 @@ collection's or one of its movies'), darkened from below, the series' name in up
 Grotesk Bold, 125 pt at 1000 × 1500 px, smaller when a name does not fit), a red line and a label
 (the word Plex appends to the names, «Filmreihe» in German libraries, or the one set under Settings ›
 Services). A sync drawing a new franchise puts the poster into Plex right away when automation is on,
-otherwise it waits under Review there (Apply, or Apply all). On a franchise's page the name (with line
-breaks), the size and the background (another TMDB poster, a backdrop, a link or a file) can be changed
-with a live preview. A franchise whose poster was chosen or uploaded in Plex keeps it, and so does one
+otherwise it waits under Review there (Apply, or Apply all). Franchises that already exist when
+Programarr first lists a library always wait under Review, so a new install does not replace every
+franchise poster at once. On a franchise's page the name (with line breaks), the size and the background
+(another TMDB poster, a backdrop, a link or a file) can be changed with a live preview; leaving the page
+before Apply asks first. A franchise whose poster was chosen or uploaded in Plex keeps it, and so does one
 whose poster is changed in Plex later; Apply sets the poster from here again.
 
 ### Dashboard
