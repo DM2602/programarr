@@ -89,6 +89,10 @@ export function jobMessage(job: Job): string {
       return r.message || "Preview done";
     case "flow":
       return r.message || "Flow done";
+    case "franchises_apply": {
+      const text = `${plural(r.applied ?? 0, "poster", "posters")} set`;
+      return r.failed ? `${text}, ${r.failed} failed: ${r.message}` : text;
+    }
     case "collections_delete": {
       const text = `${plural(r.deleted ?? 0, "collection", "collections")} deleted`;
       return r.failed ? `${text}, ${r.failed} failed: ${r.message}` : text;
@@ -121,7 +125,7 @@ export async function waitForJob(id: number, onProgress?: (job: Job) => void): P
 }
 
 // Picker data is expensive to load (online sources) and settings forms keep their own edits.
-const KEEP = new Set(["sets", "plex-images", "online-images", "settings", "auth"]);
+const KEEP = new Set(["sets", "plex-images", "online-images", "settings", "auth", "franchise-backgrounds", "franchise-layout"]);
 
 /** Start an action; for jobs, show progress in a toast, then refresh what is on screen. */
 export function useRunJob() {

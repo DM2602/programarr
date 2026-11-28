@@ -213,6 +213,8 @@ export function ServicesSection({ view }: { view: View }) {
       <ArrSettings form={form} service="sonarr" label="Sonarr" port={8989} />
       <SettingsSection title="Collections">
         <NumberField form={form} name="queue_days" label="Keep titles queued for" hint="Days, 0 = no limit" min={0} max={3650} />
+        <CheckRow form={form} name="franchise_posters" label="Franchise posters" hint="For the movie series Plex collects itself" />
+        <TextField form={form} name="franchise_label" label="Label below the line" hint={`Empty: ${view.franchise_label}`} placeholder={view.franchise_label} />
       </SettingsSection>
     </SettingsForm>
   );

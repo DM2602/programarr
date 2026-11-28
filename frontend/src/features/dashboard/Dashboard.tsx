@@ -130,6 +130,14 @@ function todos(todo: Overview["todo"]): Todo[] {
       tone: "red",
       icon: ShareIcon,
     },
+    todo.franchises_review > 0 && {
+      key: "franchises",
+      to: "/collections?tab=franchises",
+      count: todo.franchises_review,
+      text: todo.franchises_review === 1 ? "franchise poster to review" : "franchise posters to review",
+      tone: "yellow",
+      icon: RectangleStackIcon,
+    },
     todo.match_open > 0 && {
       key: "matches",
       to: "/lists/matches",

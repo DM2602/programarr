@@ -1670,6 +1670,143 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/franchises": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Franchise List
+         * @description Plex' franchises in the selected movie libraries. New ones get their proposal in the background.
+         */
+        get: operations["franchise_list_api_franchises_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/franchises/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Franchise Apply All
+         * @description Every franchise waiting for Apply.
+         */
+        post: operations["franchise_apply_all_api_franchises_apply_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/franchises/{franchise_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Franchise */
+        get: operations["franchise_api_franchises__franchise_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/franchises/{franchise_id}/layout": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Franchise Layout
+         * @description Lines and size for a name (and a size set by hand), as the poster would have them.
+         */
+        get: operations["franchise_layout_api_franchises__franchise_id__layout_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/franchises/{franchise_id}/backgrounds": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Franchise Backgrounds
+         * @description Textless posters on TMDB for the series: the collection's and its movies', backdrops last.
+         */
+        get: operations["franchise_backgrounds_api_franchises__franchise_id__backgrounds_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/franchises/{franchise_id}/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Franchise Apply
+         * @description Name, size and background from the editor, then the poster into Plex.
+         */
+        post: operations["franchise_apply_api_franchises__franchise_id__apply_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/franchises/{franchise_id}/keep": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Franchise Keep
+         * @description Leave the poster Plex shows.
+         */
+        post: operations["franchise_keep_api_franchises__franchise_id__keep_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/hooks/sonarr": {
         parameters: {
             query?: never;
@@ -1821,6 +1958,63 @@ export interface paths {
          * @description TMDB posters for list entries and search results, cached like the other previews.
          */
         get: operations["tmdb_image_img_tmdb__name__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/img/franchise/{franchise_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Franchise Image
+         * @description The poster drawn here (drawn again if something changed since).
+         */
+        get: operations["franchise_image_img_franchise__franchise_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/img/franchise/{franchise_id}/background": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Franchise Background */
+        get: operations["franchise_background_img_franchise__franchise_id__background_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/img/franchise/{franchise_id}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Franchise Preview
+         * @description The poster with a name, size or background from the editor, not kept.
+         */
+        get: operations["franchise_preview_img_franchise__franchise_id__preview_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2905,6 +3099,169 @@ export interface components {
             follow: string[];
             /** Hide */
             hide: string[];
+        };
+        /** FranchiseApply */
+        FranchiseApply: {
+            /** Title */
+            title?: string | null;
+            /** Size */
+            size?: number | null;
+            /** Background */
+            background?: string | null;
+            /**
+             * Proposal
+             * @default false
+             */
+            proposal?: boolean;
+        };
+        /** FranchiseBackgroundGroup */
+        FranchiseBackgroundGroup: {
+            /** Key */
+            key: string;
+            /** Title */
+            title: string;
+            /** Year */
+            year: number | null;
+            /** Images */
+            images: components["schemas"]["ImageView"][];
+        };
+        /** FranchiseBackgrounds */
+        FranchiseBackgrounds: {
+            /** Groups */
+            groups: components["schemas"]["FranchiseBackgroundGroup"][];
+            /** Proposal */
+            proposal: string | null;
+            /** Error */
+            error: string | null;
+        };
+        /** FranchiseBrief */
+        FranchiseBrief: {
+            /** Id */
+            id: number;
+            /** Title */
+            title: string;
+            /** Name */
+            name: string;
+            /** Library Key */
+            library_key: string;
+            /** Library */
+            library: string;
+            /** Count */
+            count: number;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "review" | "applied" | "plex" | "failed";
+            /** Error */
+            error: string | null;
+            /** Image */
+            image: string;
+            /** Applied At */
+            applied_at: number | null;
+        };
+        /** FranchiseCounts */
+        FranchiseCounts: {
+            /**
+             * Review
+             * @default 0
+             */
+            review: number;
+            /**
+             * Applied
+             * @default 0
+             */
+            applied: number;
+            /**
+             * Plex
+             * @default 0
+             */
+            plex: number;
+            /**
+             * Failed
+             * @default 0
+             */
+            failed: number;
+        };
+        /** FranchiseDetail */
+        FranchiseDetail: {
+            /** Id */
+            id: number;
+            /** Title */
+            title: string;
+            /** Name */
+            name: string;
+            /** Library Key */
+            library_key: string;
+            /** Library */
+            library: string;
+            /** Count */
+            count: number;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "review" | "applied" | "plex" | "failed";
+            /** Error */
+            error: string | null;
+            /** Image */
+            image: string;
+            /** Applied At */
+            applied_at: number | null;
+            /** Label */
+            label: string;
+            /** Auto Title */
+            auto_title: string;
+            /** Poster Title */
+            poster_title: string | null;
+            /** Poster Size */
+            poster_size: number | null;
+            /** Min Size */
+            min_size: number;
+            /** Max Size */
+            max_size: number;
+            layout: components["schemas"]["FranchiseLayout"];
+            /** Background */
+            background: string | null;
+            /** Background Label */
+            background_label: string | null;
+            /** Background Source */
+            background_source: string | null;
+            /** Background Auto */
+            background_auto: boolean;
+            /** Poster */
+            poster: string | null;
+            /** Plex Image */
+            plex_image: string;
+            /** Tmdb Url */
+            tmdb_url: string | null;
+            /** In Plex */
+            in_plex: boolean;
+        };
+        /** FranchiseLayout */
+        FranchiseLayout: {
+            /** Lines */
+            lines: string[];
+            /** Size */
+            size: number;
+            /** Fitted */
+            fitted: boolean;
+            /** Overflow */
+            overflow: boolean;
+        };
+        /** FranchisesPage */
+        FranchisesPage: {
+            /** Franchises */
+            franchises: components["schemas"]["FranchiseBrief"][];
+            counts: components["schemas"]["FranchiseCounts"];
+            /** Enabled */
+            enabled: boolean;
+            /** Automation */
+            automation: boolean;
+            /** Preparing */
+            preparing: boolean;
+            /** Error */
+            error: string | null;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -4210,6 +4567,10 @@ export interface components {
             sonarr_key: boolean;
             /** Queue Days */
             queue_days: number;
+            /** Franchise Posters */
+            franchise_posters: boolean;
+            /** Franchise Label */
+            franchise_label: string;
             /** Automation */
             automation: boolean;
             /** Designers */
@@ -4262,6 +4623,8 @@ export interface components {
             discord_events: components["schemas"]["EventOption"][];
             naming_detected: components["schemas"]["NamingDetected"];
             follows: components["schemas"]["Follows"];
+            /** Franchise Label */
+            franchise_label: string;
             /** Data Dir */
             data_dir: string;
             /** Version */
@@ -4422,6 +4785,11 @@ export interface components {
              * @default 0
              */
             flows_failed: number;
+            /**
+             * Franchises Review
+             * @default 0
+             */
+            franchises_review: number;
         };
         /** TokenBody */
         TokenBody: {
@@ -7478,6 +7846,208 @@ export interface operations {
             };
         };
     };
+    franchise_list_api_franchises_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FranchisesPage"];
+                };
+            };
+        };
+    };
+    franchise_apply_all_api_franchises_apply_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobStarted"];
+                };
+            };
+        };
+    };
+    franchise_api_franchises__franchise_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                franchise_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FranchiseDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    franchise_layout_api_franchises__franchise_id__layout_get: {
+        parameters: {
+            query?: {
+                title?: string;
+                size?: number | null;
+            };
+            header?: never;
+            path: {
+                franchise_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FranchiseLayout"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    franchise_backgrounds_api_franchises__franchise_id__backgrounds_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                franchise_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FranchiseBackgrounds"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    franchise_apply_api_franchises__franchise_id__apply_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                franchise_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FranchiseApply"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobStarted"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    franchise_keep_api_franchises__franchise_id__keep_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                franchise_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FranchiseDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     sonarr_api_hooks_sonarr_post: {
         parameters: {
             query?: {
@@ -7736,6 +8306,105 @@ export interface operations {
             header?: never;
             path: {
                 name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    franchise_image_img_franchise__franchise_id__get: {
+        parameters: {
+            query?: {
+                size?: "thumb" | "large";
+            };
+            header?: never;
+            path: {
+                franchise_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    franchise_background_img_franchise__franchise_id__background_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                franchise_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    franchise_preview_img_franchise__franchise_id__preview_get: {
+        parameters: {
+            query?: {
+                title?: string;
+                size?: number | null;
+                bg?: string;
+            };
+            header?: never;
+            path: {
+                franchise_id: number;
             };
             cookie?: never;
         };

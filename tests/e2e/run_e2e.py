@@ -619,10 +619,9 @@ def run_browser(world, keep: bool, shots: Path | None) -> int:
 
         # 30
         goto(page, "/collections?tab=franchises")
-        page.wait_for_selector(".other-collection")
-        names = page.locator(".other-collection").evaluate_all("els => els.map(e => e.dataset.other)")
-        assert names == ["Dune Filmreihe", "Der Herr der Ringe Filmreihe"], names
-        assert page.locator(".other-collection input[type=checkbox]").count() == 0  # Plex' own: nothing to delete
+        page.wait_for_selector(".franchise-card")
+        cards = page.locator(".franchise-card").evaluate_all("els => els.map(e => [e.dataset.franchise, e.dataset.state])")
+        assert cards == [["Der Herr der Ringe Filmreihe", "plex"], ["Dune Filmreihe", "applied"]], cards
         goto(page, "/collections?tab=other")
         page.wait_for_selector(".other-collection")
         assert page.locator(".other-collection").count() == 4
@@ -636,6 +635,35 @@ def run_browser(world, keep: bool, shots: Path | None) -> int:
         steps.ok("Plex' franchises apart; other collections: a Kometa collection deleted in Plex", page)
 
         # 31
+        from app.collections import franchise_poster, franchises
+
+        dune = db.get().one("SELECT * FROM franchises WHERE title='Dune Filmreihe'")
+        goto(page, "/collections?tab=franchises")
+        page.locator(".franchise-card[data-franchise='Dune Filmreihe']").click()
+        page.wait_for_selector("[data-field=franchise-title]")
+        assert page.input_value("[data-field=franchise-title]") == "Dune"
+        page.fill("[data-field=franchise-title]", "Dune\nDer Wüstenplanet")
+        fitted = franchise_poster.layout("Dune\nDer Wüstenplanet").size
+        wait_for(lambda: page.inner_text("[data-testid=franchise-size]") == f"{fitted} pt", what="the fitted size")
+        page.click("[data-action=change-background]")
+        page.wait_for_selector(".picker[data-open] .image-choice")
+        page.locator(".picker [data-group=movie-693134] .image-choice").first.click()
+        page.click(".picker [data-action=apply-image]")
+        page.wait_for_selector(".picker", state="detached")
+        wait_for(lambda: "bg=" in (page.get_attribute(".franchise-preview", "data-src") or ""), what="preview with it")
+        page.click("[data-action=apply-franchise]")
+
+        def applied():
+            row = franchises.get(dune["id"])
+            return row["poster_title"] == "Dune\nDer Wüstenplanet" and franchises.state(row) == "applied" and row
+
+        row = wait_for(applied, what="the poster in Plex")
+        assert franchises.stored_ref(row).image_id == "/movie-693134-xx.jpg" and not row["background_auto"]
+        assert world.plex.collections[row["plex_key"]]["poster"] == franchises.poster_path(row["id"]).read_bytes()
+        assert "thumb" in world.plex.collections[row["plex_key"]]["locked"]
+        steps.ok("Franchise poster: name in two lines, a movie's textless poster, applied in Plex", page)
+
+        # 32
         goto(page, "/collections/queue")
         page.wait_for_selector(".queue-entry")
         count = page.locator(".queue-entry").count()
@@ -646,7 +674,7 @@ def run_browser(world, keep: bool, shots: Path | None) -> int:
                                (trending["id"],)) == "missing"
         steps.ok("Queue: a title taken out", page)
 
-        # 32
+        # 33
         visited: set[str] = set()
         for path in MAIN_PAGES:
             goto(page, path)

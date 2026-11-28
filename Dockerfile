@@ -16,8 +16,9 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PROGRAMARR_DATA_DIR=/data \
     TZ=Europe/Zurich
 
+# FriBiDi lets Pillow lay out text with kerning (franchise posters).
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends tzdata gosu \
+    && apt-get install -y --no-install-recommends tzdata gosu libfribidi0 \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app

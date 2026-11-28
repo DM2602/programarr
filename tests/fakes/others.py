@@ -19,6 +19,9 @@ class FakeTmdb:
         self.catalog: dict[str, dict] = {}  # "movie:603" -> full title for search, details and lookups
         self.charts: dict[str, list[str]] = {}  # "/trending/movie/week" -> ["movie:603", ...]
         self.lists: dict[str, list[str]] = {}  # list id -> ["movie:603", "tv:1399"]
+        self.collections: dict[int, dict] = {}  # TMDB collection id -> name, parts, images
+        self.belongs: dict[int, int] = {}  # movie id -> collection id
+        self.no_textless: set[str] = set()  # "movie:438631": no poster without text
         self.searches: list[str] = []
         self.app = self._make_app()
         self.images_app = self._make_images()
@@ -38,6 +41,28 @@ class FakeTmdb:
             "seasons": [{"season_number": n, "episode_count": count, "air_date": date, "poster_path": f"/p{tmdb}s{n}.jpg"}
                         for n, count, date in seasons],
         }
+
+    def add_collection(self, collection_id: int, name: str, parts: list[tuple[int, str, str]],
+                       textless: bool = True) -> None:
+        """A movie collection (series): its movies belong to it; textless posters unless told otherwise."""
+        self.collections[collection_id] = {"name": name, "parts": parts, "textless": textless}
+        for movie_id, _, _ in parts:
+            self.belongs[movie_id] = collection_id
+
+    def _collection_images(self, collection_id: int) -> dict:
+        entry = self.collections[collection_id]
+        posters = [{"file_path": f"/collection-{collection_id}-de.jpg", "iso_639_1": "de", "vote_average": 5.8,
+                    "vote_count": 4, "width": 1000, "height": 1500}]
+        if entry["textless"]:
+            posters += [
+                {"file_path": f"/collection-{collection_id}-xx-a.jpg", "iso_639_1": None, "vote_average": 5.3,
+                 "vote_count": 2, "width": 2000, "height": 3000},
+                {"file_path": f"/collection-{collection_id}-xx-b.jpg", "iso_639_1": None, "vote_average": 5.1,
+                 "vote_count": 1, "width": 1400, "height": 2100},
+            ]
+        backdrops = [{"file_path": f"/collection-{collection_id}-xx-backdrop.jpg", "iso_639_1": None,
+                      "vote_average": 5.5, "vote_count": 3, "width": 3840, "height": 2160}]
+        return {"id": collection_id, "posters": posters, "backdrops": backdrops}
 
     def _result(self, entry: dict, media_type: bool = False) -> dict:
         if entry["kind"] == "movie":
@@ -131,16 +156,34 @@ class FakeTmdb:
                 return await details("tv", chart, request)
             return fake._chart(f"/tv/{chart}", False)
 
+        @app.get("/3/collection/{collection_id}/images")
+        async def collection_images(collection_id: int):
+            if collection_id not in fake.collections:
+                return JSONResponse({"status_message": "not found"}, status_code=404)
+            return fake._collection_images(collection_id)
+
+        @app.get("/3/collection/{collection_id}")
+        async def collection(collection_id: int):
+            entry = fake.collections.get(collection_id)
+            if entry is None:
+                return JSONResponse({"status_message": "not found"}, status_code=404)
+            parts = [{"id": movie_id, "title": title, "release_date": date, "poster_path": f"/pmovie{movie_id}.jpg"}
+                     for movie_id, title, date in entry["parts"]]
+            return {"id": collection_id, "name": entry["name"], "parts": parts}
+
         @app.get("/3/{kind}/{tmdb}/images")
         async def images(kind: str, tmdb: str):
-            return {"posters": [
+            posters = [
                 {"file_path": f"/{kind}-{tmdb}-de.jpg", "iso_639_1": "de", "vote_average": 5.2, "vote_count": 3,
                  "width": 2000, "height": 3000},
                 {"file_path": f"/{kind}-{tmdb}-en.jpg", "iso_639_1": "en", "vote_average": 5.6, "vote_count": 9,
                  "width": 2000, "height": 3000},
                 {"file_path": f"/{kind}-{tmdb}-xx.jpg", "iso_639_1": None, "vote_average": 5.0, "vote_count": 1,
                  "width": 1000, "height": 1500},
-            ]}
+            ]
+            if f"{kind}:{tmdb}" in fake.no_textless:
+                posters = [poster for poster in posters if poster["iso_639_1"]]
+            return {"posters": posters}
 
         @app.get("/3/tv/{tmdb}/season/{number}/images")
         async def season_images(tmdb: str, number: int):
@@ -163,16 +206,26 @@ class FakeTmdb:
                     row["number_of_seasons"] = len(full["seasons"]) or 2
                     row["seasons"] = full["seasons"]
                 row["status"] = "Released" if kind == "movie" else "Returning Series"
+                fake._belongs(kind, tmdb, row)
                 return row
             entry = fake.titles.get(f"{kind}:{tmdb}")
             if not entry:
+                if kind == "movie" and tmdb.isdigit() and int(tmdb) in fake.belongs:
+                    return fake._belongs(kind, tmdb, {"id": int(tmdb), "title": f"Movie {tmdb}"})
                 return JSONResponse({"status_message": "not found"}, status_code=404)
             if kind == "movie":
-                return {"id": int(tmdb), "title": entry["title"], "release_date": entry["date"]}
+                return fake._belongs(kind, tmdb, {"id": int(tmdb), "title": entry["title"], "release_date": entry["date"]})
             return {"id": int(tmdb), "name": entry["title"], "first_air_date": entry["date"]}
 
 
         return app
+
+    def _belongs(self, kind: str, tmdb: str, row: dict) -> dict:
+        collection_id = self.belongs.get(int(tmdb)) if kind == "movie" and str(tmdb).isdigit() else None
+        if collection_id is not None:
+            row["belongs_to_collection"] = {"id": collection_id, "name": self.collections[collection_id]["name"],
+                                            "poster_path": f"/collection-{collection_id}-de.jpg"}
+        return row
 
     def _chart(self, path: str, media_type: bool) -> dict:
         keys = self.charts.get(path)
@@ -186,7 +239,8 @@ class FakeTmdb:
 
         @app.get("/t/p/{size}/{name}")
         async def image(size: str, name: str):
-            return Response(poster_for(f"tmdb-{name}", "TMDB", thumb=size != "original"), media_type="image/jpeg")
+            label = "" if "-xx" in name else "TMDB"  # textless posters have no text
+            return Response(poster_for(f"tmdb-{name}", label, thumb=size != "original"), media_type="image/jpeg")
 
         return app
 

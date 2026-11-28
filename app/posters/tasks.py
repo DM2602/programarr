@@ -6,6 +6,7 @@ import time
 
 from . import apply, auto, backup, binding, catalog, detect, library, paths, reviews, status, views
 from .. import cache, config, db, jobs, notify, settings
+from ..collections import franchises
 from ..collections import sync as collection_sync
 from .apply import Assignment
 from ..plex import Plex, PlexError
@@ -132,6 +133,11 @@ async def sync_and_process(full_scan: bool = False) -> dict:
     except Exception as exc:  # noqa: BLE001 - the queue waits for the next sync
         log.exception("Queue")
         event("error", "collections", f"Queue: {exc}")
+    try:
+        summary["franchises"] = await franchises.sync()
+    except Exception as exc:  # noqa: BLE001 - franchise posters wait for the next sync
+        log.exception("Franchises")
+        event("error", "collections", f"Franchise posters: {exc}")
     return summary
 
 

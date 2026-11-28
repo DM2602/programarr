@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import re
 from pathlib import Path
 from typing import Literal
@@ -12,6 +13,7 @@ from fastapi import APIRouter
 from fastapi.responses import FileResponse, Response
 
 from .. import cache, config, db, http, imaging, settings
+from ..collections import franchises
 from ..collections import posters as collection_posters
 from ..media import tmdb as tmdb_media
 from ..plex import Plex, PlexError
@@ -226,3 +228,54 @@ async def tmdb_image(name: str):
             return placeholder()
         cache.image_put(key, data)
     return Response(data, media_type=_kind(data), headers=HEADERS)
+
+
+# -- franchises -------------------------------------------------------------------------------------
+
+@router.get("/img/franchise/{franchise_id}")
+async def franchise_image(franchise_id: int, size: Literal["thumb", "large"] = "thumb"):
+    """The poster drawn here (drawn again if something changed since)."""
+    row = franchises.get(franchise_id)
+    if row is None:
+        return placeholder()
+    try:
+        data = await franchises.render(row)
+    except (franchises.FranchiseError, OSError, imaging.ImageError):
+        return placeholder()
+    if size == "large":
+        return Response(data, media_type="image/jpeg", headers=HEADERS)
+    key = f"franchise:{franchise_id}:{hashlib.sha1(data).hexdigest()}"
+    thumb = cache.image_get(key)
+    if thumb is None:
+        try:
+            thumb = await asyncio.to_thread(imaging.thumbnail, data, 420)
+        except imaging.ImageError:
+            return placeholder()
+        cache.image_put(key, thumb)
+    return Response(thumb, media_type="image/jpeg", headers=HEADERS)
+
+
+@router.get("/img/franchise/{franchise_id}/background")
+async def franchise_background(franchise_id: int):
+    path = franchises.background_path(franchise_id)
+    try:
+        stamp = int(path.stat().st_mtime_ns)
+    except OSError:
+        return placeholder()
+    thumb = await _file_thumb(path, f"franchise-{franchise_id}-{stamp}")
+    return FileResponse(thumb, media_type="image/jpeg", headers=HEADERS) if thumb else placeholder()
+
+
+@router.get("/img/franchise/{franchise_id}/preview")
+async def franchise_preview(franchise_id: int, title: str = "", size: int | None = None, bg: str = ""):
+    """The poster with a name, size or background from the editor, not kept."""
+    row = franchises.get(franchise_id)
+    if row is None or len(title) > 400:
+        return placeholder()
+    try:
+        ref = refsign.ref(bg) if bg else None
+        data = await franchises.preview(row, franchises.clean_title(title), size, ref)
+    except (SourceError, franchises.FranchiseError, OSError, imaging.ImageError):
+        return placeholder()
+    return Response(data, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=3600"})
+

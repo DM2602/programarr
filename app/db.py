@@ -10,7 +10,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Iterable
 
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 
 SCHEMA_V1 = """
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -247,6 +247,38 @@ CREATE INDEX IF NOT EXISTS collection_items_state ON collection_items (state, co
 """
 
 
+# Phase 4: posters drawn here for the collections Plex makes itself from TMDB's movie collections (franchises).
+# A franchise is known by its guid, which stays when Plex makes the collection again under a new key.
+SCHEMA_V6 = """
+CREATE TABLE IF NOT EXISTS franchises (
+  id INTEGER PRIMARY KEY,
+  guid TEXT NOT NULL,  -- plex://collection/…
+  library_key TEXT NOT NULL,
+  plex_key TEXT,  -- rating key at the last sync
+  title TEXT NOT NULL DEFAULT '',  -- Plex' name, e.g. «Mission: Impossible Filmreihe»
+  plex_thumb TEXT,  -- the poster Plex shows
+  item_count INTEGER NOT NULL DEFAULT 0,
+  in_plex INTEGER NOT NULL DEFAULT 1,  -- 0: gone from Plex at the last sync
+  tmdb_id INTEGER,  -- the TMDB collection
+  mode TEXT NOT NULL DEFAULT 'auto' CHECK (mode IN ('auto','plex')),  -- plex: keep the poster Plex shows
+  poster_title TEXT,  -- the name typed by hand, line breaks kept; NULL = from Plex' name
+  poster_size INTEGER,  -- text size set by hand (px); NULL = fitted
+  background TEXT,  -- image reference (JSON) of the background, a copy is under /data/franchises/<id>
+  background_auto INTEGER NOT NULL DEFAULT 1,  -- 1: proposed here, 0: chosen by hand
+  render_key TEXT,  -- what the stored poster was drawn from
+  applied_key TEXT,  -- render_key of the poster uploaded to Plex
+  applied_to TEXT,  -- the rating key it went to
+  applied_poster TEXT,  -- Plex' id for the uploaded image (upload://…): another one selected means a choice in Plex
+  applied_thumb TEXT,  -- the collection's thumb after the upload
+  applied_at INTEGER,
+  error TEXT,
+  tried_at INTEGER,  -- last attempt by a sync; after an error the next one waits a day
+  created_at INTEGER, seen_at INTEGER,
+  UNIQUE (guid, library_key)
+);
+"""
+
+
 class Database:
     def __init__(self, path: Path):
         self.path = Path(path)
@@ -286,6 +318,8 @@ class Database:
                 script += SCHEMA_V4
             if current < 5:
                 script += SCHEMA_V5
+            if current < 6:
+                script += SCHEMA_V6
             # executescript commits on its own, so the whole migration is one script.
             self.conn.executescript(f"BEGIN;\n{script}\nPRAGMA user_version={SCHEMA_VERSION};\nCOMMIT;")
 

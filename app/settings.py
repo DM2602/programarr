@@ -17,6 +17,7 @@ DISCORD_EVENTS = {
     "flow": "Flow made changes (Radarr, Sonarr, collections)",
     "flow_dry": "Dry run found changes",
     "collection": "Queued title added to its collection",
+    "franchise": "Franchise poster set automatically",
     "error": "Errors (service unreachable, write or flow failed)",
 }
 
@@ -79,6 +80,8 @@ DEFAULTS: dict[str, Any] = {
     "sonarr_key": "",
     # Collections
     "queue_days": 30,  # titles in Radarr or Sonarr wait this long for Plex, 0 = no limit
+    "franchise_posters": True,  # posters drawn here for Plex' franchises (with automation on, right away)
+    "franchise_label": "",  # the word below the line; empty: the one Plex appends to the names (Filmreihe)
     # Automation. Off until switched on: Litfass keeps writing posters during the parallel run.
     "automation": False,
     "designers": [],

@@ -4135,6 +4135,300 @@
         }
       }
     },
+    "/api/franchises": {
+      "get": {
+        "tags": [
+          "collections"
+        ],
+        "summary": "Franchise List",
+        "description": "Plex' franchises in the selected movie libraries. New ones get their proposal in the background.",
+        "operationId": "franchise_list_api_franchises_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FranchisesPage"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/franchises/apply": {
+      "post": {
+        "tags": [
+          "collections"
+        ],
+        "summary": "Franchise Apply All",
+        "description": "Every franchise waiting for Apply.",
+        "operationId": "franchise_apply_all_api_franchises_apply_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobStarted"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/franchises/{franchise_id}": {
+      "get": {
+        "tags": [
+          "collections"
+        ],
+        "summary": "Franchise",
+        "operationId": "franchise_api_franchises__franchise_id__get",
+        "parameters": [
+          {
+            "name": "franchise_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Franchise Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FranchiseDetail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/franchises/{franchise_id}/layout": {
+      "get": {
+        "tags": [
+          "collections"
+        ],
+        "summary": "Franchise Layout",
+        "description": "Lines and size for a name (and a size set by hand), as the poster would have them.",
+        "operationId": "franchise_layout_api_franchises__franchise_id__layout_get",
+        "parameters": [
+          {
+            "name": "franchise_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Franchise Id"
+            }
+          },
+          {
+            "name": "title",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Title"
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Size"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FranchiseLayout"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/franchises/{franchise_id}/backgrounds": {
+      "get": {
+        "tags": [
+          "collections"
+        ],
+        "summary": "Franchise Backgrounds",
+        "description": "Textless posters on TMDB for the series: the collection's and its movies', backdrops last.",
+        "operationId": "franchise_backgrounds_api_franchises__franchise_id__backgrounds_get",
+        "parameters": [
+          {
+            "name": "franchise_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Franchise Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FranchiseBackgrounds"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/franchises/{franchise_id}/apply": {
+      "post": {
+        "tags": [
+          "collections"
+        ],
+        "summary": "Franchise Apply",
+        "description": "Name, size and background from the editor, then the poster into Plex.",
+        "operationId": "franchise_apply_api_franchises__franchise_id__apply_post",
+        "parameters": [
+          {
+            "name": "franchise_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Franchise Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FranchiseApply"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobStarted"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/franchises/{franchise_id}/keep": {
+      "post": {
+        "tags": [
+          "collections"
+        ],
+        "summary": "Franchise Keep",
+        "description": "Leave the poster Plex shows.",
+        "operationId": "franchise_keep_api_franchises__franchise_id__keep_post",
+        "parameters": [
+          {
+            "name": "franchise_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Franchise Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FranchiseDetail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/hooks/sonarr": {
       "post": {
         "summary": "Sonarr",
@@ -4495,6 +4789,169 @@
             "schema": {
               "type": "string",
               "title": "Name"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/img/franchise/{franchise_id}": {
+      "get": {
+        "summary": "Franchise Image",
+        "description": "The poster drawn here (drawn again if something changed since).",
+        "operationId": "franchise_image_img_franchise__franchise_id__get",
+        "parameters": [
+          {
+            "name": "franchise_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Franchise Id"
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "thumb",
+                "large"
+              ],
+              "type": "string",
+              "default": "thumb",
+              "title": "Size"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/img/franchise/{franchise_id}/background": {
+      "get": {
+        "summary": "Franchise Background",
+        "operationId": "franchise_background_img_franchise__franchise_id__background_get",
+        "parameters": [
+          {
+            "name": "franchise_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Franchise Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/img/franchise/{franchise_id}/preview": {
+      "get": {
+        "summary": "Franchise Preview",
+        "description": "The poster with a name, size or background from the editor, not kept.",
+        "operationId": "franchise_preview_img_franchise__franchise_id__preview_get",
+        "parameters": [
+          {
+            "name": "franchise_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Franchise Id"
+            }
+          },
+          {
+            "name": "title",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Title"
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Size"
+            }
+          },
+          {
+            "name": "bg",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Bg"
             }
           }
         ],
@@ -7835,6 +8292,517 @@
           "hide"
         ],
         "title": "Follows"
+      },
+      "FranchiseApply": {
+        "properties": {
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "size": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Size"
+          },
+          "background": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Background"
+          },
+          "proposal": {
+            "type": "boolean",
+            "title": "Proposal",
+            "default": false
+          }
+        },
+        "type": "object",
+        "title": "FranchiseApply"
+      },
+      "FranchiseBackgroundGroup": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "title": "Key"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Year"
+          },
+          "images": {
+            "items": {
+              "$ref": "#/components/schemas/ImageView"
+            },
+            "type": "array",
+            "title": "Images"
+          }
+        },
+        "type": "object",
+        "required": [
+          "key",
+          "title",
+          "year",
+          "images"
+        ],
+        "title": "FranchiseBackgroundGroup"
+      },
+      "FranchiseBackgrounds": {
+        "properties": {
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/FranchiseBackgroundGroup"
+            },
+            "type": "array",
+            "title": "Groups"
+          },
+          "proposal": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Proposal"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          }
+        },
+        "type": "object",
+        "required": [
+          "groups",
+          "proposal",
+          "error"
+        ],
+        "title": "FranchiseBackgrounds"
+      },
+      "FranchiseBrief": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "library_key": {
+            "type": "string",
+            "title": "Library Key"
+          },
+          "library": {
+            "type": "string",
+            "title": "Library"
+          },
+          "count": {
+            "type": "integer",
+            "title": "Count"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "review",
+              "applied",
+              "plex",
+              "failed"
+            ],
+            "title": "State"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "image": {
+            "type": "string",
+            "title": "Image"
+          },
+          "applied_at": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Applied At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "name",
+          "library_key",
+          "library",
+          "count",
+          "state",
+          "error",
+          "image",
+          "applied_at"
+        ],
+        "title": "FranchiseBrief"
+      },
+      "FranchiseCounts": {
+        "properties": {
+          "review": {
+            "type": "integer",
+            "title": "Review",
+            "default": 0
+          },
+          "applied": {
+            "type": "integer",
+            "title": "Applied",
+            "default": 0
+          },
+          "plex": {
+            "type": "integer",
+            "title": "Plex",
+            "default": 0
+          },
+          "failed": {
+            "type": "integer",
+            "title": "Failed",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "required": [
+          "review",
+          "applied",
+          "plex",
+          "failed"
+        ],
+        "title": "FranchiseCounts"
+      },
+      "FranchiseDetail": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "library_key": {
+            "type": "string",
+            "title": "Library Key"
+          },
+          "library": {
+            "type": "string",
+            "title": "Library"
+          },
+          "count": {
+            "type": "integer",
+            "title": "Count"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "review",
+              "applied",
+              "plex",
+              "failed"
+            ],
+            "title": "State"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "image": {
+            "type": "string",
+            "title": "Image"
+          },
+          "applied_at": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Applied At"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "auto_title": {
+            "type": "string",
+            "title": "Auto Title"
+          },
+          "poster_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Poster Title"
+          },
+          "poster_size": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Poster Size"
+          },
+          "min_size": {
+            "type": "integer",
+            "title": "Min Size"
+          },
+          "max_size": {
+            "type": "integer",
+            "title": "Max Size"
+          },
+          "layout": {
+            "$ref": "#/components/schemas/FranchiseLayout"
+          },
+          "background": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Background"
+          },
+          "background_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Background Label"
+          },
+          "background_source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Background Source"
+          },
+          "background_auto": {
+            "type": "boolean",
+            "title": "Background Auto"
+          },
+          "poster": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Poster"
+          },
+          "plex_image": {
+            "type": "string",
+            "title": "Plex Image"
+          },
+          "tmdb_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tmdb Url"
+          },
+          "in_plex": {
+            "type": "boolean",
+            "title": "In Plex"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "name",
+          "library_key",
+          "library",
+          "count",
+          "state",
+          "error",
+          "image",
+          "applied_at",
+          "label",
+          "auto_title",
+          "poster_title",
+          "poster_size",
+          "min_size",
+          "max_size",
+          "layout",
+          "background",
+          "background_label",
+          "background_source",
+          "background_auto",
+          "poster",
+          "plex_image",
+          "tmdb_url",
+          "in_plex"
+        ],
+        "title": "FranchiseDetail"
+      },
+      "FranchiseLayout": {
+        "properties": {
+          "lines": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Lines"
+          },
+          "size": {
+            "type": "integer",
+            "title": "Size"
+          },
+          "fitted": {
+            "type": "boolean",
+            "title": "Fitted"
+          },
+          "overflow": {
+            "type": "boolean",
+            "title": "Overflow"
+          }
+        },
+        "type": "object",
+        "required": [
+          "lines",
+          "size",
+          "fitted",
+          "overflow"
+        ],
+        "title": "FranchiseLayout"
+      },
+      "FranchisesPage": {
+        "properties": {
+          "franchises": {
+            "items": {
+              "$ref": "#/components/schemas/FranchiseBrief"
+            },
+            "type": "array",
+            "title": "Franchises"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/FranchiseCounts"
+          },
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled"
+          },
+          "automation": {
+            "type": "boolean",
+            "title": "Automation"
+          },
+          "preparing": {
+            "type": "boolean",
+            "title": "Preparing"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          }
+        },
+        "type": "object",
+        "required": [
+          "franchises",
+          "counts",
+          "enabled",
+          "automation",
+          "preparing",
+          "error"
+        ],
+        "title": "FranchisesPage"
       },
       "HTTPValidationError": {
         "properties": {
@@ -12073,6 +13041,14 @@
             "type": "integer",
             "title": "Queue Days"
           },
+          "franchise_posters": {
+            "type": "boolean",
+            "title": "Franchise Posters"
+          },
+          "franchise_label": {
+            "type": "string",
+            "title": "Franchise Label"
+          },
           "automation": {
             "type": "boolean",
             "title": "Automation"
@@ -12210,6 +13186,8 @@
           "sonarr_external_url",
           "sonarr_key",
           "queue_days",
+          "franchise_posters",
+          "franchise_label",
           "automation",
           "designers",
           "use_mediux_follows",
@@ -12260,6 +13238,10 @@
           "follows": {
             "$ref": "#/components/schemas/Follows"
           },
+          "franchise_label": {
+            "type": "string",
+            "title": "Franchise Label"
+          },
           "data_dir": {
             "type": "string",
             "title": "Data Dir"
@@ -12277,6 +13259,7 @@
           "discord_events",
           "naming_detected",
           "follows",
+          "franchise_label",
           "data_dir",
           "version"
         ],
@@ -12793,6 +13776,11 @@
             "type": "integer",
             "title": "Flows Failed",
             "default": 0
+          },
+          "franchises_review": {
+            "type": "integer",
+            "title": "Franchises Review",
+            "default": 0
           }
         },
         "type": "object",
@@ -12803,7 +13791,8 @@
           "unlinked_with_files",
           "detect_open",
           "match_open",
-          "flows_failed"
+          "flows_failed",
+          "franchises_review"
         ],
         "title": "Todo"
       },

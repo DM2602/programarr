@@ -27,6 +27,7 @@ COLORS = {
     "flow": 0x6366F1,
     "flow_dry": 0x8A8F98,
     "collection": 0x3FA36B,
+    "franchise": 0x3FA36B,
     "test": 0x8A8F98,
 }
 

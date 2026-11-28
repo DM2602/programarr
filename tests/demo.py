@@ -171,9 +171,11 @@ async def build_flows(world) -> None:
 async def build_collections(world) -> None:
     """Live flows that keep collections: TMDB trending in list order with a queue, genres from the movie
     library; Plex' franchises and Kometa's collections next to them."""
+    from app.collections import franchises
     from app.collections import store as collections
     from app.collections import sync
     from app.flows import engine, store
+    from tests.fakes.images import poster_for
 
     plex, tpdb, tmdb = world.plex, world.tpdb, world.tmdb
     for tmdb_id, title, date, genres in ((438631, "Dune", "2021-09-15", (878, 12)),
@@ -220,10 +222,17 @@ async def build_collections(world) -> None:
     plex.add_collection("1", "IMDb Top 250", [keys["Dune"], keys["Oppenheimer"], keys["Arrival"]], labels=("Kometa",))
     plex.add_collection("1", "Unwatched", [], smart=True)
     plex.add_collection("2", "Apple TV+", [keys["Severance"], keys["Slow Horses"]], labels=("Kometa",))
-    # Franchises Plex makes itself from TMDB's movie collections
+    # Franchises Plex makes itself from TMDB's movie collections. Dune gets a poster drawn here (waiting for
+    # Apply: automation is off), the Lord of the Rings keeps the one uploaded in Plex.
+    tmdb.add_collection(726871, "Dune Filmreihe", [(438631, "Dune", "2021-09-15"), (693134, "Dune: Part Two", "2024-02-27")])
+    tmdb.add_collection(119, "Der Herr der Ringe Filmreihe", [
+        (120, "Der Herr der Ringe: Die Gefährten", "2001-12-18"), (121, "Der Herr der Ringe: Die zwei Türme", "2002-12-18"),
+        (122, "Der Herr der Ringe: Die Rückkehr des Königs", "2003-12-17")])
     plex.add_collection("1", "Dune Filmreihe", [keys["Dune"], keys["Dune: Part Two"]], automatic=True)
-    plex.add_collection("1", "Der Herr der Ringe Filmreihe",
-                        [keys["Der Herr der Ringe: Die Gefährten"]], automatic=True)
+    lotr = plex.add_collection("1", "Der Herr der Ringe Filmreihe",
+                               [keys["Der Herr der Ringe: Die Gefährten"]], automatic=True)
+    plex.upload_collection_poster(lotr, poster_for("own-lotr-collection", "OWN"))
+    await franchises.sync()
     for name, designers in (("Science Fiction", ("DIIIVOY", "MrBunker")), ("Family", ("fwlolx",))):
         page = tpdb.add_item(name, None, "collection")
         for designer in designers:

@@ -199,6 +199,14 @@ class Plex:
             {"type": plex_type, "id": rating_key, f"{field}.locked": 0},
         )
 
+    async def lock(self, section_key: str, plex_type: int, rating_key: str, field: str = "thumb") -> None:
+        """Keep a field as it is: Plex' agent leaves a locked poster alone when it refreshes."""
+        await self._request(
+            "PUT",
+            f"/library/sections/{section_key}/all",
+            {"type": plex_type, "id": rating_key, f"{field}.locked": 1},
+        )
+
     async def select_poster(self, rating_key: str, poster_key: str) -> None:
         await self._request("PUT", f"/library/metadata/{rating_key}/poster", {"url": poster_key})
 
@@ -232,9 +240,10 @@ class Plex:
         meta = data.get("Metadata", [])
         return meta[0] if meta and meta[0].get("type") == "collection" else None
 
-    async def collection_items(self, rating_key: str) -> list[dict]:
-        """The items in their collection order."""
-        data = await self._get(f"/library/collections/{rating_key}/children", timeout=120.0)
+    async def collection_items(self, rating_key: str, guids: bool = False) -> list[dict]:
+        """The items in their collection order (with their TMDB, TVDB and IMDb ids if asked)."""
+        data = await self._get(f"/library/collections/{rating_key}/children", {"includeGuids": 1} if guids else None,
+                               timeout=120.0)
         return data.get("Metadata", []) or []
 
     async def create_collection(self, section_key: str, plex_type: int, title: str, item_keys: list[str]) -> str:

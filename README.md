@@ -107,15 +107,28 @@ outputs run after Radarr and Sonarr, so titles a flow just added are queued righ
 Collections › Collections shows the managed collections with their titles. There each one can be shown
 in the library's Recommended, on the own Home and on friends' Home (Plex' Manage Recommendations) and
 get a poster from ThePosterDB's collection section, an upload or a link. Removing the output from its
-flow leaves the collection in Plex; it can then be deleted or kept. The tab Franchises lists the
-collections Plex makes itself from TMDB's movie collections (Harry Potter, Dune; library setting Minimum
-automatic collection size); Programarr leaves them as they are, since Plex would make them again. The
-tab Other lists the remaining collections Programarr did not make (Kometa, made by hand) with preview,
-labels and title count, to delete them in bulk once a flow replaces them.
+flow leaves the collection in Plex; it can then be deleted or kept. The tab Other lists the collections
+Programarr did not make (Kometa, made by hand) with preview, labels and title count, to delete them in
+bulk once a flow replaces them.
+
+### Franchise posters
+
+The tab Franchises lists the collections Plex makes itself from TMDB's movie collections (Harry Potter,
+Dune; library setting Minimum automatic collection size). Programarr does not delete them, since Plex
+would make them again, but draws their posters: a textless poster from TMDB as background (the
+collection's or one of its movies'), darkened from below, the series' name in up to three lines (Hanken
+Grotesk Bold, 125 pt at 1000 × 1500 px, smaller when a name does not fit), a red line and a label
+(the word Plex appends to the names, «Filmreihe» in German libraries, or the one set under Settings ›
+Services). A sync drawing a new franchise puts the poster into Plex right away when automation is on,
+otherwise it waits under Review there (Apply, or Apply all). On a franchise's page the name (with line
+breaks), the size and the background (another TMDB poster, a backdrop, a link or a file) can be changed
+with a live preview. A franchise whose poster was chosen or uploaded in Plex keeps it, and so does one
+whose poster is changed in Plex later; Apply sets the poster from here again.
 
 ### Dashboard
 
-To do (Review, pending seasons, posters Plex does not show, unresolved matches, failed flows), recently
+To do (Review, pending seasons, posters Plex does not show, unresolved matches, failed flows, franchise
+posters to review), recently
 set posters, every flow with its last run and MDBList comparison, titles added by live runs, library
 facts (collections and queue included), the schedule of the regular jobs and recent jobs.
 
@@ -157,4 +170,4 @@ python tests/e2e/run_e2e.py
 
 ## License
 
-GPL-3.0
+GPL-3.0. Hanken Grotesk (`app/assets/fonts`) is under the SIL Open Font License 1.1 (`OFL.txt` there).

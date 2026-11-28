@@ -287,6 +287,44 @@ export function useOtherCollections(enabled: boolean) {
   return useQuery({ queryKey: ["collections-other"], queryFn: () => unwrap(api.GET("/api/collections/other")), enabled, staleTime: 60_000 });
 }
 
+/** Plex' franchises with posters drawn here; refreshed while proposals are being made. */
+export function useFranchises() {
+  return useQuery({
+    queryKey: ["franchises"],
+    queryFn: () => unwrap(api.GET("/api/franchises")),
+    refetchInterval: (query) => (query.state.data?.preparing ? 3000 : false),
+  });
+}
+
+export function useFranchise(id: number) {
+  return useQuery({
+    queryKey: ["franchise", id],
+    queryFn: () => unwrap(api.GET("/api/franchises/{franchise_id}", { params: { path: { franchise_id: id } } })),
+    enabled: id > 0,
+  });
+}
+
+/** Textless posters on TMDB for a franchise (slow the first time: one request per movie). */
+export function useFranchiseBackgrounds(id: number) {
+  return useQuery({
+    queryKey: ["franchise-backgrounds", id],
+    queryFn: () => unwrap(api.GET("/api/franchises/{franchise_id}/backgrounds", { params: { path: { franchise_id: id } } })),
+    enabled: id > 0,
+    staleTime: 10 * 60_000,
+  });
+}
+
+export function useFranchiseLayout(id: number, title: string, size: number | null) {
+  return useQuery({
+    queryKey: ["franchise-layout", id, title, size],
+    queryFn: () =>
+      unwrap(api.GET("/api/franchises/{franchise_id}/layout", { params: { path: { franchise_id: id }, query: { title, size: size ?? undefined } } })),
+    enabled: id > 0,
+    placeholderData: (previous) => previous,
+    staleTime: 60_000,
+  });
+}
+
 export function useQueue() {
   return useQuery({ queryKey: ["queue"], queryFn: () => unwrap(api.GET("/api/queue")) });
 }

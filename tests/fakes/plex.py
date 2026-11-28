@@ -157,11 +157,49 @@ class FakePlex:
         key = self._key()
         guid = (f"plex://collection/{hashlib.md5(title.encode()).hexdigest()[:24]}" if automatic
                 else f"collection://{uuid.uuid4()}")
+        agent = poster_for(f"tmdb-{title}", "TMDB") if automatic else None
         self.collections[key] = {"ratingKey": key, "section": section, "title": title, "items": list(item_keys),
                                  "smart": smart, "labels": list(labels), "sort": 0, "hub": None,
-                                 "poster": poster_for(f"tmdb-{title}") if automatic else None, "guid": guid,
+                                 "agent_poster": agent, "uploads": [], "selected": "agent", "locked": set(),
+                                 "poster": agent, "guid": guid, "thumb_ts": int(time.time()),
                                  "updatedAt": int(time.time())}
         return key
+
+    def _show_collection_poster(self, collection: dict, selected) -> None:
+        """Plex shows another poster: a new thumb address."""
+        collection["selected"] = selected
+        collection["poster"] = (collection["agent_poster"] if selected == "agent"
+                                else collection["uploads"][selected])
+        collection["thumb_ts"] += 1
+        collection["updatedAt"] += 1
+
+    def upload_collection_poster(self, key: str, data: bytes, lock: bool = True) -> None:
+        """Someone uploads a poster for a collection in Plex; Plex selects it and locks the field."""
+        collection = self.collections[key]
+        collection["uploads"].append(data)
+        self._show_collection_poster(collection, len(collection["uploads"]) - 1)
+        if lock:
+            collection["locked"].add("thumb")
+
+    def choose_collection_poster(self, key: str, which="agent") -> None:
+        """Someone picks a collection poster in Plex (agent or an upload's index); Plex locks the field."""
+        collection = self.collections[key]
+        self._show_collection_poster(collection, which)
+        collection["locked"].add("thumb")
+
+    def _collection_posters(self, key: str) -> list[dict]:
+        collection = self.collections[key]
+        result = []
+        if collection["agent_poster"] is not None:
+            agent = f"metadata://posters/tv.plex.agents.movie_{hashlib.sha1(collection['agent_poster']).hexdigest()}"
+            path = f"/library/metadata/{key}/file?url={quote(agent, safe='')}"
+            result.append({"key": path, "ratingKey": agent, "thumb": path, "provider": "tmdb",
+                           "selected": collection["selected"] == "agent"})
+        for index, data in enumerate(collection["uploads"]):
+            upload = f"upload://posters/{hashlib.sha1(data).hexdigest()}"
+            path = f"/library/metadata/{key}/file?url={quote(upload, safe='')}"
+            result.append({"key": path, "ratingKey": upload, "thumb": path, "selected": collection["selected"] == index})
+        return result
 
     def collection_titles(self, key: str) -> list[str]:
         return [self.items[item]["title"] for item in self.collections[key]["items"] if item in self.items]
@@ -171,9 +209,10 @@ class FakePlex:
 
     def _collection_json(self, collection: dict) -> dict:
         section = self.sections[collection["section"]]
-        thumb = (f"/library/metadata/{collection['ratingKey']}/thumb/{collection['updatedAt']}" if collection["poster"]
+        thumb = (f"/library/metadata/{collection['ratingKey']}/thumb/{collection['thumb_ts']}" if collection["poster"]
                  else f"/library/collections/{collection['ratingKey']}/composite/{collection['updatedAt']}")
         return {
+            "Field": [{"name": name, "locked": True} for name in sorted(collection["locked"])],
             "ratingKey": collection["ratingKey"], "key": f"/library/collections/{collection['ratingKey']}/children",
             "guid": collection["guid"],
             "type": "collection", "subtype": section["type"], "title": collection["title"],
@@ -379,6 +418,14 @@ class FakePlex:
                 if "title.value" in request.query_params:
                     collection["title"] = request.query_params["title.value"]
                     plex.collection_calls.append(f"title {key}")
+                for param, value in request.query_params.items():
+                    if param.endswith(".locked"):
+                        field = param[: -len(".locked")]
+                        if value == "0":
+                            collection["locked"].discard(field)
+                        else:
+                            collection["locked"].add(field)
+                        plex.collection_calls.append(f"{'unlock' if value == '0' else 'lock'} {key} {field}")
                 return Response(status_code=200)
             obj = plex.items.get(key) or plex.seasons.get(key)
             if obj is None:
@@ -409,8 +456,9 @@ class FakePlex:
         async def upload_poster(key: str, request: Request):
             body = await request.body()
             if key in plex.collections:
-                plex.collections[key]["poster"] = body
-                plex.collections[key]["updatedAt"] += 1
+                collection = plex.collections[key]
+                collection["uploads"].append(body)
+                plex._show_collection_poster(collection, len(collection["uploads"]) - 1)
                 plex.collection_calls.append(f"poster {key}")
                 return Response(status_code=200)
             if key in plex.items or key in plex.seasons:
@@ -553,6 +601,8 @@ class FakePlex:
 
         @app.get("/library/metadata/{key}/posters")
         async def posters(key: str):
+            if key in plex.collections:
+                return container(Metadata=plex._collection_posters(key))
             if key not in plex.items and key not in plex.seasons:
                 return Response(status_code=404)
             return container(Metadata=plex._posters_json(key))
@@ -564,8 +614,17 @@ class FakePlex:
 
         @app.put("/library/metadata/{key}/poster")
         async def select(key: str, request: Request):
-            obj = plex.items.get(key) or plex.seasons.get(key)
             url = request.query_params.get("url", "")
+            if key in plex.collections:
+                for index, entry in enumerate(plex._collection_posters(key)):
+                    if entry["ratingKey"] == url or entry["key"] == url:
+                        uploads = plex.collections[key]["uploads"]
+                        which = "agent" if url.startswith("metadata://") else next(
+                            i for i, data in enumerate(uploads) if url.endswith(hashlib.sha1(data).hexdigest()))
+                        plex.choose_collection_poster(key, which)
+                        return Response(status_code=200)
+                return Response(status_code=404)
+            obj = plex.items.get(key) or plex.seasons.get(key)
             plex.selects.append((key, url))
             before = plex._shown(obj)
             obj["selected"] = "local" if "localmedia" in url else ("upload" if "upload" in url else "agent")
@@ -584,6 +643,9 @@ class FakePlex:
 
         @app.get("/library/metadata/{key}/thumb/{stamp}")
         async def thumb(key: str, stamp: str):
+            collection = plex.collections.get(key)
+            if collection is not None and collection["poster"]:
+                return Response(collection["poster"], media_type="image/jpeg")
             return Response(poster_for(f"plex-agent-{key}", thumb=True), media_type="image/jpeg")
 
         @app.get("/photo/:/transcode")
@@ -591,6 +653,9 @@ class FakePlex:
             url = request.query_params.get("url", "")
             if "/composite/" in url and not plex.transcode_composites:
                 return Response(status_code=500)
+            shown = re.match(r"/library/metadata/(\d+)/thumb/", url)
+            if shown and shown.group(1) in plex.collections and plex.collections[shown.group(1)]["poster"]:
+                return Response(plex.collections[shown.group(1)]["poster"], media_type="image/jpeg")
             match = re.match(r"/library/metadata/(\d+)/file", url)
             if match:
                 obj = plex.items.get(match.group(1)) or plex.seasons.get(match.group(1))

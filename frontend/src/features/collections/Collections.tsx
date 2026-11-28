@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { api, unwrap, type Schemas } from "../../api/client";
 import { useRunJob } from "../../api/jobs";
-import { useCollections, useOtherCollections } from "../../api/queries";
+import { useCollections, useFranchises, useOtherCollections } from "../../api/queries";
 import { Button, ButtonLink } from "../../components/Button";
 import { SelectField, Tabs } from "../../components/Controls";
 import { useDialogs } from "../../components/Dialogs";
@@ -12,6 +12,7 @@ import { Badge, Card, Empty, Loading, Notice, PageHeader } from "../../component
 import { plural, timeAgo } from "../../lib/format";
 import { useTitle } from "../../lib/useTitle";
 import { CollectionState, type Collection } from "./common";
+import { ApplyAllFranchises, FranchiseGrid } from "./Franchises";
 
 type Other = Schemas["OtherCollection"];
 
@@ -62,7 +63,7 @@ function Managed() {
   );
 }
 
-function PlexRow({ row, selected, onToggle }: { row: Other; selected?: boolean; onToggle?: () => void }) {
+function PlexRow({ row, selected, onToggle }: { row: Other; selected: boolean; onToggle: () => void }) {
   const id = `other-${row.key}`;
   const body = (
     <>
@@ -84,16 +85,9 @@ function PlexRow({ row, selected, onToggle }: { row: Other; selected?: boolean; 
       </span>
     </>
   );
-  if (!onToggle) {
-    return (
-      <div className="other-collection flex items-center gap-4 px-4 py-3" data-other={row.title} data-automatic>
-        {body}
-      </div>
-    );
-  }
   return (
     <div className="other-collection flex items-center gap-4 px-4 py-3" data-other={row.title}>
-      <input id={id} type="checkbox" className="h-4 w-4 shrink-0 rounded border-gray-500 bg-gray-700 text-indigo-600 focus:ring-indigo-500" checked={!!selected} onChange={onToggle} />
+      <input id={id} type="checkbox" className="h-4 w-4 shrink-0 rounded border-gray-500 bg-gray-700 text-indigo-600 focus:ring-indigo-500" checked={selected} onChange={onToggle} />
       <label htmlFor={id} className="flex min-w-0 flex-1 cursor-pointer items-center gap-4">
         {body}
       </label>
@@ -101,12 +95,12 @@ function PlexRow({ row, selected, onToggle }: { row: Other; selected?: boolean; 
   );
 }
 
-/** Collections in Plex that Programarr did not make: Plex' franchises (read only) or the others (to delete). */
-function PlexCollections({ automatic, selected, setSelected }: { automatic: boolean; selected: Set<string>; setSelected: (next: Set<string>) => void }) {
+/** Collections in Plex that Programarr did not make, apart from Plex' franchises: Kometa's and those made by hand. */
+function PlexCollections({ selected, setSelected }: { selected: Set<string>; setSelected: (next: Set<string>) => void }) {
   const { data, isPending, error } = useOtherCollections(true);
   const [library, setLibrary] = useState("");
   const [query, setQuery] = useState("");
-  const all = useMemo(() => (data?.collections ?? []).filter((row) => row.automatic === automatic), [data, automatic]);
+  const all = useMemo(() => (data?.collections ?? []).filter((row) => !row.automatic), [data]);
   const libraries = useMemo(() => {
     const seen = new Map<string, string>();
     for (const row of all) seen.set(row.library_key, row.library);
@@ -120,13 +114,7 @@ function PlexCollections({ automatic, selected, setSelected }: { automatic: bool
   if (isPending) return <Loading text="Reading Plex…" />;
   if (error || !data) return <Notice tone="red">{error?.message ?? "Cannot load the collections"}</Notice>;
   if (data.error) return <Notice tone="red">{data.error}</Notice>;
-  if (!all.length) {
-    return automatic ? (
-      <Empty title="No franchises">Plex makes them in movie libraries with Minimum automatic collection size set (Advanced).</Empty>
-    ) : (
-      <Empty title="No other collections" />
-    );
-  }
+  if (!all.length) return <Empty title="No other collections" />;
 
   const toggle = (key: string) => {
     const next = new Set(selected);
@@ -151,19 +139,17 @@ function PlexCollections({ automatic, selected, setSelected }: { automatic: bool
           {libraries.length > 1 && (
             <SelectField label="Plex library" id="other-library" value={library} onChange={setLibrary} options={[{ value: "", label: "All libraries" }, ...libraries]} />
           )}
-          {!automatic && (
-            <Button size="sm" variant="ghost" onClick={toggleAll} data-action="select-all">
-              {allShown ? "Select none" : "Select all"}
-            </Button>
-          )}
+          <Button size="sm" variant="ghost" onClick={toggleAll} data-action="select-all">
+            {allShown ? "Select none" : "Select all"}
+          </Button>
         </div>
         <input className="field-input md:w-64" type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Title" aria-label="Filter by title" />
       </div>
       {rows.length ? (
         <Card className="divide-y divide-gray-700">
-          {rows.map((row) =>
-            automatic ? <PlexRow key={row.key} row={row} /> : <PlexRow key={row.key} row={row} selected={selected.has(row.key)} onToggle={() => toggle(row.key)} />,
-          )}
+          {rows.map((row) => (
+            <PlexRow key={row.key} row={row} selected={selected.has(row.key)} onToggle={() => toggle(row.key)} />
+          ))}
         </Card>
       ) : (
         <Empty title="No matches" />
@@ -180,10 +166,12 @@ export function Collections() {
   const tab: Tab = params.get("tab") === "other" ? "other" : params.get("tab") === "franchises" ? "franchises" : "managed";
   const managed = useCollections();
   const plex = useOtherCollections(true);
+  const franchises = useFranchises();
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const run = useRunJob();
   const dialogs = useDialogs();
   const plexRows = plex.data?.collections;
+  const reviews = franchises.data?.counts.review ?? 0;
 
   const remove = async () => {
     const keys = [...selected];
@@ -206,6 +194,8 @@ export function Collections() {
             <Button variant="danger" icon={<TrashIcon className="h-4 w-4" />} onClick={() => void remove()} data-action="delete-collections">
               Delete {selected.size}
             </Button>
+          ) : tab === "franchises" && reviews > 0 ? (
+            <ApplyAllFranchises count={reviews} />
           ) : undefined
         }
       />
@@ -214,12 +204,12 @@ export function Collections() {
           label="Collections"
           items={[
             { key: "managed", label: "Managed", to: "/collections", active: tab === "managed", count: managed.data?.collections.length },
-            { key: "franchises", label: "Franchises", to: "/collections?tab=franchises", active: tab === "franchises", count: plexRows?.filter((row) => row.automatic).length },
+            { key: "franchises", label: "Franchises", to: "/collections?tab=franchises", active: tab === "franchises", count: franchises.data?.franchises.length },
             { key: "other", label: "Other", to: "/collections?tab=other", active: tab === "other", count: plexRows?.filter((row) => !row.automatic).length },
           ]}
         />
       </div>
-      {tab === "managed" ? <Managed /> : <PlexCollections key={tab} automatic={tab === "franchises"} selected={selected} setSelected={setSelected} />}
+      {tab === "managed" ? <Managed /> : tab === "franchises" ? <FranchiseGrid /> : <PlexCollections selected={selected} setSelected={setSelected} />}
     </>
   );
 }

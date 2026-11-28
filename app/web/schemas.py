@@ -137,6 +137,7 @@ class Todo(Model):
     detect_open: int
     match_open: int = 0
     flows_failed: int = 0
+    franchises_review: int = 0
 
 
 class RecentCard(Model):
@@ -595,6 +596,8 @@ class SettingsValues(Model):
     sonarr_external_url: str
     sonarr_key: bool
     queue_days: int
+    franchise_posters: bool
+    franchise_label: str
     automation: bool
     designers: list[Designer]
     use_mediux_follows: bool
@@ -652,6 +655,7 @@ class SettingsView(Model):
     discord_events: list[EventOption]
     naming_detected: NamingDetected
     follows: Follows
+    franchise_label: str  # the word Plex appends to the franchise names
     data_dir: str
     version: str
 
@@ -1311,10 +1315,6 @@ class KeysBody(Body):
     keys: list[str]
 
 
-class TokenBody(Body):
-    token: str
-
-
 class TpdbResult(Model):
     id: str
     title: str
@@ -1354,3 +1354,82 @@ class PlexLibrary(Model):
 
 class PlexLibraries(Model):
     libraries: list[PlexLibrary]
+
+
+# -- franchises ------------------------------------------------------------------
+FranchiseState = Literal["review", "applied", "plex", "failed"]
+
+
+class FranchiseBrief(Model):
+    id: int
+    title: str  # Plex' name, e.g. «Mission: Impossible Filmreihe»
+    name: str  # the name on the poster, in one line
+    library_key: str
+    library: str
+    count: int
+    state: FranchiseState
+    error: str | None = None
+    image: str  # the poster from here, or the one Plex shows (state plex)
+    applied_at: int | None = None
+
+
+class FranchiseCounts(Model):
+    review: int = 0
+    applied: int = 0
+    plex: int = 0
+    failed: int = 0
+
+
+class FranchisesPage(Model):
+    franchises: list[FranchiseBrief]
+    counts: FranchiseCounts
+    enabled: bool
+    automation: bool
+    preparing: bool  # proposals are being made
+    error: str | None = None
+
+
+class FranchiseLayout(Model):
+    lines: list[str]
+    size: int
+    fitted: bool
+    overflow: bool  # a line runs past the right margin
+
+
+class FranchiseDetail(FranchiseBrief):
+    label: str
+    auto_title: str  # the name from Plex' name
+    poster_title: str | None = None  # typed by hand, line breaks kept
+    poster_size: int | None = None  # set by hand
+    min_size: int
+    max_size: int
+    layout: FranchiseLayout
+    background: str | None = None  # the stored background
+    background_label: str | None = None
+    background_source: str | None = None
+    background_auto: bool
+    poster: str | None = None  # the poster from here, full size
+    plex_image: str  # what Plex shows
+    tmdb_url: str | None = None
+    in_plex: bool
+
+
+class FranchiseBackgroundGroup(Model):
+    key: str
+    title: str
+    year: int | None = None
+    images: list[ImageView]
+
+
+class FranchiseBackgrounds(Model):
+    groups: list[FranchiseBackgroundGroup]
+    proposal: str | None = None  # token of the proposed background
+    error: str | None = None
+
+
+class FranchiseApply(Body):
+    title: str | None = None  # None: from Plex' name
+    size: int | None = None  # None: fitted
+    background: str | None = None  # image token; None keeps the background
+    proposal: bool = False  # back to the proposed background
+
