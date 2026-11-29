@@ -1,4 +1,4 @@
-import { CheckCircleIcon, ChevronDownIcon, ChevronUpIcon, Cog6ToothIcon, ExclamationTriangleIcon, PlayIcon, PlusIcon, TrashIcon, XMarkIcon } from "@heroicons/react/24/outline";
+import { CheckCircleIcon, ChevronDownIcon, ChevronUpIcon, Cog6ToothIcon, DocumentDuplicateIcon, ExclamationTriangleIcon, PlayIcon, PlusIcon, TrashIcon, XMarkIcon } from "@heroicons/react/24/outline";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   addEdge,
@@ -36,6 +36,7 @@ import { timeUntil } from "../../lib/format";
 import { useLeaveGuard } from "../../lib/useLeaveGuard";
 import { useTitle } from "../../lib/useTitle";
 import { ModeBadge, NodeIcon, OutputFacts, outcomeLabel, type FlowGraph, type FlowView, type NodeFact, type NodeType, type RunNode } from "./common";
+import { useCloneFlow } from "./useCloneFlow";
 import { ConfigField, fieldDefaults, nodeDefaults, portsOf, rulesOf, visible, type PortInfo, type Rule } from "./fields";
 
 type StepData = { type: string; config: Record<string, unknown> };
@@ -426,11 +427,12 @@ function ScheduleField({ value, onChange }: { value: string | null; onChange: (v
   );
 }
 
-function FlowSettings({ flow, settings, onSettings, onDryRunMode, onDelete }: {
+function FlowSettings({ flow, settings, onSettings, onDryRunMode, onClone, onDelete }: {
   flow: FlowView;
   settings: Settings;
   onSettings: (settings: Settings) => void;
   onDryRunMode: () => void;
+  onClone: () => void;
   onDelete: () => void;
 }) {
   return (
@@ -459,6 +461,9 @@ function FlowSettings({ flow, settings, onSettings, onDryRunMode, onDelete }: {
             Switch to dry run
           </Button>
         )}
+        <Button size="sm" icon={<DocumentDuplicateIcon className="h-4 w-4" />} onClick={onClone} data-action="clone-flow">
+          Clone flow
+        </Button>
         <Button variant="ghost" size="sm" icon={<TrashIcon className="h-4 w-4" />} onClick={onDelete} data-action="delete-flow">
           Delete flow
         </Button>
@@ -519,6 +524,7 @@ function Checks({ problems, labels, onSelect }: { problems: Check["problems"]; l
 
 function Editor({ flow, types }: { flow: FlowView; types: NodeType[] }) {
   const navigate = useNavigate();
+  const cloneFlow = useCloneFlow();
   const queryClient = useQueryClient();
   const toast = useToast();
   const dialogs = useDialogs();
@@ -734,6 +740,12 @@ function Editor({ flow, types }: { flow: FlowView; types: NodeType[] }) {
     }
   };
 
+  const cloneThis = async () => {
+    if (dirty && !(await save())) return;
+    allowLeave();
+    await cloneFlow(flow.id);
+  };
+
   const remove = async () => {
     const ok = await dialogs.confirm({ title: `Delete ${flow.name}?`, body: "Its run history is deleted too.", confirm: "Delete", danger: true });
     if (!ok) return;
@@ -796,6 +808,10 @@ function Editor({ flow, types }: { flow: FlowView; types: NodeType[] }) {
                   onDryRunMode={() => {
                     close();
                     void setMode(false);
+                  }}
+                  onClone={() => {
+                    close();
+                    void cloneThis();
                   }}
                   onDelete={() => {
                     close();

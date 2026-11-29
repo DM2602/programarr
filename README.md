@@ -94,6 +94,8 @@ anything to Radarr or Sonarr. "Go live" switches a flow to real runs. An output 
 e.g. the import lists in Radarr and Sonarr, until the flow gives the same result. Flows run manually,
 on an interval (`every:6h`) or by cron (`0 6 * * *`, container time zone). Runs are kept 60 days
 (Settings › Lists), the last run of every flow stays. Leaving the editor with unsaved changes asks first.
+Clone copies a flow as a dry run. A flow does not go live while another live flow keeps a collection
+with the same name in the same library.
 
 From template makes a flow with Kometa's award collections, one source and one collection per chain:
 for the Oscars and Golden Globes the best picture and best director winners, for the Emmys the best
@@ -103,7 +105,8 @@ ceremony moves the names along; the flow runs daily and starts as a dry run like
 ### Collections
 
 A flow output «Plex collection» keeps a collection in one library with the titles that reach it. Its name
-can carry the list's name, the month and the year (`Top 10 {list}`, `Trending {month}`). Mirror takes out
+can carry the list's name, the month and the year (`Top 10 {list}`, `Trending {month}`); with the source
+Awards, `{year}` is the year of the ceremony. Mirror takes out
 what dropped out of the result, Append only adds. Order: list order (the list's positions, kept with
 as few moves as possible), release date or title; optionally at most N titles. The source «Plex
 library» reads every title of a library, so filters build genre, decade or rating collections; award
@@ -112,7 +115,9 @@ write nothing to Plex.
 
 Titles Radarr or Sonarr has but Plex not yet wait in Collections › Queue, by default 30 days (Settings ›
 Services). After each sync with Plex (on schedule or after a webhook), titles that arrived go into their
-collection, in their place, and Discord says so; so do missing titles that came another way. Collection
+collection, in their place, and Discord says so; so do missing titles that came another way. A title Plex
+keeps in another library of the same kind is skipped («In Filme 4K») and does not count towards the
+maximum. Collection
 outputs run after Radarr and Sonarr, so titles a flow just added are queued right away.
 
 Collections › Collections shows the managed collections with their titles. There each one can be shown

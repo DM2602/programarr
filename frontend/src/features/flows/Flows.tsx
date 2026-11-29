@@ -1,4 +1,4 @@
-import { PlayIcon, PlusIcon, TrophyIcon } from "@heroicons/react/24/outline";
+import { DocumentDuplicateIcon, PlayIcon, PlusIcon, TrophyIcon } from "@heroicons/react/24/outline";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "react-router";
 import { api, errorText, unwrap, type Schemas } from "../../api/client";
@@ -12,12 +12,14 @@ import { Badge, Card, Empty, Loading, Notice, PageHeader } from "../../component
 import { joinAnd, plural, timeAgo, timeUntil } from "../../lib/format";
 import { useTitle } from "../../lib/useTitle";
 import { ModeBadge, RunStatus, RunTotals, type FlowView } from "./common";
+import { useCloneFlow } from "./useCloneFlow";
 
 type FlowTemplate = Schemas["FlowTemplate"];
 
 function FlowRow({ flow }: { flow: FlowView }) {
   const runJob = useRunJob();
   const navigate = useNavigate();
+  const cloneFlow = useCloneFlow();
   const last = flow.last_run;
   const start = async () => {
     const job = await runJob(
@@ -58,9 +60,14 @@ function FlowRow({ flow }: { flow: FlowView }) {
         )}
         {last && <RunTotals run={last} />}
       </div>
-      <Button size="sm" icon={<PlayIcon className="h-4 w-4" />} onClick={() => void start()} disabled={last?.status === "running" || flow.problems.length > 0} data-action="run">
-        {flow.dry_run ? "Dry run" : "Run"}
-      </Button>
+      <div className="flex gap-2">
+        <Button size="sm" variant="ghost" icon={<DocumentDuplicateIcon className="h-4 w-4" />} onClick={() => void cloneFlow(flow.id)} data-action="clone">
+          Clone
+        </Button>
+        <Button size="sm" icon={<PlayIcon className="h-4 w-4" />} onClick={() => void start()} disabled={last?.status === "running" || flow.problems.length > 0} data-action="run">
+          {flow.dry_run ? "Dry run" : "Run"}
+        </Button>
+      </div>
     </div>
   );
 }

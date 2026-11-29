@@ -166,6 +166,10 @@ class Adapter:
         """Which list, in a few words, for a title's path through a flow."""
         return self.describe(params)
 
+    def values(self, params: dict) -> dict[str, str]:
+        """Placeholders a source fills in a collection's name, e.g. {year} with the year of a ceremony."""
+        return {}
+
     async def fetch(self, params: dict) -> Fetched:
         raise NotImplementedError
 

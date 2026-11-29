@@ -699,7 +699,7 @@ class CollectionOutput(NodeType):
     fields: ClassVar[list[Field]] = [
         Field("library", "Library", "select", default="", dynamic="plex.libraries"),
         Field("name", "Name", "text", default="", placeholder="Top 10 {list}",
-              hint="Placeholders: {list}, {month}, {year}"),
+              hint="Placeholders: {list}, {month}, {year} (with Awards: the ceremony's year)"),
         Field("sync", "Sync", "select", options=[("mirror", "Mirror"), ("append", "Append")], default="mirror"),
         Field("order", "Order", "select", options=[("list", "List order"), ("release", "Release date"),
                                                    ("alpha", "Title")], default="list"),

@@ -7,6 +7,7 @@ from fastapi import APIRouter, HTTPException
 
 from .. import arr, db
 from ..arr import library
+from ..collections import store as collection_store
 from ..flows import engine, schedule, store, templates
 from ..flows import graph as graphs
 from ..flows.nodes import TYPES
@@ -152,6 +153,9 @@ async def update(flow_id: int, body: FlowUpdate):
         checked = graphs.check(graph)
         if not checked.ok:
             raise HTTPException(400, f"Fix the flow first: {checked.problems[0].message}")
+        clashes = collection_store.conflicts(flow_id, graph)
+        if clashes:
+            raise HTTPException(400, clashes[0])
     try:
         updated = store.update(
             flow_id,
@@ -174,6 +178,14 @@ async def delete(flow_id: int):
     if not store.delete(flow_id):
         raise HTTPException(404, "Flow not found")
     return {"ok": True, "message": "Flow deleted"}
+
+
+@router.post("/flows/{flow_id}/clone", response_model=FlowView)
+async def clone(flow_id: int):
+    _flow_or_404(flow_id)
+    flow = store.get(store.clone(flow_id))
+    await _profile_names(flow["graph"])
+    return store.view(flow)
 
 
 @router.post("/flows/{flow_id}/run", response_model=JobStarted)

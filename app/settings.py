@@ -81,8 +81,8 @@ DEFAULTS: dict[str, Any] = {
     # Collections
     "queue_days": 30,  # titles in Radarr or Sonarr wait this long for Plex, 0 = no limit
     "franchise_posters": True,  # posters drawn here for Plex' franchises (with automation on, right away)
-    "franchise_label": "",
-    "awards_url": "https://raw.githubusercontent.com/Kometa-Team/IMDb-Awards/master",  # Kometa's IMDb award data  # the word below the line; empty: the one Plex appends to the names (Filmreihe)
+    "franchise_label": "",  # the word below the divider; empty: the one Plex appends to the names (Filmreihe)
+    "awards_url": "https://raw.githubusercontent.com/Kometa-Team/IMDb-Awards/master",  # Kometa's IMDb award data
     # Automation. Off until switched on: Litfass keeps writing posters during the parallel run.
     "automation": False,
     "designers": [],

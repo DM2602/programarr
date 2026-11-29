@@ -702,7 +702,16 @@ def run_browser(world, keep: bool, shots: Path | None) -> int:
         # Dune: Part Two won for its visual effects in 2025: the only title of that ceremony in the library.
         card = page.locator(".output-card").filter(has=page.locator("[data-output=collection-4]"))
         assert card.locator("[data-outcome=added]").inner_text().strip() == "1 to add"
-        steps.ok("Flow from the Oscars template: Kometa's award collections, named by ceremony", page)
+        # A clone is a dry run of its own.
+        goto(page, "/flows")
+        page.locator(".flow-row", has=page.locator("a", has_text=re.compile(r"^Oscars$"))).locator("[data-action=clone]").click()
+        page.wait_for_url(re.compile(r".*/flows/\d+$"))
+        page.wait_for_selector("[data-node=collection-7]")
+        clone = db.get().one("SELECT id, dry_run, graph FROM flows WHERE name='Oscars (copy)'")
+        assert clone is not None and clone["dry_run"] == 1 and clone["graph"] == db.get().one(
+            "SELECT graph FROM flows WHERE name='Oscars'")["graph"]
+        assert page.url.endswith(f"/flows/{clone['id']}")
+        steps.ok("Flow from the Oscars template: Kometa's award collections, named by ceremony; cloned", page)
 
         # 34
         visited: set[str] = set()

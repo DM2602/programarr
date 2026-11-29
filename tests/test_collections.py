@@ -423,3 +423,42 @@ def test_settings_and_events(world, client):  # noqa: F811
     assert "collection" in {event["key"] for event in view["discord_events"]}
     client.post("/api/settings", json={"queue_days": "7"})
     assert settings.get("queue_days") == 7 and collections.queue_days() == 7
+
+
+async def test_titles_in_another_library(plex_world):
+    flow_id = store.create("Trending", trending())
+    store.update(flow_id, dry_run=False)
+    await engine.run(flow_id)
+    collection = collections.for_node(flow_id, "col")
+    assert states(collection["id"])["Steps"] == "queued"
+    # Steps lands in a second movie library: it never comes to this one, so it leaves the queue.
+    database = db.get()
+    database.execute("INSERT INTO libraries (key, title, type, enabled) VALUES ('3', 'Filme 4K', 'movie', 1)")
+    database.execute("INSERT INTO items (key, library_key, type, title, year, tmdb_id) "
+                     "VALUES ('9001', '3', 'movie', 'Steps', 2026, '1002')")
+    assert await sync.process_queue() == {"arrived": 0, "expired": 1}
+    assert "Steps" not in states(collection["id"])
+    # Not queued in runs either, and the limit counts only titles that can be in this library.
+    store.update(flow_id, graph=trending({"limit": 2}))
+    result = await engine.run(flow_id)
+    shown = trace(result["run"], "col")
+    assert shown["Steps"] == ("skipped", "In Filme 4K")
+    assert shown["The Grinch"] == ("present", "In the collection") and shown["Guarding Stars"][0] == "present"
+    assert states(collection["id"]) == {"Guarding Stars": "in_plex", "The Grinch": "in_plex"}
+
+
+def test_clone_and_clashing_collections(plex_world, client):  # noqa: F811
+    flow_id = store.create("Trending", trending())
+    store.update(flow_id, dry_run=False)
+    copy = client.post(f"/api/flows/{flow_id}/clone").json()
+    assert copy["name"] == "Trending (copy)" and copy["dry_run"] is True
+    assert copy["graph"] == store.get(flow_id)["graph"] and copy["schedule"] == store.get(flow_id)["schedule"]
+    assert collections.for_node(copy["id"], "col")["name_template"] == "Trending {month}"
+    assert client.post(f"/api/flows/{flow_id}/clone").json()["name"] == "Trending (copy 2)"
+    assert client.post("/api/flows/9999/clone").status_code == 404
+    # Live, both would write the same collection.
+    response = client.put(f"/api/flows/{copy['id']}", json={"dry_run": False})
+    assert response.status_code == 400
+    assert response.json()["detail"] == f"The flow «Trending» keeps the collection «Trending {month()}» in this library"
+    graph_ = trending({"name": "Trending again {month}"})
+    assert client.put(f"/api/flows/{copy['id']}", json={"graph": graph_, "dry_run": False}).json()["dry_run"] is False

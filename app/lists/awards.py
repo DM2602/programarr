@@ -173,6 +173,10 @@ class Awards(Adapter):
         label = f"{preset[1]} " if preset else ""
         return f"{event} {ceremony} {label}{'Winners' if winners else 'Nominees'}"
 
+    def values(self, params: dict) -> dict[str, str]:
+        ceremony = self._known_ceremony(params)
+        return {"year": ceremony} if ceremony else {}
+
     def _categories(self, params: dict):
         preset = PRESETS.get(params["categories"])
         if preset:

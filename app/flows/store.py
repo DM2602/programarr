@@ -58,6 +58,19 @@ def create(name: str, graph: dict | None = None, schedule_text: str | None = Non
     return flow_id
 
 
+def clone(flow_id: int) -> int:
+    """A copy of a flow: same nodes and schedule, a dry run like every new flow."""
+    flow = get(flow_id)
+    if flow is None:
+        raise FlowNotFound()
+    taken = {row["name"] for row in db.get().query("SELECT name FROM flows")}
+    stem = flow["name"][:70]
+    name, number = f"{stem} (copy)", 2
+    while name in taken:
+        name, number = f"{stem} (copy {number})", number + 1
+    return create(name, flow["graph"], flow["schedule"], bool(flow["enabled"]))
+
+
 def update(flow_id: int, *, name: str | None = None, graph: dict | None = None, schedule_text=UNSET,
            enabled: bool | None = None, dry_run: bool | None = None) -> dict:
     flow = get(flow_id)

@@ -93,7 +93,7 @@ def update(franchise_id: int, values: dict) -> None:
 
 
 def label_for(library_key: str) -> str:
-    """The word below the line: the setting, else the one Plex appends to the library's franchise names."""
+    """The word below the divider: the setting, else the one Plex appends to the library's franchise names."""
     chosen = " ".join(str(settings.get("franchise_label") or "").split())
     if chosen:
         return chosen

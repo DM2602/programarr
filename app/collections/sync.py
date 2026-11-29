@@ -90,14 +90,15 @@ async def _members(plex: Plex, collection: dict) -> list[str] | None:
 
 
 async def run_output(collection_id: int, titles: list[Title], arr_titles: dict[int, str], list_name: str | None,
-                     dry_run: bool) -> Outcome:
-    """One collection output in a flow run: the titles' states, and in a live run Plex brought in line."""
+                     dry_run: bool, values: dict | None = None) -> Outcome:
+    """One collection output in a flow run: the titles' states, and in a live run Plex brought in line.
+    `values` are the source's own placeholders (an award source: {year} of its ceremony)."""
     async with _lock(collection_id):
-        return await _run_output(collection_id, titles, arr_titles, list_name, dry_run)
+        return await _run_output(collection_id, titles, arr_titles, list_name, dry_run, values)
 
 
 async def _run_output(collection_id: int, titles: list[Title], arr_titles: dict[int, str], list_name: str | None,
-                      dry_run: bool) -> Outcome:
+                      dry_run: bool, values: dict | None = None) -> Outcome:
     outcome = Outcome()
     collection = store.get(collection_id)
     lib = store.library(collection["library_key"]) if collection else None
@@ -107,11 +108,20 @@ async def _run_output(collection_id: int, titles: list[Title], arr_titles: dict[
         outcome.notes.append("Collection: library not found")
         return outcome
     kind = "movie" if lib["type"] == "movie" else "show"
-    outcome.title = store.resolve(collection["name_template"], list_name)
-    target: list[Title] = []
+    outcome.title = store.resolve(collection["name_template"], list_name, values=values)
+    candidates: list[Title] = []
     for title in _ordered(titles):
         if title.media.get("kind") != kind:
             outcome.put(title.media_id, "skipped", "Not a movie" if kind == "movie" else "Not a show")
+        else:
+            candidates.append(title)
+    # A title Plex keeps in another library can never join this one (one Radarr or Sonarr per kind):
+    # it is not queued and does not count towards the limit.
+    elsewhere = media_store.other_libraries([title.media_id for title in candidates], lib["key"])
+    target: list[Title] = []
+    for title in candidates:
+        if title.media_id in elsewhere:
+            outcome.put(title.media_id, "skipped", f"In {elsewhere[title.media_id]}")
         else:
             target.append(title)
     limit = int(collection["max_items"] or 0)
@@ -163,8 +173,8 @@ async def _run_output(collection_id: int, titles: list[Title], arr_titles: dict[
     for media_id, old in sorted(current.items(), key=lambda pair: (pair[1]["position"] or 0, pair[0])):
         if media_id in rows:
             continue
-        keep = not mirror and (old["state"] == "in_plex"
-                               or old["state"] == "queued" and (not old["expires_at"] or old["expires_at"] >= now))
+        keep = not mirror and media_id not in elsewhere and (
+            old["state"] == "in_plex" or old["state"] == "queued" and (not old["expires_at"] or old["expires_at"] >= now))
         if keep:
             rows[media_id] = {**{key: old[key] for key in ("first_at", "item_key", "service", "queued_at",
                                                             "expires_at", "state")}, "position": next_position}
@@ -369,9 +379,15 @@ def _arrivals(collection_id: int, library_key: str, mirror: bool, now: int) -> t
         "JOIN media_cache m ON m.id=ci.media_id WHERE ci.collection_id=? AND ci.state IN ('queued','missing') "
         "ORDER BY ci.position", (collection_id,))
     found = media_store.in_plex([row["media_id"] for row in rows], library_key)
+    elsewhere = media_store.other_libraries([row["media_id"] for row in rows if row["state"] == "queued"
+                                             and row["media_id"] not in found], library_key)
     arrived, expired = [], 0
     for row in rows:
-        if row["media_id"] in found:
+        if row["media_id"] in elsewhere:  # it went into another library: it never comes here
+            database.execute("DELETE FROM collection_items WHERE collection_id=? AND media_id=?",
+                             (collection_id, row["media_id"]))
+            expired += 1
+        elif row["media_id"] in found:
             database.execute(
                 "UPDATE collection_items SET state='in_plex', item_key=?, service=NULL, queued_at=NULL, "
                 "expires_at=NULL WHERE collection_id=? AND media_id=?",

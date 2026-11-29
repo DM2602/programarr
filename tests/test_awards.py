@@ -127,3 +127,20 @@ def test_template_api(ceremonies, client):  # noqa: F811
     assert flow["name"] == "Emmys" and flow["dry_run"] is True
     assert [node["type"] for node in flow["graph"]["nodes"]].count("awards") == 6
     assert client.post("/api/flows/templates/nope").status_code == 400
+
+
+async def test_year_of_the_ceremony_in_collection_names(ceremonies):
+    world = ceremonies
+    world.tmdb.add_title("movie", 872585, "Oppenheimer", "2023-07-19", imdb=picture(2))
+    world.plex.add_movie("Oppenheimer", 2023, "872585")
+    await world.enable_libraries()
+    await library.sync()
+    flow_graph = {
+        "nodes": [{"id": "src", "type": "awards", "config": {"event": "oscars", "editions": "before", "back": 1}},
+                  {"id": "col", "type": "collection", "config": {"library": "1", "name": "Academy Awards {year}"}}],
+        "edges": [{"source": "src", "port": "out", "target": "col"}]}
+    flow_id = store.create("Awards", flow_graph)
+    result = await engine.run(flow_id)
+    assert result["message"] == "Dry run: collections: 1 to add", result
+    assert db.get().one("SELECT title FROM collections")["title"] == "Academy Awards 2025"  # not this year
+    assert SOURCE.values(params(editions="all")) == {}

@@ -35,10 +35,12 @@ def check_template(template: str) -> str:
     return text
 
 
-def resolve(template: str, list_name: str | None, now: float | None = None) -> str:
-    """The collection's title: {list} is the flow's first source, {month} and {year} today's date."""
+def resolve(template: str, list_name: str | None, now: float | None = None, values: dict | None = None) -> str:
+    """The collection's title: {list} is the source's name, {month} and {year} today's date unless the
+    source has its own (an award source: the year of its ceremony)."""
     when = datetime.fromtimestamp(now if now is not None else time.time())
-    values = {"list": list_name or "", "month": MONTHS[when.month - 1], "year": str(when.year)}
+    values = {"list": list_name or "", "month": MONTHS[when.month - 1], "year": str(when.year),
+              **{key: str(value) for key, value in (values or {}).items() if value}}
     title = _TEMPLATE.sub(lambda match: values.get(match.group(1), match.group(0)), template)
     return " ".join(title.split()) or " ".join(_TEMPLATE.sub("", template).split()) or "Collection"
 
@@ -86,6 +88,36 @@ def sync_definitions(flow_id: int, graph: dict) -> None:
         for node_id, row in existing.items():
             if node_id not in wanted and row["in_flow"]:
                 conn.execute("UPDATE collections SET in_flow=0 WHERE id=?", (row["id"],))
+
+
+def conflicts(flow_id: int, graph: dict) -> list[str]:
+    """Collections of this flow that a live flow keeps already: same library and name. Both would write
+    the same collection in Plex, e.g. after cloning a flow."""
+    from ..flows.nodes import ConfigError, TYPES
+
+    node_type = TYPES.get(NODE_TYPE)
+    others = db.get().query(
+        "SELECT c.library_key, c.name_template, c.title, f.name AS flow_name FROM collections c "
+        "JOIN flows f ON f.id=c.flow_id WHERE c.flow_id<>? AND c.in_flow=1 AND f.dry_run=0", (flow_id,))
+    found: list[str] = []
+    for node in graph.get("nodes") or []:
+        if node.get("type") != NODE_TYPE or node_type is None:
+            continue
+        try:
+            config = node_type.clean(node.get("config") or {})
+        except ConfigError:
+            continue
+        name = config["name"]
+        for other in others:
+            if other["library_key"] != config["library"]:
+                continue
+            same = other["name_template"] == name or (
+                "{" not in name and (other["title"] or "").casefold() == " ".join(name.split()).casefold())
+            if same:
+                title = other["title"] or resolve(other["name_template"], None)
+                found.append(f"The flow «{other['flow_name']}» keeps the collection «{title}» in this library")
+                break
+    return found
 
 
 def flow_deleted(flow_id: int) -> None:

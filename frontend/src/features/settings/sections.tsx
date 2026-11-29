@@ -28,7 +28,7 @@ function SettingsForm({ form, children }: { form: Form; children: React.ReactNod
 
 // -- Files -------------------------------------------------------------------------------
 const SEASON_NAMES: Record<string, string> = {
-  root: "season01-poster.jpg in the show folder",
+  root: "season01-poster.jpg in the show folder, specials season-specials-poster.jpg",
   root_plain: "Season01.jpg in the show folder",
   folder: "Season01.jpg in the season folder",
 };
@@ -68,7 +68,7 @@ export function FilesSection({ view }: { view: View }) {
           form={form}
           name="naming_season"
           label="Seasons"
-          hint="Without season folders, in the show folder. Specials: season-specials-poster.jpg"
+          hint="Specials: Season00.jpg. Without season folders, in the show folder."
           options={[
             { value: "auto", label: `Keep current${seasonNow}` },
             { value: "root", label: SEASON_NAMES.root },
@@ -214,7 +214,7 @@ export function ServicesSection({ view }: { view: View }) {
       <SettingsSection title="Collections">
         <NumberField form={form} name="queue_days" label="Keep titles queued for" hint="Days, 0 = no limit" min={0} max={3650} />
         <CheckRow form={form} name="franchise_posters" label="Franchise posters" hint="For the movie series Plex collects itself" />
-        <TextField form={form} name="franchise_label" label="Label below the line" hint={`Empty: ${view.franchise_label}`} placeholder={view.franchise_label} />
+        <TextField form={form} name="franchise_label" label="Label below the divider" hint={`Empty: ${view.franchise_label}, the word Plex adds to the names`} placeholder={view.franchise_label} />
       </SettingsSection>
     </SettingsForm>
   );
