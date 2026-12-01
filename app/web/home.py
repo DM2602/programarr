@@ -48,8 +48,8 @@ def _collection_image(row: dict) -> str:
 
 def _flags(hub: dict | None) -> dict:
     hub = hub or {}
-    return {"recommended": bool(hub.get("promotedToRecommended")), "home": bool(hub.get("promotedToOwnHome")),
-            "shared": bool(hub.get("promotedToSharedHome"))}
+    return {"recommended": home.flag(hub.get("promotedToRecommended")), "home": home.flag(hub.get("promotedToOwnHome")),
+            "shared": home.flag(hub.get("promotedToSharedHome"))}
 
 
 async def _view(lib: dict) -> dict:

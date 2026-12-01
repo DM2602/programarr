@@ -170,7 +170,12 @@ def _shown(hub: dict, own: dict[str, dict]) -> bool:
     row = own.get(hub["identifier"])
     if row:
         return any(store.visibility(row))
-    return any(bool(hub.get(name)) for name in ("promotedToRecommended", "promotedToOwnHome", "promotedToSharedHome"))
+    return any(flag(hub.get(name)) for name in ("promotedToRecommended", "promotedToOwnHome", "promotedToSharedHome"))
+
+
+def flag(value) -> bool:
+    """Plex' flags come as true/false in JSON, as 1/0 in older answers."""
+    return value is True or str(value).strip().lower() in ("1", "true")
 
 
 def _pins(rows: list[dict]) -> dict[str, bool]:
