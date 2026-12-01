@@ -10,7 +10,14 @@ from ..flows import schedule as schedules
 from ..plex import Plex, PlexError
 from .collections import schedule_view
 from .images import plex_collection_image_url
-from .schemas import FeaturedSave, HomeLibraries, HomeSave, HomeView, HubVisibility
+from .schemas import (
+    FeaturedSave,
+    HomeLibraries,
+    HomeReorder,
+    HomeSave,
+    HomeView,
+    HubVisibility,
+)
 
 router = APIRouter(prefix="/api")
 
@@ -68,17 +75,16 @@ async def _view(lib: dict) -> dict:
     metas = {str(meta.get("ratingKey")): meta for meta in listing}
     rows = home.stored(library_key)
     pins = {row["entry"]: bool(row["pinned"]) for row in rows}
+    order = home._order(library_key, hubs, own, rows)
     current = [hub["identifier"] for hub in hubs]
-    desired = [home._identifier(row["entry"], library_key, own) for row in rows]
-    order = home.target_order(current, [identifier for identifier in desired if identifier]) if rows else current
     by_identifier = {hub["identifier"]: hub for hub in hubs}
 
-    def make(identifier: str, hub: dict | None, fixed: bool) -> dict:
+    def make(identifier: str, hub: dict | None) -> dict:
         rating_key = home._rating_key(identifier)
         collection = own.get(identifier) or (own_by_key.get(rating_key) if rating_key else None)
         entry = home.collection_entry(collection["id"]) if collection else home.hub_entry(identifier)
         meta = metas.get(rating_key or "") or {}
-        result = {"entry": entry, "identifier": identifier, "fixed": fixed, "listed": hub is not None,
+        result = {"entry": entry, "identifier": identifier, "listed": hub is not None,
                   "pinned": pins.get(entry, home.default_pinned(entry)), "collection_id": None,
                   "franchise_id": None, "image": None, "active": True, "schedule": None}
         if collection:
@@ -95,9 +101,9 @@ async def _view(lib: dict) -> dict:
                     "image": plex_collection_image_url(rating_key, meta.get("thumb"))}
         return {**result, **_flags(hub), "kind": "builtin", "title": (hub or {}).get("title") or identifier}
 
-    shown = [make(identifier, by_identifier[identifier], index == 0) for index, identifier in enumerate(order)]
+    shown = [make(identifier, by_identifier[identifier]) for identifier in order]
     listed_keys = {home._rating_key(identifier) for identifier in current}
-    hidden = [make(f"{home.COLLECTION_PREFIX}{library_key}.{key}", None, False)
+    hidden = [make(f"{home.COLLECTION_PREFIX}{library_key}.{key}", None)
               for key, meta in sorted(metas.items(), key=lambda pair: str(pair[1].get("title") or "").casefold())
               if key not in listed_keys]
     featured_ids = store.featured(library_key)
@@ -149,6 +155,19 @@ async def save(library_key: str, body: HomeSave):
         await home.apply(library_key)
     except PlexError as exc:
         raise HTTPException(502, f"Saved, but Plex did not take it: {exc}") from exc
+    return await _view(lib)
+
+
+@router.put("/home/{library_key}/order", response_model=HomeView)
+async def reorder(library_key: str, body: HomeReorder):
+    """New places for some rows among themselves (those on Home, say); the other rows keep theirs. The
+    order is kept from then on, the rotation and the pinned rows stay."""
+    lib = _library_or_404(library_key)
+    order = _entries(body.order)
+    try:
+        await home.reorder(library_key, order)
+    except PlexError as exc:
+        raise HTTPException(502, str(exc)) from exc
     return await _view(lib)
 
 

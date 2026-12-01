@@ -1,4 +1,4 @@
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQueries, useQuery } from "@tanstack/react-query";
 import { api, unwrap } from "./client";
 
 export type LibraryParams = {
@@ -331,12 +331,19 @@ export function useHomeLibraries() {
   return useQuery({ queryKey: ["home"], queryFn: () => unwrap(api.GET("/api/home")) });
 }
 
-export function useHomeView(libraryKey: string) {
-  return useQuery({
+function homeView(libraryKey: string) {
+  return {
     queryKey: ["home", libraryKey],
     queryFn: () => unwrap(api.GET("/api/home/{library_key}", { params: { path: { library_key: libraryKey } } })),
-    enabled: !!libraryKey,
-  });
+  };
+}
+
+export function useHomeView(libraryKey: string) {
+  return useQuery({ ...homeView(libraryKey), enabled: !!libraryKey });
+}
+
+export function useHomeViews(libraryKeys: string[]) {
+  return useQueries({ queries: libraryKeys.map(homeView) });
 }
 
 export function useFlowTemplates() {

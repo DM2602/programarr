@@ -40,15 +40,15 @@ class FakePlex:
         self.collections: dict[str, dict] = {}
         self.collection_calls: list[str] = []  # writes to collections, e.g. "move 1001 after 1002"
         # Manage Recommendations: Plex' own rows per library and the order of all rows (as Plex sets it up:
-        # every row under Recommended, only Recently Added on Home).
+        # every row under Recommended, only Recently Added on Home). Continue Watching is not among them.
         self.builtin_hubs: dict[str, dict] = {}
         self.hub_order: dict[str, list[str]] = {"1": [], "2": []}
         for section, rows in (("1", [("movie.recentlyreleased", "Recently Released Movies"),
                                      ("movie.recentlyadded", "Recently Added Movies"),
                                      ("movie.genre", "Top Movies in (Genre)"),
                                      ("movie.by.actor.or.director", "Movies by Actor or Director")]),
-                              ("2", [("tv.inprogress", "Continue Watching"), ("tv.recentlyadded", "Recently Added TV"),
-                                     ("tv.recentlyaired", "Recently Aired"), ("tv.startwatching", "Start Watching")])):
+                              ("2", [("tv.recentlyadded", "Recently Added TV"), ("tv.recentlyaired", "Recently Aired"),
+                                     ("tv.startwatching", "Start Watching")])):
             for identifier, title in rows:
                 home = identifier.endswith("recentlyadded")
                 self.builtin_hubs[identifier] = {"section": section, "title": title, "promotedToRecommended": True,

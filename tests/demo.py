@@ -243,7 +243,8 @@ async def build_collections(world) -> None:
 
 async def build_home(world) -> None:
     """Home and Recommended of the movie library: an order kept here that rotates daily, Trending and Plex'
-    own rows pinned, Family shown over the holidays only, Trending first in the Collections tab."""
+    own rows pinned, Family shown over the holidays only, Trending first in the Collections tab. Kometa's
+    Apple TV+ on Home in the TV library."""
     from app.collections import home, sync
     from app.collections import store as collections
 
@@ -256,8 +257,10 @@ async def build_home(world) -> None:
     home.check_schedules()
     for collection in (scifi, family):
         await sync.apply_visibility(collection["id"])
-    christmas = next(key for key, collection in plex.collections.items() if collection["title"] == "Christmas Movies")
-    await plex_visibility(christmas)
+    kometa = {collection["title"]: key for key, collection in plex.collections.items()}
+    christmas = kometa["Christmas Movies"]
+    await plex_visibility("1", christmas, False, True, False)
+    await plex_visibility("2", kometa["Apple TV+"], True, True, True)
     order = ["hub:movie.recentlyreleased", f"collection:{trending['id']}", "hub:movie.recentlyadded",
              f"collection:{scifi['id']}", f"hub:custom.collection.1.{christmas}", f"collection:{family['id']}",
              "hub:movie.genre", "hub:movie.by.actor.or.director"]
@@ -269,11 +272,11 @@ async def build_home(world) -> None:
     await home.apply_featured("1")
 
 
-async def plex_visibility(rating_key: str) -> None:
-    """Kometa's Christmas collection on Home, as Kometa would have left it."""
+async def plex_visibility(library_key: str, rating_key: str, recommended: bool, home: bool, shared: bool) -> None:
+    """Where Kometa's collections are shown, as Kometa would have left it."""
     from app.plex import Plex
 
-    await Plex.from_settings().set_visibility("1", rating_key, False, True, False)
+    await Plex.from_settings().set_visibility(library_key, rating_key, recommended, home, shared)
 
 
 def build_awards(world) -> None:

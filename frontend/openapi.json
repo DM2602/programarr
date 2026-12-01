@@ -4679,6 +4679,56 @@
         }
       }
     },
+    "/api/home/{library_key}/order": {
+      "put": {
+        "summary": "Reorder",
+        "description": "New places for some rows among themselves (those on Home, say); the other rows keep theirs. The\norder is kept from then on, the rotation and the pinned rows stay.",
+        "operationId": "reorder_api_home__library_key__order_put",
+        "parameters": [
+          {
+            "name": "library_key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Library Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HomeReorder"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HomeView"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/home/{library_key}/rotate": {
       "post": {
         "summary": "Rotate",
@@ -9725,6 +9775,22 @@
         ],
         "title": "HomeLibrary"
       },
+      "HomeReorder": {
+        "properties": {
+          "order": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Order"
+          }
+        },
+        "type": "object",
+        "required": [
+          "order"
+        ],
+        "title": "HomeReorder"
+      },
       "HomeRow": {
         "properties": {
           "entry": {
@@ -9782,10 +9848,6 @@
             ],
             "title": "Image"
           },
-          "fixed": {
-            "type": "boolean",
-            "title": "Fixed"
-          },
           "pinned": {
             "type": "boolean",
             "title": "Pinned"
@@ -9830,7 +9892,6 @@
           "collection_id",
           "franchise_id",
           "image",
-          "fixed",
           "pinned",
           "listed",
           "recommended",

@@ -1906,6 +1906,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/home/{library_key}/order": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Reorder
+         * @description New places for some rows among themselves (those on Home, say); the other rows keep theirs. The
+         *     order is kept from then on, the rotation and the pinned rows stay.
+         */
+        put: operations["reorder_api_home__library_key__order_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/home/{library_key}/rotate": {
         parameters: {
             query?: never;
@@ -3578,6 +3599,11 @@ export interface components {
             /** Error */
             error: string | null;
         };
+        /** HomeReorder */
+        HomeReorder: {
+            /** Order */
+            order: string[];
+        };
         /** HomeRow */
         HomeRow: {
             /** Entry */
@@ -3597,8 +3623,6 @@ export interface components {
             franchise_id: number | null;
             /** Image */
             image: string | null;
-            /** Fixed */
-            fixed: boolean;
             /** Pinned */
             pinned: boolean;
             /** Listed */
@@ -8601,6 +8625,41 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomeView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reorder_api_home__library_key__order_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                library_key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HomeReorder"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {

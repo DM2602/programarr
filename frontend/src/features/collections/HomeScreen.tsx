@@ -1,103 +1,23 @@
-import { DndContext, KeyboardSensor, PointerSensor, closestCenter, useSensor, useSensors, type Announcements, type DragEndEvent, type UniqueIdentifier } from "@dnd-kit/core";
-import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
+import { DndContext, closestCenter, type DragEndEvent, type UniqueIdentifier } from "@dnd-kit/core";
+import { SortableContext, arrayMove, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { ArrowPathIcon, Bars2Icon, LockClosedIcon, Squares2X2Icon } from "@heroicons/react/24/outline";
-import { useQueryClient } from "@tanstack/react-query";
+import { ArrowPathIcon } from "@heroicons/react/24/outline";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router";
-import { api, errorText, unwrap, type Schemas } from "../../api/client";
+import { api, unwrap, type Schemas } from "../../api/client";
 import { useHomeLibraries, useHomeView } from "../../api/queries";
 import { Button } from "../../components/Button";
 import { Segmented, Tabs } from "../../components/Controls";
 import { useDialogs } from "../../components/Dialogs";
-import { useToast } from "../../components/Toasts";
-import { Badge, Card, Empty, Loading, Notice, PageHeader } from "../../components/ui";
+import { Card, Empty, Loading, Notice, PageHeader } from "../../components/ui";
 import { timeAgo } from "../../lib/format";
 import { useLeaveGuard } from "../../lib/useLeaveGuard";
 import { useTitle } from "../../lib/useTitle";
 import { ScheduleField } from "../flows/ScheduleField";
-import { scheduleText } from "./schedule";
+import { HomeOverview, type HomePlace } from "./HomeOverview";
+import { Handle, PLACES, RowTitle, SaveBar, Thumb, announcements, mergeOrder, useHomeActions, useRowSensors, type HomeRow, type HomeView, type Place } from "./homeParts";
 
-type HomeView = Schemas["HomeView"];
-type HomeRow = Schemas["HomeRow"];
 type Featured = Schemas["FeaturedEntry"];
-type Place = "recommended" | "home" | "shared";
-
-const PLACES: { key: Place; label: string }[] = [
-  { key: "recommended", label: "Recommended" },
-  { key: "home", label: "Home" },
-  { key: "shared", label: "Friends' Home" },
-];
-
-const KINDS: Record<HomeRow["kind"], string | null> = { builtin: "Plex", managed: null, franchise: "Franchise", other: "Other" };
-
-function useRowSensors() {
-  return useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 4 } }), useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }));
-}
-
-function announcements(name: (id: UniqueIdentifier) => string, place: (id: UniqueIdentifier) => number): Announcements {
-  return {
-    onDragStart: ({ active }) => `Picked up ${name(active.id)}.`,
-    onDragOver: ({ active, over }) => (over ? `${name(active.id)} is at position ${place(over.id)}.` : `${name(active.id)} is outside the list.`),
-    onDragEnd: ({ active, over }) => (over ? `${name(active.id)} dropped at position ${place(over.id)}.` : `${name(active.id)} dropped.`),
-    onDragCancel: ({ active }) => `Moving ${name(active.id)} cancelled.`,
-  };
-}
-
-function Handle({ title, listeners, attributes }: { title: string; listeners?: object; attributes?: object }) {
-  return (
-    <button
-      type="button"
-      className="flex h-9 w-7 shrink-0 cursor-grab touch-none items-center justify-center rounded text-gray-500 hover:bg-gray-700 hover:text-gray-200 focus-visible:outline-2 focus-visible:outline-indigo-400 active:cursor-grabbing"
-      aria-label={`Move ${title}`}
-      data-handle
-      {...attributes}
-      {...listeners}
-    >
-      <Bars2Icon className="h-4 w-4" aria-hidden="true" />
-    </button>
-  );
-}
-
-function Thumb({ row }: { row: { image?: string | null } }) {
-  if (!row.image) {
-    return (
-      <span className="flex aspect-[2/3] w-8 shrink-0 items-center justify-center rounded bg-gray-700/60 text-gray-400 ring-1 ring-gray-700">
-        <Squares2X2Icon className="h-4 w-4" aria-hidden="true" />
-      </span>
-    );
-  }
-  return <img src={row.image} alt="" loading="lazy" className="aspect-[2/3] w-8 shrink-0 rounded object-cover ring-1 ring-gray-700" />;
-}
-
-function RowTitle({ row }: { row: HomeRow }) {
-  const kind = KINDS[row.kind];
-  const to = row.collection_id ? `/collections/${row.collection_id}` : row.franchise_id ? `/collections/franchises/${row.franchise_id}` : null;
-  return (
-    <div className="min-w-0 flex-1">
-      <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
-        {to ? (
-          <Link to={to} className="truncate font-medium text-gray-100 hover:underline">
-            {row.title}
-          </Link>
-        ) : (
-          <span className="truncate font-medium text-gray-100">{row.title}</span>
-        )}
-        {kind && <Badge tone="gray">{kind}</Badge>}
-        {row.schedule && (
-          <Badge tone={row.active ? "indigo" : "yellow"} title={scheduleText(row.schedule)}>
-            {row.active ? "Scheduled" : "Hidden by dates"}
-          </Badge>
-        )}
-      </p>
-      {row.fixed && (
-        <p className="mt-0.5 flex items-center gap-1 text-xs text-gray-400">
-          <LockClosedIcon className="h-3 w-3" aria-hidden="true" /> Stays first
-        </p>
-      )}
-    </div>
-  );
-}
 
 function PlaceToggles({ row, busy, onChange }: { row: HomeRow; busy: boolean; onChange: (place: Place, value: boolean) => void }) {
   return (
@@ -148,8 +68,8 @@ function HubRow({ row, sortable, rotation, pinned, busy, onPin, onPlace }: {
             <input
               type="checkbox"
               className="h-4 w-4 rounded border-gray-500 bg-gray-800 accent-indigo-500 disabled:opacity-40"
-              checked={!pinned && !row.fixed}
-              disabled={row.fixed || !onPin}
+              checked={!pinned}
+              disabled={!onPin}
               onChange={(event) => onPin?.(!event.target.checked)}
               aria-label={`Rotates: ${row.title}`}
             />
@@ -181,25 +101,11 @@ function ColumnHeads({ rotation, first }: { rotation: boolean; first: string }) 
   );
 }
 
-function SaveBar({ busy, onSave, onDiscard, label }: { busy: boolean; onSave: () => void; onDiscard: () => void; label: string }) {
-  return (
-    <div className="sticky bottom-0 z-20 -mx-4 mt-4 flex items-center justify-end gap-2 border-t border-gray-700 bg-gray-900/95 px-4 py-3 backdrop-blur sm:mx-0 sm:rounded-lg sm:border">
-      <span className="mr-auto text-sm text-gray-300">Unsaved changes</span>
-      <Button onClick={onDiscard} disabled={busy} data-action="discard">
-        Discard
-      </Button>
-      <Button variant="primary" onClick={onSave} disabled={busy} data-action="save-order">
-        {label}
-      </Button>
-    </div>
-  );
-}
-
 type OrderState = { order: string[]; pinned: string[]; rotation: string | null };
 
 function stateOf(view: HomeView): OrderState {
   return {
-    order: view.rows.filter((row) => !row.fixed).map((row) => row.entry),
+    order: view.rows.map((row) => row.entry),
     pinned: view.rows.filter((row) => row.pinned).map((row) => row.entry),
     rotation: view.rotation ?? null,
   };
@@ -209,97 +115,61 @@ function same(a: OrderState, b: OrderState): boolean {
   return a.rotation === b.rotation && a.order.join("\n") === b.order.join("\n") && [...a.pinned].sort().join("\n") === [...b.pinned].sort().join("\n");
 }
 
-function useApply(libraryKey: string) {
-  const queryClient = useQueryClient();
-  const toast = useToast();
-  const [busy, setBusy] = useState(false);
-  const apply = async (call: () => Promise<HomeView>, done?: string): Promise<HomeView | null> => {
-    setBusy(true);
-    try {
-      const view = await call();
-      queryClient.setQueryData(["home", libraryKey], view);
-      void queryClient.invalidateQueries({ queryKey: ["home"], exact: true });
-      void queryClient.invalidateQueries({ queryKey: ["collections"] });
-      void queryClient.invalidateQueries({ queryKey: ["collection"] });
-      if (done) toast.show(done, { kind: "success", timeout: 3000 });
-      return view;
-    } catch (error) {
-      toast.show(errorText(error), { kind: "error", timeout: 8000 });
-      void queryClient.invalidateQueries({ queryKey: ["home", libraryKey] });
-      return null;
-    } finally {
-      setBusy(false);
-    }
-  };
-  return { busy, apply };
-}
-
-function HomeOrder({ view }: { view: HomeView }) {
-  const queryClient = useQueryClient();
+/** The library's rows as Plex lists them in Manage Recommendations: order, rotation, and where each is shown. */
+function HomeOrder({ view: loaded }: { view: HomeView }) {
+  // Read here, not handed down: a checkbox ticked shows the change in the same render (the cache is newer
+  // than the page's copy until the page renders again).
+  const view = useHomeView(loaded.key).data ?? loaded;
   const dialogs = useDialogs();
-  const { busy, apply } = useApply(view.key);
+  const { busy, apply, setPlace } = useHomeActions();
   const saved = stateOf(view);
-  const [state, setState] = useState<OrderState>(saved);
-  const dirty = !same(state, saved);
-  const allowLeave = useLeaveGuard(dirty && !busy, "Leave without saving?");
+  // Edits are kept until saved or discarded; rows Plex lists since (a collection just shown) go to the end.
+  const [draft, setDraft] = useState<OrderState | null>(null);
+  const state = draft ? { ...draft, order: mergeOrder(draft.order, saved.order) } : saved;
+  const dirty = !!draft && !same(state, saved);
+  useLeaveGuard(dirty && !busy, "Leave without saving?", true);
   const rows = useMemo(() => new Map(view.rows.map((row) => [row.entry, row])), [view]);
-  const fixed = view.rows.find((row) => row.fixed);
-  // Rows Plex lists now but the form does not know yet (a collection just shown) go to the end.
-  const order = [...state.order.filter((entry) => rows.has(entry) && !rows.get(entry)!.fixed), ...saved.order.filter((entry) => !state.order.includes(entry))];
+  const order = state.order;
   const pinned = new Set(state.pinned);
   const rotation = !!state.rotation;
   const sensors = useRowSensors();
 
   useEffect(() => {
-    if (!dirty) setState(stateOf(view));
-    // Only when the page gets a new view: a form with changes keeps them.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [view]);
+    if (draft && !dirty) setDraft(null);
+  }, [draft, dirty]);
 
-  const placeOf = (id: UniqueIdentifier) => order.indexOf(String(id)) + 2;
+  const edit = (change: (current: OrderState) => OrderState) => setDraft(change(state));
+  const placeOf = (id: UniqueIdentifier) => order.indexOf(String(id)) + 1;
   const nameOf = (id: UniqueIdentifier) => rows.get(String(id))?.title ?? "row";
   const onDragEnd = ({ active, over }: DragEndEvent) => {
     if (!over || active.id === over.id) return;
-    setState((current) => ({ ...current, order: arrayMove(order, order.indexOf(String(active.id)), order.indexOf(String(over.id))) }));
+    edit((current) => ({ ...current, order: arrayMove(current.order, current.order.indexOf(String(active.id)), current.order.indexOf(String(over.id))) }));
   };
   const setPin = (entry: string, value: boolean) =>
-    setState((current) => ({ ...current, pinned: value ? [...current.pinned.filter((item) => item !== entry), entry] : current.pinned.filter((item) => item !== entry) }));
-  const setPlace = (row: HomeRow, place: Place, value: boolean) => {
-    // Shown at once; the answer from Plex replaces it, an error brings the old state back.
-    const flip = (rows: HomeRow[]) => rows.map((item) => (item.entry === row.entry ? { ...item, [place]: value } : item));
-    queryClient.setQueryData<HomeView>(["home", view.key], (old) => old && { ...old, rows: flip(old.rows), hidden: flip(old.hidden) });
-    void apply(() =>
-      unwrap(
-        api.PUT("/api/home/{library_key}/visibility", {
-          params: { path: { library_key: view.key } },
-          body: { entry: row.entry, recommended: row.recommended, home: row.home, shared: row.shared, [place]: value },
-        }),
-      ),
-    );
-  };
+    edit((current) => ({ ...current, pinned: value ? [...current.pinned.filter((item) => item !== entry), entry] : current.pinned.filter((item) => item !== entry) }));
   const save = async () => {
     const next = await apply(
+      view.key,
       () =>
         unwrap(
           api.PUT("/api/home/{library_key}", {
             params: { path: { library_key: view.key } },
-            body: { order: [...(fixed ? [fixed.entry] : []), ...order], pinned: state.pinned, rotation: state.rotation },
+            body: { order: state.order, pinned: state.pinned, rotation: state.rotation },
           }),
         ),
       "Order saved",
     );
-    if (next) setState(stateOf(next));
+    if (next) setDraft(null);
   };
   const rotate = async () => {
-    const next = await apply(() => unwrap(api.POST("/api/home/{library_key}/rotate", { params: { path: { library_key: view.key } } })), "Order rotated");
-    if (next) setState(stateOf(next));
+    const next = await apply(view.key, () => unwrap(api.POST("/api/home/{library_key}/rotate", { params: { path: { library_key: view.key } } })), "Order rotated");
+    if (next) setDraft(null);
   };
   const forget = async () => {
     const ok = await dialogs.confirm({ title: "Forget the saved order?", body: "Plex keeps its current order.", confirm: "Forget", danger: true });
     if (!ok) return;
-    allowLeave();
-    const next = await apply(() => unwrap(api.DELETE("/api/home/{library_key}", { params: { path: { library_key: view.key } } })), "Order forgotten");
-    if (next) setState(stateOf(next));
+    const next = await apply(view.key, () => unwrap(api.DELETE("/api/home/{library_key}", { params: { path: { library_key: view.key } } })), "Order forgotten");
+    if (next) setDraft(null);
   };
 
   return (
@@ -307,7 +177,7 @@ function HomeOrder({ view }: { view: HomeView }) {
       {view.error && <Notice tone="red">{view.error}</Notice>}
       <Card className="flex flex-col gap-4 p-4 md:flex-row md:items-end md:justify-between">
         <div className="max-w-md flex-1">
-          <ScheduleField id="home-rotation" label="Rotate order" never="Off" value={state.rotation} onChange={(value) => setState((current) => ({ ...current, rotation: value }))} />
+          <ScheduleField id="home-rotation" label="Rotate order" never="Off" value={state.rotation} onChange={(value) => edit((current) => ({ ...current, rotation: value }))} />
         </div>
         <div className="flex flex-wrap items-center gap-3 text-sm text-gray-400">
           <span data-order-state>
@@ -327,13 +197,12 @@ function HomeOrder({ view }: { view: HomeView }) {
         </div>
       </Card>
 
-      {fixed || order.length ? (
+      {order.length ? (
         <Card className="home-order overflow-hidden">
           <ColumnHeads rotation={rotation} first="Row" />
-          <div className="divide-y divide-gray-700">
-            {fixed && <HubRow row={fixed} rotation={rotation} pinned busy={busy} onPlace={(place, value) => setPlace(fixed, place, value)} />}
-            <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd} accessibility={{ announcements: announcements(nameOf, placeOf) }}>
-              <SortableContext items={order} strategy={verticalListSortingStrategy}>
+          <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd} accessibility={{ announcements: announcements(nameOf, placeOf) }}>
+            <SortableContext items={order} strategy={verticalListSortingStrategy}>
+              <div className="divide-y divide-gray-700">
                 {order.map((entry) => {
                   const row = rows.get(entry)!;
                   return (
@@ -344,13 +213,13 @@ function HomeOrder({ view }: { view: HomeView }) {
                       pinned={pinned.has(entry)}
                       busy={busy}
                       onPin={(value) => setPin(entry, value)}
-                      onPlace={(place, value) => setPlace(row, place, value)}
+                      onPlace={(place, value) => void setPlace(view.key, row, place, value)}
                     />
                   );
                 })}
-              </SortableContext>
-            </DndContext>
-          </div>
+              </div>
+            </SortableContext>
+          </DndContext>
         </Card>
       ) : (
         !view.error && <Empty title="No rows in Manage Recommendations" />
@@ -365,14 +234,14 @@ function HomeOrder({ view }: { view: HomeView }) {
             <ColumnHeads rotation={false} first="Collection" />
             <div className="divide-y divide-gray-700">
               {view.hidden.map((row) => (
-                <HubRow key={row.entry} row={row} rotation={false} pinned busy={busy} onPlace={(place, value) => setPlace(row, place, value)} />
+                <HubRow key={row.entry} row={row} rotation={false} pinned busy={busy} onPlace={(place, value) => void setPlace(view.key, row, place, value)} />
               ))}
             </div>
           </Card>
         </section>
       )}
 
-      {dirty && <SaveBar busy={busy} onSave={() => void save()} onDiscard={() => setState(saved)} label="Save order" />}
+      {dirty && <SaveBar busy={busy} onSave={() => void save()} onDiscard={() => setDraft(null)} label="Save order" />}
     </div>
   );
 }
@@ -402,20 +271,23 @@ function SortableFeaturedRow({ entry, action }: { entry: Featured; action: React
   return <FeaturedRow entry={entry} sortable={sortable} action={action} />;
 }
 
-function LibraryOrder({ view }: { view: HomeView }) {
-  const { busy, apply } = useApply(view.key);
-  const saved = view.featured.map((entry) => entry.collection_id);
-  const [featured, setFeatured] = useState<number[]>(saved);
-  const dirty = featured.join(",") !== saved.join(",");
-  useLeaveGuard(dirty && !busy, "Leave without saving?");
+/** The collections kept here that come first in the library's Collections tab. */
+function LibraryOrder({ view: loaded }: { view: HomeView }) {
+  const view = useHomeView(loaded.key).data ?? loaded;
+  const { busy, apply } = useHomeActions();
   const entries = useMemo(() => new Map([...view.featured, ...view.others].map((entry) => [entry.collection_id, entry])), [view]);
+  const saved = view.featured.map((entry) => entry.collection_id);
+  const [draft, setDraft] = useState<number[] | null>(null);
+  const featured = (draft ?? saved).filter((id) => entries.has(id));
+  const dirty = !!draft && featured.join(",") !== saved.join(",");
+  useLeaveGuard(dirty && !busy, "Leave without saving?", true);
   const others = [...entries.values()].filter((entry) => !featured.includes(entry.collection_id)).sort((a, b) => a.title.localeCompare(b.title));
   const sensors = useRowSensors();
+  const setFeatured = (change: (current: number[]) => number[]) => setDraft(change(featured));
 
   useEffect(() => {
-    if (!dirty) setFeatured(view.featured.map((entry) => entry.collection_id));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [view]);
+    if (draft && !dirty) setDraft(null);
+  }, [draft, dirty]);
 
   const ids = featured.map(String);
   const nameOf = (id: UniqueIdentifier) => entries.get(Number(id))?.title ?? "collection";
@@ -426,10 +298,11 @@ function LibraryOrder({ view }: { view: HomeView }) {
   };
   const save = async () => {
     const next = await apply(
+      view.key,
       () => unwrap(api.PUT("/api/home/{library_key}/library", { params: { path: { library_key: view.key } }, body: { featured } })),
       "Order saved",
     );
-    if (next) setFeatured(next.featured.map((entry) => entry.collection_id));
+    if (next) setDraft(null);
   };
 
   if (!entries.size) return <Empty title="No collections in this library yet" />;
@@ -486,31 +359,48 @@ function LibraryOrder({ view }: { view: HomeView }) {
           </Card>
         </section>
       )}
-      {dirty && <SaveBar busy={busy} onSave={() => void save()} onDiscard={() => setFeatured(saved)} label="Save order" />}
+      {dirty && <SaveBar busy={busy} onSave={() => void save()} onDiscard={() => setDraft(null)} label="Save order" />}
     </div>
   );
 }
 
+type Tab = "home" | "recommended" | "library";
+
 export function HomeScreen() {
   useTitle("Home screen");
   const [params, setParams] = useSearchParams();
+  const [place, setPlace] = useState<HomePlace>("home");
   const libraries = useHomeLibraries();
   const list = libraries.data?.libraries ?? [];
   const wanted = params.get("library");
   const library = list.find((item) => item.key === wanted) ?? list[0];
-  const tab = params.get("tab") === "library" ? "library" : "home";
-  const view = useHomeView(library?.key ?? "");
-  const base = `/collections/home?library=${library?.key ?? ""}`;
+  const value = params.get("tab");
+  const tab: Tab = value === "recommended" || value === "library" ? value : "home";
+  const view = useHomeView(tab === "home" ? "" : library?.key ?? "");
+  const link = (to: Tab) => {
+    const next = new URLSearchParams();
+    if (to !== "home") next.set("tab", to);
+    if (wanted) next.set("library", wanted);
+    const query = next.toString();
+    return `/collections/home${query ? `?${query}` : ""}`;
+  };
+  const actions =
+    tab === "home" ? (
+      <Segmented
+        label="Home"
+        value={place}
+        onChange={(next) => setPlace(next as HomePlace)}
+        options={[
+          { value: "home", label: "Your Home" },
+          { value: "shared", label: "Friends' Home" },
+        ]}
+      />
+    ) : list.length > 1 && library ? (
+      <Segmented label="Library" value={library.key} onChange={(next) => setParams({ tab, library: next })} options={list.map((item) => ({ value: item.key, label: item.title }))} />
+    ) : undefined;
   return (
     <>
-      <PageHeader
-        title="Home screen"
-        actions={
-          list.length > 1 && library ? (
-            <Segmented label="Library" value={library.key} onChange={(value) => setParams({ library: value, ...(tab === "library" ? { tab } : {}) })} options={list.map((item) => ({ value: item.key, label: item.title }))} />
-          ) : undefined
-        }
-      />
+      <PageHeader title="Home screen" actions={libraries.data && list.length ? actions : undefined} />
       {libraries.isPending ? (
         <Loading />
       ) : libraries.error ? (
@@ -526,16 +416,19 @@ export function HomeScreen() {
           <Tabs
             label="Order"
             items={[
-              { key: "home", label: "Home and Recommended", to: base, active: tab === "home" },
-              { key: "library", label: "Collections tab", to: `${base}&tab=library`, active: tab === "library" },
+              { key: "home", label: "Home", to: link("home"), active: tab === "home" },
+              { key: "recommended", label: "Recommended", to: link("recommended"), active: tab === "recommended" },
+              { key: "library", label: "Collections tab", to: link("library"), active: tab === "library" },
             ]}
           />
           <div className="mt-6">
-            {view.isPending ? (
+            {tab === "home" ? (
+              <HomeOverview libraries={list} place={place} />
+            ) : view.isPending ? (
               <Loading />
             ) : view.error || !view.data ? (
               <Notice tone="red">{view.error?.message ?? "Cannot load the order"}</Notice>
-            ) : tab === "home" ? (
+            ) : tab === "recommended" ? (
               <HomeOrder key={library.key} view={view.data} />
             ) : (
               <LibraryOrder key={library.key} view={view.data} />

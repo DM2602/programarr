@@ -1340,7 +1340,6 @@ class HomeRow(Model):
     collection_id: int | None = None
     franchise_id: int | None = None
     image: str | None = None
-    fixed: bool  # the first row: it stays first (Plex would put a row above Continue Watching)
     pinned: bool  # keeps its place when the order rotates
     listed: bool  # in Manage Recommendations; False: shown nowhere yet
     recommended: bool
@@ -1385,6 +1384,10 @@ class HomeSave(Body):
     order: list[str]
     pinned: list[str] = []
     rotation: str | None = None
+
+
+class HomeReorder(Body):
+    order: list[str]  # some of the library's rows in their new order; the others keep their places
 
 
 class HubVisibility(Body):

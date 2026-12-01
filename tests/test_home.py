@@ -1,5 +1,6 @@
 """Home and Recommended (phase 4b): order, rotation, where rows are shown, dates and weekdays, and the
 collections that come first in the library's Collections tab."""
+import random
 from datetime import date, datetime
 
 from app import db
@@ -32,16 +33,36 @@ def at(year: int, month_: int, day: int) -> float:
 
 # -- order ----------------------------------------------------------------------------------------------------
 
+def moved(order: list[str], moves: list[tuple[str, str]]) -> list[str]:
+    """What Plex does with the moves: each row right behind the other."""
+    result = order[:]
+    for identifier, after in moves:
+        result.remove(identifier)
+        result.insert(result.index(after) + 1, identifier)
+    return result
+
+
 def test_target_order_and_moves():
     current = ["first", "a", "b", "c", "d"]
-    # Rows the saved order lacks stay behind the row they follow now; the first row stays first.
-    assert home.target_order(current, ["c", "first", "a"]) == ["first", "c", "d", "a", "b"]
+    # Rows the saved order lacks stay behind the row they follow now.
+    assert home.target_order(current, ["c", "first", "a"]) == ["c", "d", "first", "a", "b"]
     assert home.target_order(current, ["gone", "d", "b"]) == ["first", "a", "d", "b", "c"]
     assert home.target_order([], ["a"]) == []
-    # As few moves as possible, each behind another row, never to the front.
+    # As few moves as possible, each behind another row, never to the front: for a new first row, the rows
+    # before it move behind it.
     assert home.plan_moves(current, ["first", "d", "a", "b", "c"]) == [("d", "first")]
+    assert home.plan_moves(current, ["b", "first", "a", "c", "d"]) == [("first", "b"), ("a", "first")]
+    assert home.plan_moves(current, ["c", "d", "first", "a", "b"]) == [("first", "d"), ("a", "first"), ("b", "a")]
     assert home.plan_moves(current, current) == []
-    assert all(after for _, after in home.plan_moves(current, ["first", "d", "c", "b", "a"]))
+    shuffle = random.Random(7)
+    for _ in range(200):
+        target = current[:]
+        shuffle.shuffle(target)
+        moves = home.plan_moves(current, target)
+        assert moved(current, moves) == target and all(after for _, after in moves)
+        assert current.index(target[0]) <= len(moves) < len(current)  # the rows before the new first one move
+    # Rows on Home in a new order among themselves: the other rows keep their places.
+    assert home.fill_slots(["a", "x", "b", "y", "c"], ["c", "a", "gone", "b"]) == ["c", "x", "a", "y", "b"]
 
 
 async def test_order_kept_in_plex(plex_world):  # noqa: F811
@@ -50,9 +71,10 @@ async def test_order_kept_in_plex(plex_world):  # noqa: F811
     popular = await live_collection("Popular")
     assert world.plex.hubs("1") == BUILTIN + ["Trending", "Popular"]  # Plex adds new rows at the end
 
-    # Popular right behind the first row; asking for another first row changes nothing there.
-    home.save("1", [f"collection:{popular['id']}", "hub:movie.recentlyreleased", "hub:movie.recentlyadded",
-                    f"collection:{trend['id']}"], set())
+    # Popular right behind Recently Released: one move.
+    order = ["hub:movie.recentlyreleased", f"collection:{popular['id']}", "hub:movie.recentlyadded", "hub:movie.genre",
+             "hub:movie.by.actor.or.director", f"collection:{trend['id']}"]
+    home.save("1", order, set())
     result = await home.apply("1")
     assert result == {"ok": True, "moves": 1, "message": None}
     assert world.plex.hub_calls == [f"move {row_of(popular)} after movie.recentlyreleased"]
@@ -61,8 +83,15 @@ async def test_order_kept_in_plex(plex_world):  # noqa: F811
     assert (await home.apply("1"))["moves"] == 0
     assert home.settings_of("1")["applied_at"] and home.settings_of("1")["error"] is None
 
+    # Popular first: nothing goes to the front, the row before it moves behind it.
+    home.save("1", [order[1], order[0], *order[2:]], set())
+    assert (await home.apply("1"))["moves"] == 1
+    assert world.plex.hub_calls[-1] == f"move movie.recentlyreleased after {row_of(popular)}"
+    assert world.plex.hubs("1")[:3] == ["Popular", "Recently Released Movies", "Recently Added Movies"]
+
     # Trending second: deleted in Plex, made again under a new key by the next run, back in its place.
-    home.save("1", ["hub:movie.recentlyreleased", f"collection:{trend['id']}", f"collection:{popular['id']}"], set())
+    home.save("1", ["hub:movie.recentlyreleased", f"collection:{trend['id']}", f"collection:{popular['id']}",
+                    *order[2:5]], set())
     await home.apply("1")
     assert world.plex.hubs("1")[:3] == ["Recently Released Movies", "Trending", "Popular"]
     world.plex.collections.pop(trend["plex_key"])
@@ -71,6 +100,7 @@ async def test_order_kept_in_plex(plex_world):  # noqa: F811
     again = collections.get(trend["id"])
     assert again["plex_key"] != trend["plex_key"]
     assert world.plex.hubs("1")[:3] == ["Recently Released Movies", "Trending", "Popular"]
+    assert not any(call.endswith(" first") for call in world.plex.hub_calls)
 
 
 async def test_rotation(plex_world, monkeypatch):  # noqa: F811
@@ -104,6 +134,16 @@ async def test_rotation(plex_world, monkeypatch):  # noqa: F811
     assert world.plex.hubs("1") == ["Recently Released Movies", "Recently Added Movies",
                                     "Movies by Actor or Director", "Kids", "Trending", "Popular",
                                     "Top Movies in (Genre)", "Quiet"]
+
+    # Nothing pinned: the first row rotates too, without a row going to the front.
+    world.plex.hub_calls.clear()
+    monkeypatch.setattr(home.random, "shuffle", lambda rows: rows.reverse())
+    home.save("1", [row["entry"] for row in home.stored("1")], set())
+    await home.rotate("1")
+    assert world.plex.hubs("1") == ["Top Movies in (Genre)", "Popular", "Trending", "Kids",
+                                    "Movies by Actor or Director", "Recently Added Movies", "Recently Released Movies",
+                                    "Quiet"]
+    assert world.plex.hub_calls and all(" after " in call for call in world.plex.hub_calls)
 
     # On a schedule like a flow's.
     home.set_rotation("1", "every:1d", now=at(2026, 12, 1))
@@ -208,10 +248,10 @@ async def test_api(plex_world, client):  # noqa: F811
     assert [(lib["key"], lib["title"], lib["saved"]) for lib in client.get("/api/home").json()["libraries"]] == [
         ("1", "Filme", False), ("2", "Serien", False)]
     view = client.get("/api/home/1").json()
-    assert [(row["title"], row["kind"], row["fixed"], row["pinned"]) for row in view["rows"]] == [
-        ("Recently Released Movies", "builtin", True, True), ("Recently Added Movies", "builtin", False, True),
-        ("Top Movies in (Genre)", "builtin", False, True), ("Movies by Actor or Director", "builtin", False, True),
-        ("Trending", "managed", False, False)]
+    assert [(row["title"], row["kind"], row["pinned"]) for row in view["rows"]] == [
+        ("Recently Released Movies", "builtin", True), ("Recently Added Movies", "builtin", True),
+        ("Top Movies in (Genre)", "builtin", True), ("Movies by Actor or Director", "builtin", True),
+        ("Trending", "managed", False)]
     managed = view["rows"][4]
     assert managed["collection_id"] == trend["id"] and managed["image"].startswith(f"/img/collection/{trend['id']}")
     assert (managed["recommended"], managed["home"], managed["shared"], managed["active"]) == (True, True, False, True)
@@ -240,6 +280,19 @@ async def test_api(plex_world, client):  # noqa: F811
     assert franchise["hidden"] == [] and franchise["rows"][-1]["title"] == "Der Grinch Filmreihe"
     assert client.put("/api/home/1/visibility", json={"entry": "collection:999", "recommended": True,
                                                        "home": False, "shared": False}).status_code == 404
+
+    # The rows on Home in a new order among themselves: the others keep their places, so do pins and rotation.
+    on_home = [row for row in franchise["rows"] if row["home"]]
+    assert [row["title"] for row in on_home] == ["Trending", "Recently Added Movies", "Top Movies in (Genre)"]
+    reordered = client.put("/api/home/1/order", json={"order": [on_home[2]["entry"], on_home[0]["entry"],
+                                                                 on_home[1]["entry"]]}).json()
+    assert world.plex.hubs("1") == ["Recently Released Movies", "Top Movies in (Genre)", "Trending",
+                                    "Recently Added Movies", "Movies by Actor or Director", "Der Grinch Filmreihe"]
+    assert [row["title"] for row in reordered["rows"]] == world.plex.hubs("1")
+    assert [row["pinned"] for row in reordered["rows"]] == [True, True, False, True, True, False]
+    assert reordered["rotation"] == "every:1d"
+    assert client.put("/api/home/1/order", json={"order": ["nope"]}).status_code == 400
+    assert client.put("/api/home/9/order", json={"order": []}).status_code == 404
 
     featured = client.put("/api/home/1/library", json={"featured": [trend["id"]]}).json()
     assert featured["featured"][0]["sort_title"] == "!01 Trending" and featured["others"] == []

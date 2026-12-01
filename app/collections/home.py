@@ -1,12 +1,14 @@
 """Home and Recommended (phase 4b): the order of a library's rows, which of them rotate, where each is
 shown, and which collections come first in the library's Collections tab.
 
-Plex keeps one order per library for Home and its Recommended tab (Manage Recommendations); rows of
-different libraries stay apart on Home. Once an order is saved here, Programarr keeps it: after a save, a
-rotation or a flow run it reads Plex' list again and moves only what is out of place. Rows Plex lists but
-the saved order lacks (a new collection, a new row from Plex) stay behind the row they follow in Plex.
-The first row never moves and nothing goes before it: in TV libraries Plex would put such a row above
-Continue Watching. Rotation shuffles the rows that are not pinned and shown somewhere.
+Plex keeps one order per library for Home and its Recommended tab (Manage Recommendations). On Home,
+Continue Watching comes first, then each library's rows on Home, library by library in the order the
+libraries are pinned (favorited, in the new apps) in the app. Once an order is saved here, Programarr
+keeps it: after a save, a rotation or a flow run it reads Plex' list again and moves only what is out of
+place. Rows Plex lists but the saved order lacks (a new collection, a new row from Plex) stay behind the
+row they follow in Plex. Rows only ever move behind another row, never to the front (reportedly that can
+put a row above Continue Watching): for a new first row, the rows before it move behind it. Rotation
+shuffles the rows that are not pinned and shown somewhere.
 
 Collections kept here can have dates and weekdays: outside them Plex shows them nowhere, the collection
 stays in the library. Their place in the Collections tab comes from the sort title ('!01 Name').
@@ -87,8 +89,7 @@ def _set_library(library_key: str, values: dict) -> None:
 # -- order ------------------------------------------------------------------------------------------------
 
 def target_order(current: list[str], desired: list[str]) -> list[str]:
-    """The order to write: the saved one, with rows it lacks behind the row they follow in Plex now.
-    The first row stays first."""
+    """The order to write: the saved one, with rows it lacks behind the row they follow in Plex now."""
     if not current:
         return []
     listed = set(current)
@@ -100,18 +101,30 @@ def target_order(current: list[str], desired: list[str]) -> list[str]:
         anchor = next((current[before] for before in range(index - 1, -1, -1) if current[before] in placed), None)
         result.insert(result.index(anchor) + 1 if anchor else 0, identifier)
         placed.add(identifier)
-    result.remove(current[0])
-    result.insert(0, current[0])
     return result
 
 
 def plan_moves(current: list[str], target: list[str]) -> list[tuple[str, str]]:
-    """As few moves as possible, each one behind another row: the longest run already in order stays."""
+    """As few moves as possible, each one behind another row, never to the front: the new first row stays
+    where it is, the rows before it move behind it, and of the rows after it the longest run already in
+    order stays."""
     if not target or current == target:
         return []
-    stable = sync._stable(target, current) | {target[0]}
+    where = {identifier: index for index, identifier in enumerate(current)}
+    first = where.get(target[0], -1)
+    later = [identifier for identifier in target[1:] if where.get(identifier, -1) > first]
+    stable = sync._stable(later, current) | {target[0]}
     return [(identifier, target[index - 1]) for index, identifier in enumerate(target)
             if index and identifier not in stable]
+
+
+def _order(library_key: str, hubs: list[dict], own: dict[str, dict], rows: list[dict]) -> list[str]:
+    """Plex' rows in the order Programarr keeps (Plex' own order if none is saved)."""
+    current = [hub["identifier"] for hub in hubs]
+    if not rows:
+        return current
+    desired = [_identifier(row["entry"], library_key, own) for row in rows]
+    return target_order(current, [identifier for identifier in desired if identifier])
 
 
 async def apply(library_key: str, plex: Plex | None = None) -> dict:
@@ -121,10 +134,9 @@ async def apply(library_key: str, plex: Plex | None = None) -> dict:
         return {"ok": True, "moves": 0}
     plex = plex or Plex.from_settings()
     try:
-        current = [hub["identifier"] for hub in await plex.managed_hubs(library_key)]
-        own = _own(library_key)
-        desired = [_identifier(row["entry"], library_key, own) for row in rows]
-        target = target_order(current, [identifier for identifier in desired if identifier])
+        hubs = await plex.managed_hubs(library_key)
+        current = [hub["identifier"] for hub in hubs]
+        target = _order(library_key, hubs, _own(library_key), rows)
         moves = plan_moves(current, target)
         for identifier, after in moves:
             await plex.move_hub(library_key, identifier, after)
@@ -148,6 +160,33 @@ def save(library_key: str, entries: list[str], pinned: set[str]) -> None:
         conn.executemany(
             "INSERT INTO hub_order (library_key, context, entry, position, pinned) VALUES (?, 'home', ?, ?, ?)",
             [(library_key, entry, index, int(entry in pinned)) for index, entry in enumerate(dict.fromkeys(entries))])
+
+
+def fill_slots(order: list[str], entries: list[str]) -> list[str]:
+    """Some rows in a new order among themselves (the rows on Home, say): they take the places they had
+    between them, every other row keeps its place."""
+    listed = set(order)
+    wanted = [entry for entry in dict.fromkeys(entries) if entry in listed]
+    chosen = set(wanted)
+    result = order[:]
+    slots = [index for index, entry in enumerate(order) if entry in chosen]
+    for index, entry in zip(slots, wanted, strict=True):
+        result[index] = entry
+    return result
+
+
+async def reorder(library_key: str, entries: list[str]) -> dict:
+    """A new order for some of the library's rows; the others keep their places, the pins stay. The order
+    is kept from then on, as after a save."""
+    plex = Plex.from_settings()
+    hubs = await plex.managed_hubs(library_key)
+    own = _own(library_key)
+    rows = stored(library_key)
+    order = [_entry(identifier, own) for identifier in _order(library_key, hubs, own, rows)]
+    pins = _pins(rows)
+    result = fill_slots(order, entries)
+    save(library_key, result, {entry for entry in result if pins.get(entry, default_pinned(entry))})
+    return await apply(library_key, plex)
 
 
 def set_rotation(library_key: str, rotation: str | None, now: float | None = None) -> None:
@@ -193,15 +232,12 @@ async def rotate(library_key: str, now: float | None = None) -> dict:
     hubs = await plex.managed_hubs(library_key)
     own = _own(library_key)
     rows = stored(library_key)
-    current = [hub["identifier"] for hub in hubs]
-    desired = [_identifier(row["entry"], library_key, own) for row in rows]
-    order = target_order(current, [identifier for identifier in desired if identifier]) if rows else current
+    order = _order(library_key, hubs, own, rows)
     pins = _pins(rows)
     by_identifier = {hub["identifier"]: hub for hub in hubs}
     entries = [_entry(identifier, own) for identifier in order]
-    slots = [index for index, identifier in enumerate(order) if index
-             and not pins.get(entries[index], default_pinned(entries[index]))
-             and _shown(by_identifier[identifier], own)]
+    slots = [index for index, identifier in enumerate(order)
+             if not pins.get(entries[index], default_pinned(entries[index])) and _shown(by_identifier[identifier], own)]
     moving = [entries[index] for index in slots]
     shuffled = moving[:]
     random.shuffle(shuffled)

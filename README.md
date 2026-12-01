@@ -129,20 +129,30 @@ bulk once a flow replaces them.
 
 ### Home screen
 
-Collections › Home screen sets, per library, the order of the rows on Home and under Recommended (Plex
-keeps one order per library for both; rows of different libraries stay apart on Home): Plex' own rows
-such as Recently Added, the collections kept here, franchises and other collections. Rows are dragged
-into place (or moved with the keyboard: Space, arrow keys, Space) and shown under Recommended, on the own
-Home and on friends' Home. Once saved, Programarr keeps the order: after a flow run or a rotation it moves
-what is out of place, with as few moves as possible. Rows Plex adds later stay behind the row they follow.
-The first row never moves and nothing goes before it, since Plex would put a row there above Continue
-Watching. Rotate order (like a flow's schedule, e.g. every day) shuffles the rows that are shown somewhere
-and not pinned; Plex' own rows are pinned until changed.
+Collections › Home screen has three tabs:
+
+- Home: Continue Watching on top (Plex always puts it first), then each library with its rows on Home,
+  for your Home or friends' Home. Rows are dragged into place within their library (or moved with the
+  keyboard: Space, arrow keys, Space), added from the library's other rows and collections, or removed.
+  Plex groups Home by library, in the order the libraries are pinned in the app (in the new apps: Favorite
+  Libraries, the same in every app of the account); the server cannot set it.
+- Recommended: a library's rows as Plex lists them in Manage Recommendations (Plex' own rows such as
+  Recently Added, the collections kept here, franchises and other collections), each shown under
+  Recommended, on your Home and on friends' Home. Plex keeps one order per library for Home and
+  Recommended, so a row moved on Home moves here too; rows that are not on Home keep their places.
+- Collections tab: featured collections first in the library's Collections tab, with a sort title like
+  `!01 Trending`; the others keep Plex' own.
+
+Once saved, Programarr keeps the order: after a flow run or a rotation it moves what is out of place, with
+as few moves as possible. Rows Plex adds later stay behind the row they follow. Any row can come first,
+but rows only move behind another row, never to the front (reportedly that can put a row above Continue
+Watching): for a new first row, the rows before it move behind it. Rotate order (like a flow's schedule,
+e.g. every day) shuffles the rows that are shown somewhere and not pinned; Plex' own rows are pinned until
+changed.
 
 A collection kept here can be shown on dates (e.g. 1 Dec to 6 Jan, over the turn of the year too) and
 weekdays only: outside them Plex shows it nowhere, it stays in the library. Programarr checks every 15
-minutes. The tab Collections tab puts featured collections first in the library's Collections tab with a
-sort title like `!01 Trending`; the others keep Plex' own.
+minutes.
 
 ### Franchise posters
 
