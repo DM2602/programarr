@@ -107,6 +107,7 @@ async def build(world) -> None:
     await build_flows(world)
     await build_collections(world)
     build_awards(world)
+    await build_home(world)
 
 
 TOP10_FLOW = {
@@ -238,6 +239,41 @@ async def build_collections(world) -> None:
         page = tpdb.add_item(name, None, "collection")
         for designer in designers:
             tpdb.add_poster(page, name, designer, None, kind="collection")
+
+
+async def build_home(world) -> None:
+    """Home and Recommended of the movie library: an order kept here that rotates daily, Trending and Plex'
+    own rows pinned, Family shown over the holidays only, Trending first in the Collections tab."""
+    from app.collections import home, sync
+    from app.collections import store as collections
+
+    plex = world.plex
+    rows = {row["name_template"]: row for row in collections.all_rows()}
+    trending, scifi, family = rows["Trending {month}"], rows["Science Fiction"], rows["Family"]
+    collections.update(scifi["id"], {"show_recommended": 1, "show_home": 1})
+    collections.update(family["id"], {"show_recommended": 1, "show_home": 1, "show_shared": 1,
+                                      "active_dates": '[["12-01", "01-06"]]'})
+    home.check_schedules()
+    for collection in (scifi, family):
+        await sync.apply_visibility(collection["id"])
+    christmas = next(key for key, collection in plex.collections.items() if collection["title"] == "Christmas Movies")
+    await plex_visibility(christmas)
+    order = ["hub:movie.recentlyreleased", f"collection:{trending['id']}", "hub:movie.recentlyadded",
+             f"collection:{scifi['id']}", f"hub:custom.collection.1.{christmas}", f"collection:{family['id']}",
+             "hub:movie.genre", "hub:movie.by.actor.or.director"]
+    home.save("1", order, {"hub:movie.recentlyreleased", "hub:movie.recentlyadded", "hub:movie.genre",
+                           "hub:movie.by.actor.or.director", f"collection:{trending['id']}"})
+    home.set_rotation("1", "every:1d")
+    await home.apply("1")
+    home.save_featured("1", [trending["id"]])
+    await home.apply_featured("1")
+
+
+async def plex_visibility(rating_key: str) -> None:
+    """Kometa's Christmas collection on Home, as Kometa would have left it."""
+    from app.plex import Plex
+
+    await Plex.from_settings().set_visibility("1", rating_key, False, True, False)
 
 
 def build_awards(world) -> None:

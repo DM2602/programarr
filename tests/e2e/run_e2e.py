@@ -552,7 +552,8 @@ def run_browser(world, keep: bool, shots: Path | None) -> int:
         assert "in both" in netflix.locator(f"[data-compare='{top10['id']}']").inner_text()
         assert page.locator(".flow-add").count() == 8  # 3 movies, 5 shows from the live run
         assert page.locator(".flow-add", has_text="Guarding Stars").locator("svg").count() == 1  # Radarr mark
-        assert page.locator(".schedule [data-schedule]").count() == 4
+        assert page.locator(".schedule [data-schedule]").count() == 5
+        assert "Home rotation, Filme" in page.locator(".schedule [data-schedule='rotation-1']").inner_text()
         steps.ok("Dashboard: flows with their last run, titles added by flows, schedule", page)
 
         # 27
@@ -714,6 +715,50 @@ def run_browser(world, keep: bool, shots: Path | None) -> int:
         steps.ok("Flow from the Oscars template: Kometa's award collections, named by ceremony; cloned", page)
 
         # 34
+        goto(page, "/collections/home")
+        page.wait_for_selector(".home-order .home-row")
+        rows = page.locator(".home-order .home-row")
+        assert rows.first.get_attribute("data-title") == "Recently Released Movies"
+        assert rows.first.locator("[data-handle]").count() == 0  # stays first
+        before = world.plex.hubs("1")
+        place = before.index("Family")
+        expected = before[:place - 1] + ["Family", before[place - 1]] + before[place + 1:]
+        page.locator(".home-order .home-row[data-title='Family'] [data-handle]").focus()
+        for key in ("Space", "ArrowUp", "Space"):
+            page.keyboard.press(key)
+            page.wait_for_timeout(150)
+        page.click("[data-action=save-order]")
+        page.wait_for_selector("[data-action=save-order]", state="detached")
+        assert world.plex.hubs("1") == expected, world.plex.hubs("1")
+        genre = page.locator(".home-order .home-row[data-title='Top Movies in (Genre)']")
+        genre.locator("[data-place=home] input").check()
+        wait_for(lambda: world.plex.hub_flags("1", "Top Movies in (Genre)")[1], what="the genre row on Home")
+        page.click("[data-action=rotate]")
+        wait_for(lambda: db.get().scalar("SELECT rotated_at FROM hub_libraries WHERE library_key='1'"), what="rotation")
+        assert world.plex.hubs("1")[:3] == expected[:3]  # the first row and the pinned ones stay
+        steps.ok("Home screen: a row moved with the keyboard, the genre row on Home, the order rotated", page)
+
+        # 35
+        scifi = db.get().one("SELECT * FROM collections WHERE name_template='Science Fiction'")
+        goto(page, "/collections/home?library=1&tab=library")
+        page.wait_for_selector(".library-others .featured-row[data-title='Science Fiction']")
+        page.locator(".library-others .featured-row[data-title='Science Fiction'] [data-action=feature]").click()
+        page.click("[data-action=save-order]")
+        page.wait_for_selector(".library-featured .featured-row[data-title='Science Fiction']")
+        wait_for(lambda: world.plex.collections[scifi["plex_key"]].get("titleSort") == "!02 Science Fiction",
+                 what="sort title in Plex")
+        goto(page, f"/collections/{scifi['id']}")
+        page.click(".collection-schedule [aria-pressed=false]:has-text('Dates and weekdays')")
+        page.click(".collection-schedule [data-range] [aria-label='Remove dates']")
+        page.click(".collection-schedule [data-weekday='6']")
+        page.click(".collection-schedule [data-weekday='7']")
+        page.click("[data-action=save-schedule]")
+        page.wait_for_selector(".collection-schedule [data-schedule-state]")
+        assert page.locator(".collection-schedule [data-schedule-state]").inner_text().startswith("Sat, Sun:")
+        assert db.get().scalar("SELECT active_days FROM collections WHERE id=?", (scifi["id"],)) == "6,7"
+        steps.ok("Collections tab: Science Fiction featured; shown on weekends only", page)
+
+        # 36
         visited: set[str] = set()
         for path in MAIN_PAGES:
             goto(page, path)

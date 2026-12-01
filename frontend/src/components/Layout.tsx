@@ -13,6 +13,7 @@ import {
   MagnifyingGlassIcon,
   NoSymbolIcon,
   QueueListIcon,
+  TvIcon,
   RectangleStackIcon,
   ShareIcon,
   Squares2X2Icon,
@@ -78,6 +79,7 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
   const collections: NavItem[] = [
     { to: "/collections", label: "Collections", icon: RectangleStackIcon, end: true },
     { to: "/collections/queue", label: "Queue", icon: InboxArrowDownIcon, count: counts?.queue },
+    { to: "/collections/home", label: "Home screen", icon: TvIcon },
   ];
   const system: NavItem[] = [
     { to: "/logs", label: "Logs", icon: DocumentTextIcon },

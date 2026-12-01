@@ -10,7 +10,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Iterable
 
-SCHEMA_VERSION = 7
+SCHEMA_VERSION = 8
 
 SCHEMA_V1 = """
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -284,6 +284,33 @@ ALTER TABLE franchises ADD COLUMN existing INTEGER NOT NULL DEFAULT 0;
 """
 
 
+# Phase 4b: the order of the rows on Home and under Recommended (one per library in Plex), the collections
+# put first in a library's Collections tab, rotation, and dates and weekdays when a collection is shown.
+SCHEMA_V8 = """
+CREATE TABLE IF NOT EXISTS hub_order (
+  library_key TEXT NOT NULL,
+  context TEXT NOT NULL CHECK (context IN ('home','library')),
+  entry TEXT NOT NULL,  -- 'collection:<id>' (kept here) or 'hub:<identifier>' (Plex' own rows, other collections)
+  position INTEGER NOT NULL,
+  pinned INTEGER NOT NULL DEFAULT 0,  -- home: stays in its place when the order rotates
+  PRIMARY KEY (library_key, context, entry)
+);
+
+CREATE TABLE IF NOT EXISTS hub_libraries (
+  library_key TEXT PRIMARY KEY,
+  rotation TEXT,  -- like a flow's schedule: 'every:1d' or cron; NULL = off
+  next_rotation_at INTEGER, rotated_at INTEGER,
+  applied_at INTEGER,  -- the order last written to Plex
+  error TEXT
+);
+
+ALTER TABLE collections ADD COLUMN active_dates TEXT;  -- JSON [["12-01","12-26"]], NULL = all year
+ALTER TABLE collections ADD COLUMN active_days TEXT;  -- ISO weekdays '5,6,7', NULL = every day
+ALTER TABLE collections ADD COLUMN active INTEGER NOT NULL DEFAULT 1;  -- the dates and weekdays at the last check
+ALTER TABLE collections ADD COLUMN sort_title TEXT;  -- the sort title set in Plex, NULL = Plex' own
+"""
+
+
 class Database:
     def __init__(self, path: Path):
         self.path = Path(path)
@@ -327,6 +354,8 @@ class Database:
                 script += SCHEMA_V6
             if current < 7:
                 script += SCHEMA_V7
+            if current < 8:
+                script += SCHEMA_V8
             # executescript commits on its own, so the whole migration is one script.
             self.conn.executescript(f"BEGIN;\n{script}\nPRAGMA user_version={SCHEMA_VERSION};\nCOMMIT;")
 

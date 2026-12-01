@@ -1864,6 +1864,105 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/home": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Libraries */
+        get: operations["libraries_api_home_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/home/{library_key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** View */
+        get: operations["view_api_home__library_key__get"];
+        /**
+         * Save
+         * @description A new order for Home and Recommended, the rows that keep their place, and the rotation.
+         */
+        put: operations["save_api_home__library_key__put"];
+        post?: never;
+        /**
+         * Forget
+         * @description Plex keeps its order as it is; Programarr no longer keeps nor rotates it.
+         */
+        delete: operations["forget_api_home__library_key__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/home/{library_key}/rotate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Rotate */
+        post: operations["rotate_api_home__library_key__rotate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/home/{library_key}/visibility": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Visibility
+         * @description Where Plex shows a row: under Recommended, on the own Home, on friends' Home.
+         */
+        put: operations["visibility_api_home__library_key__visibility_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/home/{library_key}/library": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Featured
+         * @description The collections kept here that come first in the library's Collections tab, in this order.
+         */
+        put: operations["featured_api_home__library_key__library_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/hooks/sonarr": {
         parameters: {
             query?: never;
@@ -2348,6 +2447,7 @@ export interface components {
             show_home: boolean;
             /** Show Shared */
             show_shared: boolean;
+            schedule: components["schemas"]["CollectionSchedule"] | null;
             /** Image */
             image: string;
             /** Poster Source */
@@ -2412,6 +2512,7 @@ export interface components {
             show_home: boolean;
             /** Show Shared */
             show_shared: boolean;
+            schedule: components["schemas"]["CollectionSchedule"] | null;
             /** Image */
             image: string;
             /** Poster Source */
@@ -2430,6 +2531,17 @@ export interface components {
             images: components["schemas"]["ImageView"][];
             /** Error */
             error: string | null;
+        };
+        /** CollectionSchedule */
+        CollectionSchedule: {
+            /** Dates */
+            dates: components["schemas"]["DateRange"][];
+            /** Days */
+            days: number[];
+            /** Active */
+            active: boolean;
+            /** Next Change */
+            next_change: string | null;
         };
         /** CollectionTitle */
         CollectionTitle: {
@@ -2476,6 +2588,7 @@ export interface components {
             show_home?: boolean | null;
             /** Show Shared */
             show_shared?: boolean | null;
+            schedule?: components["schemas"]["ScheduleBody"] | null;
         };
         /** CollectionsPage */
         CollectionsPage: {
@@ -2582,6 +2695,20 @@ export interface components {
             large: string;
             /** File */
             file: boolean;
+        };
+        /** DateRange */
+        DateRange: {
+            /** Start */
+            start: string;
+            /** End */
+            end: string;
+        };
+        /** DateRangeBody */
+        DateRangeBody: {
+            /** Start */
+            start: string;
+            /** End */
+            end: string;
         };
         /** Designer */
         Designer: {
@@ -2733,6 +2860,22 @@ export interface components {
              * @default []
              */
             errors: string[];
+        };
+        /** FeaturedEntry */
+        FeaturedEntry: {
+            /** Collection Id */
+            collection_id: number;
+            /** Title */
+            title: string;
+            /** Image */
+            image: string;
+            /** Sort Title */
+            sort_title: string | null;
+        };
+        /** FeaturedSave */
+        FeaturedSave: {
+            /** Featured */
+            featured: number[];
         };
         /** FieldOption */
         FieldOption: {
@@ -3404,6 +3547,118 @@ export interface components {
             /** Archived */
             archived: string | null;
         };
+        /** HomeLibraries */
+        HomeLibraries: {
+            /** Libraries */
+            libraries: components["schemas"]["HomeLibrary"][];
+        };
+        /** HomeLibrary */
+        HomeLibrary: {
+            /** Key */
+            key: string;
+            /** Title */
+            title: string;
+            /**
+             * Type
+             * @enum {string}
+             */
+            type: "movie" | "show";
+            /** Saved */
+            saved: boolean;
+            /** Rotation */
+            rotation: string | null;
+            /** Rotation Label */
+            rotation_label: string | null;
+            /** Next Rotation At */
+            next_rotation_at: number | null;
+            /** Rotated At */
+            rotated_at: number | null;
+            /** Applied At */
+            applied_at: number | null;
+            /** Error */
+            error: string | null;
+        };
+        /** HomeRow */
+        HomeRow: {
+            /** Entry */
+            entry: string;
+            /** Identifier */
+            identifier: string;
+            /** Title */
+            title: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "builtin" | "managed" | "franchise" | "other";
+            /** Collection Id */
+            collection_id: number | null;
+            /** Franchise Id */
+            franchise_id: number | null;
+            /** Image */
+            image: string | null;
+            /** Fixed */
+            fixed: boolean;
+            /** Pinned */
+            pinned: boolean;
+            /** Listed */
+            listed: boolean;
+            /** Recommended */
+            recommended: boolean;
+            /** Home */
+            home: boolean;
+            /** Shared */
+            shared: boolean;
+            /** Active */
+            active: boolean;
+            schedule: components["schemas"]["CollectionSchedule"] | null;
+        };
+        /** HomeSave */
+        HomeSave: {
+            /** Order */
+            order: string[];
+            /**
+             * Pinned
+             * @default []
+             */
+            pinned?: string[];
+            /** Rotation */
+            rotation?: string | null;
+        };
+        /** HomeView */
+        HomeView: {
+            /** Key */
+            key: string;
+            /** Title */
+            title: string;
+            /**
+             * Type
+             * @enum {string}
+             */
+            type: "movie" | "show";
+            /** Saved */
+            saved: boolean;
+            /** Rotation */
+            rotation: string | null;
+            /** Rotation Label */
+            rotation_label: string | null;
+            /** Next Rotation At */
+            next_rotation_at: number | null;
+            /** Rotated At */
+            rotated_at: number | null;
+            /** Applied At */
+            applied_at: number | null;
+            /** Error */
+            error: string | null;
+            /** Rows */
+            rows: components["schemas"]["HomeRow"][];
+            /** Hidden */
+            hidden: components["schemas"]["HomeRow"][];
+            /** Featured */
+            featured: components["schemas"]["FeaturedEntry"][];
+            /** Others */
+            others: components["schemas"]["FeaturedEntry"][];
+        };
         /** Hooks */
         Hooks: {
             /** Sonarr */
@@ -3412,6 +3667,17 @@ export interface components {
             radarr: string;
             /** Plex */
             plex: string;
+        };
+        /** HubVisibility */
+        HubVisibility: {
+            /** Entry */
+            entry: string;
+            /** Recommended */
+            recommended: boolean;
+            /** Home */
+            home: boolean;
+            /** Shared */
+            shared: boolean;
         };
         /** ImageUrlBody */
         ImageUrlBody: {
@@ -4418,6 +4684,19 @@ export interface components {
             ok: boolean;
             /** Saved */
             saved: string[];
+        };
+        /** ScheduleBody */
+        ScheduleBody: {
+            /**
+             * Dates
+             * @default []
+             */
+            dates?: components["schemas"]["DateRangeBody"][];
+            /**
+             * Days
+             * @default []
+             */
+            days?: number[];
         };
         /** ScheduleCheck */
         ScheduleCheck: {
@@ -8213,6 +8492,224 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["FranchiseDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    libraries_api_home_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomeLibraries"];
+                };
+            };
+        };
+    };
+    view_api_home__library_key__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                library_key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomeView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    save_api_home__library_key__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                library_key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HomeSave"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomeView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    forget_api_home__library_key__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                library_key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomeView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    rotate_api_home__library_key__rotate_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                library_key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomeView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    visibility_api_home__library_key__visibility_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                library_key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HubVisibility"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomeView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    featured_api_home__library_key__library_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                library_key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FeaturedSave"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomeView"];
                 };
             };
             /** @description Validation Error */

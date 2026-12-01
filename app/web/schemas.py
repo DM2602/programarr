@@ -1255,6 +1255,18 @@ class CollectionCounts(Model):
     missing: int
 
 
+class DateRange(Model):
+    start: str  # 'MM-DD'
+    end: str  # 'MM-DD', the day included; before start = over the turn of the year
+
+
+class CollectionSchedule(Model):
+    dates: list[DateRange]  # empty = all year
+    days: list[int]  # ISO weekdays, 1 = Monday; empty = every day
+    active: bool  # within its dates and weekdays today
+    next_change: str | None = None  # ISO date it is next shown or hidden
+
+
 class CollectionBrief(Model):
     id: int
     title: str  # as in Plex, or the name before the first run
@@ -1273,6 +1285,7 @@ class CollectionBrief(Model):
     show_recommended: bool
     show_home: bool
     show_shared: bool
+    schedule: CollectionSchedule | None = None  # dates and weekdays it is shown on, None = always
     image: str
     poster_source: str | None = None
     synced_at: int | None = None
@@ -1298,10 +1311,91 @@ class CollectionDetail(CollectionBrief):
     titles: list[CollectionTitle]
 
 
+class DateRangeBody(Body):
+    start: str
+    end: str
+
+
+class ScheduleBody(Body):
+    dates: list[DateRangeBody] = []
+    days: list[int] = []
+
+
 class CollectionUpdate(Body):
     show_recommended: bool | None = None
     show_home: bool | None = None
     show_shared: bool | None = None
+    schedule: ScheduleBody | None = None  # both lists empty: always
+
+
+# -- Home and Recommended (phase 4b) ---------------------------------------------------------------------
+HubKind = Literal["builtin", "managed", "franchise", "other"]
+
+
+class HomeRow(Model):
+    entry: str  # 'collection:<id>' or 'hub:<identifier>'
+    identifier: str  # Plex' row, e.g. movie.recentlyadded or custom.collection.1.1234
+    title: str
+    kind: HubKind  # Plex' own row, a collection kept here, a franchise or another collection
+    collection_id: int | None = None
+    franchise_id: int | None = None
+    image: str | None = None
+    fixed: bool  # the first row: it stays first (Plex would put a row above Continue Watching)
+    pinned: bool  # keeps its place when the order rotates
+    listed: bool  # in Manage Recommendations; False: shown nowhere yet
+    recommended: bool
+    home: bool
+    shared: bool
+    active: bool  # False: out of its dates or weekdays, so Plex shows it nowhere
+    schedule: CollectionSchedule | None = None
+
+
+class FeaturedEntry(Model):
+    collection_id: int
+    title: str
+    image: str
+    sort_title: str | None = None  # as set in Plex
+
+
+class HomeLibrary(Model):
+    key: str
+    title: str
+    type: Literal["movie", "show"]
+    saved: bool  # an order is kept here
+    rotation: str | None = None  # like a flow's schedule; None = no rotation
+    rotation_label: str | None = None
+    next_rotation_at: int | None = None
+    rotated_at: int | None = None
+    applied_at: int | None = None
+    error: str | None = None
+
+
+class HomeLibraries(Model):
+    libraries: list[HomeLibrary]
+
+
+class HomeView(HomeLibrary):
+    rows: list[HomeRow]
+    hidden: list[HomeRow]  # collections in the library that Plex shows nowhere yet
+    featured: list[FeaturedEntry]  # collections kept here that come first in the Collections tab
+    others: list[FeaturedEntry]  # the other collections kept here, A–Z
+
+
+class HomeSave(Body):
+    order: list[str]
+    pinned: list[str] = []
+    rotation: str | None = None
+
+
+class HubVisibility(Body):
+    entry: str
+    recommended: bool
+    home: bool
+    shared: bool
+
+
+class FeaturedSave(Body):
+    featured: list[int]
 
 
 class OtherCollection(Model):

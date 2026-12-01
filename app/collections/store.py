@@ -6,9 +6,10 @@ Plex and marks the row as no longer in a flow.
 """
 from __future__ import annotations
 
+import json
 import re
 import time
-from datetime import datetime
+from datetime import date, datetime
 
 from .. import db, settings
 
@@ -164,3 +165,81 @@ def update(collection_id: int, values: dict) -> None:
 
 def managed_keys() -> set[str]:
     return {row["plex_key"] for row in db.get().query("SELECT plex_key FROM collections WHERE plex_key IS NOT NULL")}
+
+
+# -- dates and weekdays (phase 4b) ----------------------------------------------------------------------
+
+_DAY = re.compile(r"^(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$")
+
+
+class ScheduleError(ValueError):
+    """Dates or weekdays that make no sense; the message is for the form."""
+
+
+def check_day(value: str) -> str:
+    """'MM-DD' of a day that exists in some year (29 February included)."""
+    text = str(value or "").strip()
+    if not _DAY.match(text):
+        raise ScheduleError(f"Not a day: {text or 'empty'}")
+    try:
+        date(2024, int(text[:2]), int(text[3:]))
+    except ValueError as exc:
+        raise ScheduleError(f"Not a day: {text}") from exc
+    return text
+
+
+def dates_of(collection: dict) -> list[tuple[str, str]]:
+    """Date ranges ('MM-DD', both days included) in which a collection is shown; empty = all year."""
+    try:
+        rows = json.loads(collection.get("active_dates") or "[]")
+    except ValueError:
+        return []
+    return [(str(start), str(end)) for start, end in rows]
+
+
+def days_of(collection: dict) -> list[int]:
+    """ISO weekdays (1 = Monday) on which a collection is shown; empty = every day."""
+    return sorted({int(day) for day in str(collection.get("active_days") or "").split(",") if day.strip().isdigit()})
+
+
+def active_on(dates: list[tuple[str, str]], days: list[int], today: date) -> bool:
+    if days and today.isoweekday() not in days:
+        return False
+    if not dates:
+        return True
+    day = today.strftime("%m-%d")
+    # A range like 12-15 to 01-06 runs over the turn of the year.
+    return any(start <= day <= end if start <= end else (day >= start or day <= end) for start, end in dates)
+
+
+def scheduled(collection: dict) -> bool:
+    return bool(dates_of(collection) or days_of(collection))
+
+
+def visibility(collection: dict) -> tuple[bool, bool, bool]:
+    """Where Plex shows the collection: its flags, nowhere while it is out of its dates or weekdays."""
+    shown = bool(collection.get("active", 1))
+    return (shown and bool(collection["show_recommended"]), shown and bool(collection["show_home"]),
+            shown and bool(collection["show_shared"]))
+
+
+def visibility_text(collection: dict) -> str:
+    return ",".join(str(int(flag)) for flag in visibility(collection))
+
+
+# -- the library's Collections tab (phase 4b) -------------------------------------------------------------
+
+def featured(library_key: str) -> list[int]:
+    """Collections kept here that come first in the library's Collections tab, in order."""
+    rows = db.get().query("SELECT entry FROM hub_order WHERE library_key=? AND context='library' ORDER BY position",
+                          (library_key,))
+    return [int(row["entry"].split(":", 1)[1]) for row in rows if row["entry"].startswith("collection:")]
+
+
+def wanted_sort_title(collection: dict, title: str) -> str | None:
+    """The sort title Plex should have: '!01 Name' for the first featured collection and so on (the
+    exclamation mark sorts before letters and digits), None = Plex' own."""
+    order = featured(collection.get("plex_library") or collection["library_key"])
+    if collection["id"] not in order:
+        return None
+    return f"!{order.index(collection['id']) + 1:02d} {title}"

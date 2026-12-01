@@ -294,8 +294,8 @@ async def _push(collection_id: int) -> dict:
         if len(wanted) > CREATE_BATCH:
             await plex.add_to_collection(plex_key, wanted[CREATE_BATCH:])
         created = True
-        values.update(sort_applied=None, visibility_applied=None, poster_applied=None)
-        collection.update(sort_applied=None, visibility_applied=None, poster_applied=None)
+        values.update(sort_applied=None, visibility_applied=None, poster_applied=None, sort_title=None)
+        collection.update(sort_applied=None, visibility_applied=None, poster_applied=None, sort_title=None)
         event("info", "collections", f"Collection created in Plex: {title}")
     else:
         members = [str(item.get("ratingKey")) for item in await plex.collection_items(plex_key)]
@@ -314,11 +314,14 @@ async def _push(collection_id: int) -> dict:
         values["sort_applied"] = sort
     if sort == "custom":
         await _reorder(plex, plex_key, wanted)
-    flags = f"{collection['show_recommended']},{collection['show_home']},{collection['show_shared']}"
+    flags = store.visibility_text(collection)
     if collection.get("visibility_applied") != flags:
-        await plex.set_visibility(lib["key"], plex_key, bool(collection["show_recommended"]),
-                                  bool(collection["show_home"]), bool(collection["show_shared"]))
+        await plex.set_visibility(lib["key"], plex_key, *store.visibility(collection))
         values["visibility_applied"] = flags
+    sort_title = store.wanted_sort_title(collection, title)
+    if collection.get("sort_title") != sort_title:
+        await plex.edit_sort_title(lib["key"], plex_key, sort_title or title, locked=bool(sort_title))
+        values["sort_title"] = sort_title
     if collection["poster"] and collection.get("poster_applied") != plex_key:
         data = posters.read(collection)
         if data:
@@ -336,10 +339,24 @@ async def apply_visibility(collection_id: int) -> None:
         if not collection or not collection["plex_key"]:
             return
         await Plex.from_settings().set_visibility(collection["plex_library"] or collection["library_key"],
-                                                  collection["plex_key"], bool(collection["show_recommended"]),
-                                                  bool(collection["show_home"]), bool(collection["show_shared"]))
-        flags = f"{collection['show_recommended']},{collection['show_home']},{collection['show_shared']}"
-        store.update(collection_id, {"visibility_applied": flags})
+                                                  collection["plex_key"], *store.visibility(collection))
+        store.update(collection_id, {"visibility_applied": store.visibility_text(collection)})
+
+
+async def apply_sort_title(collection_id: int) -> bool:
+    """The sort title for the library's Collections tab, if the collection is in Plex. True if written."""
+    async with _lock(collection_id):
+        collection = store.get(collection_id)
+        if not collection or not collection["plex_key"]:
+            return False
+        title = collection["title"] or store.resolve(collection["name_template"], None)
+        wanted = store.wanted_sort_title(collection, title)
+        if collection.get("sort_title") == wanted:
+            return False
+        await Plex.from_settings().edit_sort_title(collection["plex_library"] or collection["library_key"],
+                                                   collection["plex_key"], wanted or title, locked=bool(wanted))
+        store.update(collection_id, {"sort_title": wanted})
+        return True
 
 
 async def set_poster(collection_id: int, ref: dict) -> dict:

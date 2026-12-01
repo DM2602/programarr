@@ -325,6 +325,20 @@ export function useFranchiseLayout(id: number, title: string, size: number | nul
   });
 }
 
+// -- Home screen ---------------------------------------------------------------------------
+
+export function useHomeLibraries() {
+  return useQuery({ queryKey: ["home"], queryFn: () => unwrap(api.GET("/api/home")) });
+}
+
+export function useHomeView(libraryKey: string) {
+  return useQuery({
+    queryKey: ["home", libraryKey],
+    queryFn: () => unwrap(api.GET("/api/home/{library_key}", { params: { path: { library_key: libraryKey } } })),
+    enabled: !!libraryKey,
+  });
+}
+
 export function useFlowTemplates() {
   return useQuery({ queryKey: ["flow-templates"], queryFn: () => unwrap(api.GET("/api/flows/templates")), staleTime: Infinity });
 }

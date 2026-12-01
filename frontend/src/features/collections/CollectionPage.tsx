@@ -6,7 +6,7 @@ import { api, errorText, unwrap, type Schemas } from "../../api/client";
 import { useRunJob } from "../../api/jobs";
 import { useCollection } from "../../api/queries";
 import { Button, ButtonLink } from "../../components/Button";
-import { Tabs } from "../../components/Controls";
+import { Segmented, Tabs } from "../../components/Controls";
 import { useDialogs } from "../../components/Dialogs";
 import { useToast } from "../../components/Toasts";
 import { Card, Empty, Loading, Notice, PageHeader, Section } from "../../components/ui";
@@ -16,6 +16,7 @@ import { OutputFacts } from "../flows/common";
 import { KindIcon, POSTER_FALLBACK, Ratings } from "../lists/common";
 import { CollectionState, ORDER_LABELS, ServiceBadge, SYNC_LABELS, type CollectionDetail } from "./common";
 import { CollectionPosterPicker } from "./PosterPicker";
+import { MONTH_DAYS, MONTHS, WEEKDAYS, scheduleState, scheduleText } from "./schedule";
 
 type Title = Schemas["CollectionTitle"];
 type State = Title["state"];
@@ -76,6 +77,136 @@ function VisibilityCard({ collection }: { collection: CollectionDetail }) {
           </div>
         ))}
       </div>
+    </Card>
+  );
+}
+
+type Range = { start: string; end: string };
+
+function DayField({ label, value, onChange }: { label: string; value: string; onChange: (value: string) => void }) {
+  const [month, day] = value.split("-").map(Number);
+  const set = (nextMonth: number, nextDay: number) =>
+    onChange(`${String(nextMonth).padStart(2, "0")}-${String(Math.min(nextDay, MONTH_DAYS[nextMonth - 1])).padStart(2, "0")}`);
+  return (
+    <span className="inline-flex items-center gap-1" role="group" aria-label={label}>
+      <select className="field-input w-16 py-1" aria-label={`${label}, day`} value={day} onChange={(event) => set(month, Number(event.target.value))}>
+        {Array.from({ length: MONTH_DAYS[month - 1] }, (_, index) => (
+          <option key={index + 1} value={index + 1}>
+            {index + 1}
+          </option>
+        ))}
+      </select>
+      <select className="field-input w-20 py-1" aria-label={`${label}, month`} value={month} onChange={(event) => set(Number(event.target.value), day)}>
+        {MONTHS.map((name, index) => (
+          <option key={name} value={index + 1}>
+            {name}
+          </option>
+        ))}
+      </select>
+    </span>
+  );
+}
+
+function ScheduleCard({ collection }: { collection: CollectionDetail }) {
+  const queryClient = useQueryClient();
+  const toast = useToast();
+  const saved = collection.schedule;
+  const [scheduled, setScheduled] = useState(!!saved);
+  const [dates, setDates] = useState<Range[]>(saved?.dates ?? []);
+  const [days, setDays] = useState<number[]>(saved?.days ?? []);
+  const [busy, setBusy] = useState(false);
+  const reset = (schedule: CollectionDetail["schedule"]) => {
+    setScheduled(!!schedule);
+    setDates(schedule?.dates ?? []);
+    setDays(schedule?.days ?? []);
+  };
+  const wanted = scheduled ? { dates, days: [...days].sort() } : { dates: [], days: [] };
+  const dirty = JSON.stringify(wanted) !== JSON.stringify(saved ? { dates: saved.dates, days: saved.days } : { dates: [], days: [] });
+  const month = new Date().getMonth() + 1;
+  const addDates = () =>
+    setDates((current) => [...current, { start: `${String(month).padStart(2, "0")}-01`, end: `${String(month).padStart(2, "0")}-${MONTH_DAYS[month - 1]}` }]);
+  const save = async () => {
+    setBusy(true);
+    try {
+      const updated = await unwrap(api.PUT("/api/collections/{collection_id}", { params: { path: { collection_id: collection.id } }, body: { schedule: wanted } }));
+      queryClient.setQueryData(["collection", collection.id], updated);
+      void queryClient.invalidateQueries({ queryKey: ["collections"] });
+      void queryClient.invalidateQueries({ queryKey: ["home"] });
+      reset(updated.schedule);
+      toast.show("Schedule saved", { kind: "success", timeout: 3000 });
+    } catch (error) {
+      toast.show(errorText(error), { kind: "error" });
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Card className="collection-schedule px-4 py-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h2 className="text-sm font-semibold text-gray-300">Schedule</h2>
+        <Segmented
+          label="Schedule"
+          value={scheduled ? "dates" : "always"}
+          onChange={(value) => {
+            setScheduled(value === "dates");
+            if (value === "dates" && !dates.length && !days.length) addDates();
+          }}
+          options={[
+            { value: "always", label: "Always" },
+            { value: "dates", label: "Dates and weekdays" },
+          ]}
+        />
+      </div>
+      {saved && !dirty && (
+        <p className="mt-2 text-sm text-gray-400" data-schedule-state>
+          {scheduleText(saved)}: {scheduleState(saved)}
+        </p>
+      )}
+      {scheduled && (
+        <div className="mt-3 space-y-3">
+          {dates.map((range, index) => (
+            <div key={index} className="flex flex-wrap items-center gap-2 text-sm text-gray-300" data-range={index}>
+              <DayField label="From" value={range.start} onChange={(value) => setDates((current) => current.map((item, at) => (at === index ? { ...item, start: value } : item)))} />
+              <span>to</span>
+              <DayField label="To" value={range.end} onChange={(value) => setDates((current) => current.map((item, at) => (at === index ? { ...item, end: value } : item)))} />
+              <Button size="sm" variant="ghost" onClick={() => setDates((current) => current.filter((_, at) => at !== index))} aria-label="Remove dates">
+                Remove
+              </Button>
+            </div>
+          ))}
+          <Button size="sm" onClick={addDates} data-action="add-dates">
+            Add dates
+          </Button>
+          <div role="group" aria-label="Weekdays" className="flex flex-wrap gap-1">
+            {WEEKDAYS.map((name, index) => {
+              const day = index + 1;
+              const on = days.includes(day);
+              return (
+                <button
+                  key={name}
+                  type="button"
+                  aria-pressed={on}
+                  onClick={() => setDays((current) => (on ? current.filter((item) => item !== day) : [...current, day]))}
+                  className={`rounded-md px-2.5 py-1 text-sm font-medium ring-1 transition ${on ? "bg-indigo-600 text-white ring-indigo-500" : "bg-gray-800 text-gray-300 ring-gray-600 hover:bg-gray-700"}`}
+                  data-weekday={day}
+                >
+                  {name}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+      {dirty && (
+        <div className="mt-3 flex gap-2">
+          <Button size="sm" variant="primary" onClick={() => void save()} disabled={busy} data-action="save-schedule">
+            Save
+          </Button>
+          <Button size="sm" variant="ghost" onClick={() => reset(saved)} disabled={busy}>
+            Cancel
+          </Button>
+        </div>
+      )}
     </Card>
   );
 }
@@ -240,8 +371,9 @@ export function CollectionPage() {
         </div>
         <div className="min-w-0 space-y-6">
           <OutputFacts facts={facts} />
-          <div className="max-w-md">
+          <div className="max-w-md space-y-4">
             <VisibilityCard collection={collection} />
+            <ScheduleCard key={`${collection.id}:${JSON.stringify(collection.schedule)}`} collection={collection} />
           </div>
         </div>
       </div>
