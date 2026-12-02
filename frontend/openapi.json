@@ -5126,7 +5126,7 @@
           "overlays"
         ],
         "summary": "Overlay Preview",
-        "description": "A title's poster with overlays drawn as the options say, not kept.",
+        "description": "A title's poster with overlays drawn as the options say (o: the options as JSON), not kept.",
         "operationId": "overlay_preview_img_overlay__item_key__get",
         "parameters": [
           {
@@ -5139,23 +5139,13 @@
             }
           },
           {
-            "name": "rating",
+            "name": "o",
             "in": "query",
             "required": false,
             "schema": {
               "type": "string",
               "default": "",
-              "title": "Rating"
-            }
-          },
-          {
-            "name": "quality",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "default": "",
-              "title": "Quality"
+              "title": "O"
             }
           },
           {
@@ -13487,6 +13477,11 @@
           "on": {
             "type": "boolean",
             "title": "On"
+          },
+          "dovi": {
+            "type": "boolean",
+            "title": "Dovi",
+            "default": true
           },
           "corner": {
             "type": "string",

@@ -42,7 +42,7 @@ def badges_for(item: dict, options: dict) -> tuple[list[draw.Badge], dict]:
             shown["source"] = rating["source"]
     quality = options["quality"]
     if quality["on"]:
-        badge = draw.quality_badge(item.get("video"), quality["corner"], quality["size"])
+        badge = draw.quality_badge(item.get("video"), quality["corner"], quality["size"], quality["dovi"])
         if badge:
             badges.append(badge)
             shown["quality"] = " ".join(badge.parts)

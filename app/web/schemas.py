@@ -1558,6 +1558,7 @@ class RatingOverlay(Body):
 
 class QualityOverlay(Body):
     on: bool
+    dovi: bool = True  # off: Dolby Vision shows as HDR
     corner: OverlayCorner
     size: OverlaySize
 

@@ -1,6 +1,7 @@
 """Overlays: the badges, the values behind them, dry run, going live, keeping them current, taking them off."""
 import hashlib
 import io
+import json
 import time
 from pathlib import Path
 
@@ -43,6 +44,8 @@ def test_badges():
     assert draw.rating_badge(6.0).color == draw.INK and draw.rating_badge(8.0).color == draw.WHITE
     assert draw.quality_parts("4k,hdr,dovi") == ("4K", "DV") and draw.quality_parts("hdr") == ("HDR",)
     assert draw.quality_parts("") == () and draw.quality_badge("", "tr") is None
+    assert draw.quality_parts("4k,hdr,dovi", dovi=False) == ("4K", "HDR")
+    assert draw.quality_parts("dovi", dovi=False) == ("HDR",)  # Dolby Vision is HDR
 
     clean = poster_for("dune", "DUNE")
     badges = [draw.rating_badge(7.8, "tl"), draw.quality_badge("4k,dovi", "br", "l")]
@@ -86,7 +89,9 @@ def test_badges_sit_in_what_plex_shows():
 
 def test_options():
     assert store.normalise(None)["rating"] == {"on": True, "source": "mdblist", "corner": "tl", "size": "m"}
-    assert store.normalise({"quality": {"on": False}})["quality"] == {"on": False, "corner": "tr", "size": "m"}
+    assert store.normalise({"quality": {"on": False}})["quality"] == {"on": False, "dovi": True, "corner": "tr",
+                                                                       "size": "m"}
+    assert store.normalise({"quality": {"dovi": 0}})["quality"]["dovi"] is False
     for bad in ({"rating": {"source": "netflix"}}, {"quality": {"corner": "middle"}}, {"rating": {"size": "xl"}}):
         with pytest.raises(store.ConfigError):
             store.normalise(bad)
@@ -287,9 +292,11 @@ def test_api(titles, client):
     assert saved["saved"] and saved["config"]["rating"]["source"] == "imdb"
     assert client.put("/api/overlays/1", json={**config_, "rating": {**config_["rating"], "corner": "x"}}).status_code == 422
 
-    image = client.get(f"/img/overlay/{world.dune}?rating=imdb.tl.m&quality=tr.m&w=300")
+    image = client.get(f"/img/overlay/{world.dune}", params={"o": json.dumps(config_), "w": 300})
     assert image.status_code == 200 and image.headers["content-type"] == "image/jpeg"
     assert Image.open(io.BytesIO(image.content)).width == 300
+    broken = client.get(f"/img/overlay/{world.dune}", params={"o": "{not json", "w": 300})
+    assert broken.status_code == 200 and broken.content != image.content  # the placeholder
 
     job = wait_job(client, client.post("/api/overlays/1/live").json()["job"])
     assert job["result"]["message"] == "3 posters written"

@@ -26,7 +26,7 @@ SOURCES = {
 }
 DEFAULTS = {
     "rating": {"on": True, "source": "mdblist", "corner": "tl", "size": "m"},
-    "quality": {"on": True, "corner": "tr", "size": "m"},
+    "quality": {"on": True, "dovi": True, "corner": "tr", "size": "m"},  # dovi off: Dolby Vision shows as HDR
 }
 KINDS = ("movie", "show")  # the posters that get overlays
 
@@ -38,17 +38,22 @@ class ConfigError(ValueError):
 def normalise(raw: dict | None) -> dict:
     """Options with defaults filled in; unknown values are refused."""
     raw = raw or {}
+    if not isinstance(raw, dict):
+        raise ConfigError("Options must be an object")
     result: dict = {}
     for kind, defaults in DEFAULTS.items():
-        values = {**defaults, **(raw.get(kind) or {})}
+        given = raw.get(kind) or {}
+        if not isinstance(given, dict):
+            raise ConfigError(f"Options for {kind} must be an object")
+        values = {**defaults, **given}
         if values["corner"] not in draw.CORNERS:
             raise ConfigError(f"Unknown corner: {values['corner']}")
         if values["size"] not in draw.SIZES:
             raise ConfigError(f"Unknown size: {values['size']}")
         if kind == "rating" and values["source"] not in SOURCES:
             raise ConfigError(f"Unknown rating source: {values['source']}")
-        result[kind] = {key: values[key] for key in defaults}
-        result[kind]["on"] = bool(values["on"])
+        result[kind] = {key: bool(values[key]) if isinstance(default, bool) else values[key]
+                        for key, default in defaults.items()}
     return result
 
 

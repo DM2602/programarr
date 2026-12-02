@@ -2088,7 +2088,7 @@ export interface paths {
         };
         /**
          * Overlay Preview
-         * @description A title's poster with overlays drawn as the options say, not kept.
+         * @description A title's poster with overlays drawn as the options say (o: the options as JSON), not kept.
          */
         get: operations["overlay_preview_img_overlay__item_key__get"];
         put?: never;
@@ -4737,6 +4737,11 @@ export interface components {
         QualityOverlay: {
             /** On */
             on: boolean;
+            /**
+             * Dovi
+             * @default true
+             */
+            dovi?: boolean;
             /**
              * Corner
              * @enum {string}
@@ -9260,8 +9265,7 @@ export interface operations {
     overlay_preview_img_overlay__item_key__get: {
         parameters: {
             query?: {
-                rating?: string;
-                quality?: string;
+                o?: string;
                 w?: number;
             };
             header?: never;

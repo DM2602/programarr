@@ -18,6 +18,7 @@ import tempfile
 import threading
 import time
 from pathlib import Path
+from urllib.parse import parse_qs, urlparse
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
@@ -819,14 +820,20 @@ def run_browser(world, keep: bool, shots: Path | None) -> int:
         page.wait_for_selector("[role=dialog]", state="detached")
         page.select_option("#overlay-source", "imdb")
         page.locator("[data-overlay=rating] [data-corner=br]").click()
-        assert "rating=imdb.br.m" in tile.get_attribute("src")
+        def drawn_with() -> dict:
+            return json.loads(parse_qs(urlparse(tile.get_attribute("src")).query)["o"][0])
+
+        assert drawn_with()["rating"] == {"on": True, "source": "imdb", "corner": "br", "size": "m"}
+        page.locator("[data-overlay-dovi] label").click()
+        wait_for(lambda: drawn_with()["quality"]["dovi"] is False, what="Dolby Vision off in the preview")
         page.click("[data-action=save-order]")
         wait_for(lambda: overlay_store.library("1")["config"]["rating"]["source"] == "imdb", what="saved options")
+        assert overlay_store.library("1")["config"]["quality"]["dovi"] is False
         assert "ov" not in (imaging.read_stamp_file(dune_file) or {})  # dry run: nothing written
         page.click("[data-action=go-live]")
         page.click("[role=dialog] button[type=submit]")
         wait_for(lambda: overlay_store.library("1")["mode"] == "live" and not overlay_jobs(), what="overlays drawn")
-        assert imaging.read_stamp_file(dune_file)["ov"] == "8.0 IMDb, 4K DV"
+        assert imaging.read_stamp_file(dune_file)["ov"] == "8.0 IMDb, 4K HDR"
         assert overlay_engine.drawn_count("1") >= 4
         page.wait_for_selector("[data-overlay-mode=live]")
         page.click("[data-action=remove-overlays]")
@@ -834,7 +841,7 @@ def run_browser(world, keep: bool, shots: Path | None) -> int:
         wait_for(lambda: overlay_store.library("1")["mode"] == "dry_run" and not overlay_jobs(), what="overlays removed")
         assert overlay_engine.drawn_count("1") == 0 and "ov" not in (imaging.read_stamp_file(dune_file) or {})
         page.wait_for_selector("[data-overlay-mode=dry_run]")
-        steps.ok("Overlays: previews, info, IMDb bottom right, live on the posters, removed again", page)
+        steps.ok("Overlays: previews, info, IMDb bottom right, Dolby Vision as HDR, live on the posters, removed again", page)
 
         # 38
         visited: set[str] = set()

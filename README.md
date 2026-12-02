@@ -181,7 +181,8 @@ other poster (season posters stay as they are):
   scores divided by 10, IMDb as IMDb shows it), green from 7.0, amber from 5.0, red below. Needs an
   MDBList API key; ratings are asked again after the days set under Settings › Lists.
 - 4K, HDR and Dolby Vision (DV), as Plex knows them from its own filters; a show counts when most of its
-  episodes do. Plex Media Server before 1.41.6 has no Dolby Vision filter: then DV is left out.
+  episodes do. Plex Media Server before 1.41.6 has no Dolby Vision filter: then DV is left out. With
+  "Dolby Vision as DV" off, Dolby Vision titles show HDR.
 
 Each sits in a corner, small, medium or large; two in the same corner stack. Plex shows posters at 2:3
 and crops other shapes to the middle, so size and distance to the edges follow that middle part: a wider

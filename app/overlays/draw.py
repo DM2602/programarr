@@ -68,21 +68,22 @@ def rating_badge(value: float, corner: str = "tl", size: str = "m") -> Badge:
     return Badge("rating", corner, size, (rating_text(value),), fill, color)
 
 
-def quality_parts(video: str | None) -> tuple[str, ...]:
-    """'4k,hdr,dovi' -> ("4K", "DV"): resolution first, then the best dynamic range."""
+def quality_parts(video: str | None, dovi: bool = True) -> tuple[str, ...]:
+    """'4k,hdr,dovi' -> ("4K", "DV"): resolution first, then the best dynamic range. Without dovi,
+    Dolby Vision shows as the HDR it is."""
     flags = set(filter(None, (video or "").split(",")))
     parts = []
     if "4k" in flags:
         parts.append("4K")
-    if "dovi" in flags:
+    if dovi and "dovi" in flags:
         parts.append("DV")
-    elif "hdr" in flags:
+    elif "hdr" in flags or "dovi" in flags:
         parts.append("HDR")
     return tuple(parts)
 
 
-def quality_badge(video: str | None, corner: str = "tr", size: str = "m") -> Badge | None:
-    parts = quality_parts(video)
+def quality_badge(video: str | None, corner: str = "tr", size: str = "m", dovi: bool = True) -> Badge | None:
+    parts = quality_parts(video, dovi)
     return Badge("quality", corner, size, parts, DARK, WHITE) if parts else None
 
 

@@ -1,6 +1,8 @@
 """Overlays: the libraries, each library's options with previews, dry run, going live and taking them off."""
 from __future__ import annotations
 
+import json
+
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import Response
 
@@ -120,27 +122,13 @@ async def overlay_remove(library_key: str):
     return start_job(_kind(library_key), f"Remove overlays, {lib['title']}", _remove, library_key, lane="bg")
 
 
-def _options(rating: str, quality: str) -> dict:
-    """Options from the preview address: rating=<source>.<corner>.<size>, quality=<corner>.<size>; empty = off."""
-    options = store.normalise(None)
-    parts = rating.split(".") if rating else []
-    options["rating"]["on"] = len(parts) == 3
-    if len(parts) == 3:
-        options["rating"].update(source=parts[0], corner=parts[1], size=parts[2])
-    parts = quality.split(".") if quality else []
-    options["quality"]["on"] = len(parts) == 2
-    if len(parts) == 2:
-        options["quality"].update(corner=parts[0], size=parts[1])
-    return store.normalise(options)
-
-
 @router.get("/img/overlay/{item_key}")
-async def overlay_preview(item_key: str, rating: str = "", quality: str = "", w: int = 400):
-    """A title's poster with overlays drawn as the options say, not kept."""
+async def overlay_preview(item_key: str, o: str = "", w: int = 400):
+    """A title's poster with overlays drawn as the options say (o: the options as JSON), not kept."""
     try:
-        options = _options(rating, quality)
+        options = store.normalise(json.loads(o) if o else None)
         data = await engine.preview(item_key, options, max(120, min(w, 900)))
-    except (store.ConfigError, SourceError, PlexError, OSError, imaging.ImageError):
+    except (ValueError, store.ConfigError, SourceError, PlexError, OSError, imaging.ImageError):
         return placeholder()
     return Response(data, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=600"})
 

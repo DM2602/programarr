@@ -82,11 +82,7 @@ function OptionCard({ title, on, onToggle, children, id }: { title: string; on: 
 }
 
 function previewUrl(itemKey: string, config: Config, version: string): string {
-  const params = new URLSearchParams();
-  if (config.rating.on) params.set("rating", `${config.rating.source}.${config.rating.corner}.${config.rating.size}`);
-  if (config.quality.on) params.set("quality", `${config.quality.corner}.${config.quality.size}`);
-  params.set("w", "400");
-  params.set("v", version);
+  const params = new URLSearchParams({ o: JSON.stringify(config), w: "400", v: version });
   return `/img/overlay/${itemKey}?${params}`;
 }
 
@@ -271,7 +267,7 @@ function LibraryOverlays({ libraryKey, sources }: { libraryKey: string; sources:
     if (ok) run(() => unwrap(api.POST("/api/overlays/{library_key}/remove", path)), "Removing overlays…");
   };
   const working = busy || view.running;
-  const unsupported = view.unsupported.map((flag) => VIDEO[flag] ?? flag);
+  const unsupported = view.unsupported.filter((flag) => flag !== "dovi" || config.quality.dovi !== false).map((flag) => VIDEO[flag] ?? flag);
 
   return (
     <div className="space-y-6">
@@ -308,6 +304,10 @@ function LibraryOverlays({ libraryKey, sources }: { libraryKey: string; sources:
             )}
           </OptionCard>
           <OptionCard id="quality" title="4K, HDR and Dolby Vision" on={config.quality.on} onToggle={(on) => edit((current) => ({ ...current, quality: { ...current.quality, on } }))}>
+            <div className="w-full" data-overlay-dovi>
+              <Switch label="Dolby Vision as DV" checked={config.quality.dovi ?? true} onChange={(dovi) => edit((current) => ({ ...current, quality: { ...current.quality, dovi } }))} />
+              {config.quality.dovi === false && <p className="text-xs text-gray-400">Dolby Vision shows as HDR</p>}
+            </div>
             <CornerPicker label="Corner" value={config.quality.corner} onChange={(corner) => edit((current) => ({ ...current, quality: { ...current.quality, corner } }))} />
             <SizePicker value={config.quality.size} onChange={(size) => edit((current) => ({ ...current, quality: { ...current.quality, size } }))} />
             {unsupported.length > 0 && (
