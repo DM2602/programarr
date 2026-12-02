@@ -132,6 +132,34 @@ class Plex:
                 break
         return items
 
+    async def filtered(self, section_key: str, plex_type: int, filters: dict) -> list[dict]:
+        """What Plex lists with its own filters (resolution=4k, hdr=1, dovi=1): rating keys, for
+        episodes with their show's key."""
+        rows: list[dict] = []
+        start, size = 0, 1000
+        while True:
+            data = await self._get(
+                f"/library/sections/{section_key}/all",
+                {"type": plex_type, **filters, "X-Plex-Container-Start": start, "X-Plex-Container-Size": size},
+                timeout=120.0,
+            )
+            batch = data.get("Metadata", []) or []
+            rows.extend({"key": str(meta.get("ratingKey")),
+                         "show": str(meta["grandparentRatingKey"]) if meta.get("grandparentRatingKey") else None}
+                        for meta in batch)
+            total = int(data.get("totalSize", data.get("size", len(rows))) or 0)
+            start += len(batch)
+            if not batch or start >= total:
+                break
+        return rows
+
+    async def count(self, section_key: str, plex_type: int, filters: dict | None = None) -> int:
+        data = await self._get(
+            f"/library/sections/{section_key}/all",
+            {"type": plex_type, **(filters or {}), "X-Plex-Container-Start": 0, "X-Plex-Container-Size": 0},
+        )
+        return int(data.get("totalSize", data.get("size", 0)) or 0)
+
     async def metadata(self, rating_key: str) -> dict | None:
         data = await self._get(f"/library/metadata/{rating_key}", {"includeGuids": 1})
         meta = data.get("Metadata", [])

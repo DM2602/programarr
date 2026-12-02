@@ -143,14 +143,25 @@ def _number(value, cast=float):
         return None
 
 
+# Sources whose score (0-100, as MDBList puts them side by side) is kept besides MDBList's own.
+SCORE_SOURCES = ("imdb", "tmdb", "trakt", "letterboxd", "tomatoes", "popcorn", "metacritic")
+
+
 def parse_ratings(item: dict) -> dict:
-    """IMDb rating and votes, Rotten Tomatoes critics and audience from one MDBList media answer."""
+    """IMDb rating and votes, Rotten Tomatoes critics and audience from one MDBList media answer, and
+    the scores of MDBList and each source on its 0-100 scale (for the rating overlay)."""
     values = {"imdb_rating": None, "imdb_votes": None, "rt_critics": None, "rt_audience": None}
+    scores: dict[str, int] = {}
+    if overall := _number(item.get("score"), lambda v: round(float(v))):
+        scores["mdblist"] = overall
     for rating in item.get("ratings") or []:
         if not isinstance(rating, dict):
             continue
         source = str(rating.get("source") or "").lower()
         value = rating.get("value")
+        score = _number(rating.get("score"), lambda v: round(float(v)))
+        if source in SCORE_SOURCES and score:
+            scores[source] = score
         if source == "imdb":
             values["imdb_rating"] = _number(value)
             values["imdb_votes"] = _number(rating.get("votes"), int)
@@ -158,6 +169,7 @@ def parse_ratings(item: dict) -> dict:
             values["rt_critics"] = _number(value if value is not None else rating.get("score"), lambda v: round(float(v)))
         elif source in ("popcorn", "tomatoesaudience"):
             values["rt_audience"] = _number(value if value is not None else rating.get("score"), lambda v: round(float(v)))
+    values["scores"] = db.dumps(scores) if scores else None
     return values
 
 

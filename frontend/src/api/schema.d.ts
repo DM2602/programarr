@@ -1984,6 +1984,121 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/overlays": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Overlay Libraries */
+        get: operations["overlay_libraries_api_overlays_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/overlays/{library_key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Overlay View */
+        get: operations["overlay_view_api_overlays__library_key__get"];
+        /**
+         * Overlay Save
+         * @description New options; live, the posters are drawn again where they change.
+         */
+        put: operations["overlay_save_api_overlays__library_key__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/overlays/{library_key}/run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Overlay Run */
+        post: operations["overlay_run_api_overlays__library_key__run_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/overlays/{library_key}/live": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Overlay Go Live
+         * @description Write the overlays onto the posters; the clean posters are kept as originals.
+         */
+        post: operations["overlay_go_live_api_overlays__library_key__live_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/overlays/{library_key}/remove": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Overlay Remove
+         * @description Every poster back to its original; the library goes back to dry run.
+         */
+        post: operations["overlay_remove_api_overlays__library_key__remove_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/img/overlay/{item_key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Overlay Preview
+         * @description A title's poster with overlays drawn as the options say, not kept.
+         */
+        get: operations["overlay_preview_img_overlay__item_key__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/hooks/sonarr": {
         parameters: {
             query?: never;
@@ -4319,6 +4434,150 @@ export interface components {
             /** Path */
             path: string | null;
         };
+        /** OverlayConfig */
+        OverlayConfig: {
+            rating: components["schemas"]["RatingOverlay"];
+            quality: components["schemas"]["QualityOverlay"];
+        };
+        /** OverlayLibraries */
+        OverlayLibraries: {
+            /** Libraries */
+            libraries: components["schemas"]["OverlayLibrary"][];
+            /** Sources */
+            sources: components["schemas"]["OverlaySourceOption"][];
+            /** Mdblist */
+            mdblist: boolean;
+        };
+        /** OverlayLibrary */
+        OverlayLibrary: {
+            /** Key */
+            key: string;
+            /** Title */
+            title: string;
+            /** Type */
+            type: string;
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "dry_run" | "live";
+            /** Drawn */
+            drawn: number;
+        };
+        /** OverlaySample */
+        OverlaySample: {
+            /** Item Key */
+            item_key: string;
+            /** Title */
+            title: string;
+            /** Year */
+            year: number | null;
+            /** Type */
+            type: string;
+            /** Rating */
+            rating: number | null;
+            /** Quality */
+            quality: string | null;
+            /** Has File */
+            has_file: boolean;
+            /** Drawn */
+            drawn: string | null;
+        };
+        /** OverlaySourceOption */
+        OverlaySourceOption: {
+            /**
+             * Value
+             * @enum {string}
+             */
+            value: "mdblist" | "imdb" | "tmdb" | "trakt" | "letterboxd" | "tomatoes";
+            /** Label */
+            label: string;
+        };
+        /** OverlaySummary */
+        OverlaySummary: {
+            /**
+             * Titles
+             * @default 0
+             */
+            titles: number;
+            /**
+             * With Overlays
+             * @default 0
+             */
+            with_overlays: number;
+            /**
+             * Drawn
+             * @default 0
+             */
+            drawn: number;
+            /**
+             * Pending
+             * @default 0
+             */
+            pending: number;
+            /**
+             * Plex Posters
+             * @default 0
+             */
+            plex_posters: number;
+            /**
+             * No Values
+             * @default 0
+             */
+            no_values: number;
+            /**
+             * Removed
+             * @default 0
+             */
+            removed: number;
+            /**
+             * Lost
+             * @default 0
+             */
+            lost: number;
+            /**
+             * Failed
+             * @default 0
+             */
+            failed: number;
+            /**
+             * Live
+             * @default false
+             */
+            live: boolean;
+        };
+        /** OverlayView */
+        OverlayView: {
+            /** Key */
+            key: string;
+            /** Title */
+            title: string;
+            /** Type */
+            type: string;
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "dry_run" | "live";
+            config: components["schemas"]["OverlayConfig"];
+            /** Saved */
+            saved: boolean;
+            summary: components["schemas"]["OverlaySummary"] | null;
+            /** Run At */
+            run_at: number | null;
+            /** Live At */
+            live_at: number | null;
+            /** Error */
+            error: string | null;
+            /** Running */
+            running: boolean;
+            /** Samples */
+            samples: components["schemas"]["OverlaySample"][];
+            /** Unsupported */
+            unsupported: string[];
+            /** Mdblist */
+            mdblist: boolean;
+        };
         /** OverrideView */
         OverrideView: {
             /** Id */
@@ -4474,6 +4733,21 @@ export interface components {
             /** Rows */
             rows: components["schemas"]["EntryView"][];
         };
+        /** QualityOverlay */
+        QualityOverlay: {
+            /** On */
+            on: boolean;
+            /**
+             * Corner
+             * @enum {string}
+             */
+            corner: "tl" | "tr" | "bl" | "br";
+            /**
+             * Size
+             * @enum {string}
+             */
+            size: "s" | "m" | "l";
+        };
         /** QueueEntry */
         QueueEntry: {
             /** Collection Id */
@@ -4494,6 +4768,26 @@ export interface components {
             entries: components["schemas"]["QueueEntry"][];
             /** Days */
             days: number;
+        };
+        /** RatingOverlay */
+        RatingOverlay: {
+            /** On */
+            on: boolean;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "mdblist" | "imdb" | "tmdb" | "trakt" | "letterboxd" | "tomatoes";
+            /**
+             * Corner
+             * @enum {string}
+             */
+            corner: "tl" | "tr" | "bl" | "br";
+            /**
+             * Size
+             * @enum {string}
+             */
+            size: "s" | "m" | "l";
         };
         /** RecentCard */
         RecentCard: {
@@ -8769,6 +9063,222 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HomeView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    overlay_libraries_api_overlays_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OverlayLibraries"];
+                };
+            };
+        };
+    };
+    overlay_view_api_overlays__library_key__get: {
+        parameters: {
+            query?: {
+                seed?: number;
+            };
+            header?: never;
+            path: {
+                library_key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OverlayView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    overlay_save_api_overlays__library_key__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                library_key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OverlayConfig"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OverlayView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    overlay_run_api_overlays__library_key__run_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                library_key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobStarted"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    overlay_go_live_api_overlays__library_key__live_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                library_key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobStarted"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    overlay_remove_api_overlays__library_key__remove_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                library_key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobStarted"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    overlay_preview_img_overlay__item_key__get: {
+        parameters: {
+            query?: {
+                rating?: string;
+                quality?: string;
+                w?: number;
+            };
+            header?: never;
+            path: {
+                item_key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
             /** @description Validation Error */

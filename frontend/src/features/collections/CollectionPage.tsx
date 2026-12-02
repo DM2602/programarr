@@ -1,12 +1,12 @@
 import { PhotoIcon } from "@heroicons/react/24/outline";
 import { useQueryClient } from "@tanstack/react-query";
-import { useId, useState } from "react";
+import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { api, errorText, unwrap, type Schemas } from "../../api/client";
 import { useRunJob } from "../../api/jobs";
 import { useCollection } from "../../api/queries";
 import { Button, ButtonLink } from "../../components/Button";
-import { Segmented, Tabs } from "../../components/Controls";
+import { Segmented, Switch, Tabs } from "../../components/Controls";
 import { useDialogs } from "../../components/Dialogs";
 import { useToast } from "../../components/Toasts";
 import { Card, Empty, Loading, Notice, PageHeader, Section } from "../../components/ui";
@@ -35,20 +35,6 @@ const VISIBILITY: { key: Visibility; label: string }[] = [
   { key: "show_home", label: "Home" },
   { key: "show_shared", label: "Friends' Home" },
 ];
-
-function Switch({ label, checked, disabled, onChange }: { label: string; checked: boolean; disabled?: boolean; onChange: (value: boolean) => void }) {
-  const id = useId();
-  return (
-    <label htmlFor={id} className="flex cursor-pointer items-center justify-between gap-4 py-2 text-sm text-gray-200">
-      {label}
-      <input id={id} type="checkbox" className="peer sr-only" checked={checked} disabled={disabled} onChange={(event) => onChange(event.target.checked)} />
-      <span
-        aria-hidden="true"
-        className="relative h-5 w-9 shrink-0 rounded-full bg-gray-600 transition peer-checked:bg-indigo-600 peer-disabled:opacity-50 peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-indigo-400 after:absolute after:top-0.5 after:left-0.5 after:h-4 after:w-4 after:rounded-full after:bg-white after:transition peer-checked:after:translate-x-4"
-      />
-    </label>
-  );
-}
 
 function VisibilityCard({ collection }: { collection: CollectionDetail }) {
   const queryClient = useQueryClient();

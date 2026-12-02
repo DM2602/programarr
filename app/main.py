@@ -15,7 +15,7 @@ from . import config, db, jobs, settings
 from .flows import store as flow_store
 from .lists import runs
 from .posters import refsign
-from .web import auth, collections, flows, franchises, home, hooks, images, lists, posters, system
+from .web import auth, collections, flows, franchises, home, hooks, images, lists, overlays, posters, system
 
 DIST_DIR = Path(__file__).resolve().parent / "web" / "dist"
 
@@ -120,6 +120,7 @@ def create_app() -> FastAPI:
     app.include_router(collections.router)
     app.include_router(franchises.router)
     app.include_router(home.router)
+    app.include_router(overlays.router)
     app.include_router(hooks.router)
     app.include_router(images.router)
 

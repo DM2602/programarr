@@ -4868,6 +4868,329 @@
         }
       }
     },
+    "/api/overlays": {
+      "get": {
+        "tags": [
+          "overlays"
+        ],
+        "summary": "Overlay Libraries",
+        "operationId": "overlay_libraries_api_overlays_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OverlayLibraries"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/overlays/{library_key}": {
+      "get": {
+        "tags": [
+          "overlays"
+        ],
+        "summary": "Overlay View",
+        "operationId": "overlay_view_api_overlays__library_key__get",
+        "parameters": [
+          {
+            "name": "library_key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Library Key"
+            }
+          },
+          {
+            "name": "seed",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "default": 0,
+              "title": "Seed"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OverlayView"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "overlays"
+        ],
+        "summary": "Overlay Save",
+        "description": "New options; live, the posters are drawn again where they change.",
+        "operationId": "overlay_save_api_overlays__library_key__put",
+        "parameters": [
+          {
+            "name": "library_key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Library Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OverlayConfig"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OverlayView"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/overlays/{library_key}/run": {
+      "post": {
+        "tags": [
+          "overlays"
+        ],
+        "summary": "Overlay Run",
+        "operationId": "overlay_run_api_overlays__library_key__run_post",
+        "parameters": [
+          {
+            "name": "library_key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Library Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobStarted"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/overlays/{library_key}/live": {
+      "post": {
+        "tags": [
+          "overlays"
+        ],
+        "summary": "Overlay Go Live",
+        "description": "Write the overlays onto the posters; the clean posters are kept as originals.",
+        "operationId": "overlay_go_live_api_overlays__library_key__live_post",
+        "parameters": [
+          {
+            "name": "library_key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Library Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobStarted"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/overlays/{library_key}/remove": {
+      "post": {
+        "tags": [
+          "overlays"
+        ],
+        "summary": "Overlay Remove",
+        "description": "Every poster back to its original; the library goes back to dry run.",
+        "operationId": "overlay_remove_api_overlays__library_key__remove_post",
+        "parameters": [
+          {
+            "name": "library_key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Library Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobStarted"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/img/overlay/{item_key}": {
+      "get": {
+        "tags": [
+          "overlays"
+        ],
+        "summary": "Overlay Preview",
+        "description": "A title's poster with overlays drawn as the options say, not kept.",
+        "operationId": "overlay_preview_img_overlay__item_key__get",
+        "parameters": [
+          {
+            "name": "item_key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Item Key"
+            }
+          },
+          {
+            "name": "rating",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Rating"
+            }
+          },
+          {
+            "name": "quality",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Quality"
+            }
+          },
+          {
+            "name": "w",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "default": 400,
+              "title": "W"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/hooks/sonarr": {
       "post": {
         "summary": "Sonarr",
@@ -12300,6 +12623,372 @@
         ],
         "title": "Outcome"
       },
+      "OverlayConfig": {
+        "properties": {
+          "rating": {
+            "$ref": "#/components/schemas/RatingOverlay"
+          },
+          "quality": {
+            "$ref": "#/components/schemas/QualityOverlay"
+          }
+        },
+        "type": "object",
+        "required": [
+          "rating",
+          "quality"
+        ],
+        "title": "OverlayConfig"
+      },
+      "OverlayLibraries": {
+        "properties": {
+          "libraries": {
+            "items": {
+              "$ref": "#/components/schemas/OverlayLibrary"
+            },
+            "type": "array",
+            "title": "Libraries"
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/OverlaySourceOption"
+            },
+            "type": "array",
+            "title": "Sources"
+          },
+          "mdblist": {
+            "type": "boolean",
+            "title": "Mdblist"
+          }
+        },
+        "type": "object",
+        "required": [
+          "libraries",
+          "sources",
+          "mdblist"
+        ],
+        "title": "OverlayLibraries"
+      },
+      "OverlayLibrary": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "title": "Key"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "type": {
+            "type": "string",
+            "title": "Type"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "dry_run",
+              "live"
+            ],
+            "title": "Mode"
+          },
+          "drawn": {
+            "type": "integer",
+            "title": "Drawn"
+          }
+        },
+        "type": "object",
+        "required": [
+          "key",
+          "title",
+          "type",
+          "mode",
+          "drawn"
+        ],
+        "title": "OverlayLibrary"
+      },
+      "OverlaySample": {
+        "properties": {
+          "item_key": {
+            "type": "string",
+            "title": "Item Key"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Year"
+          },
+          "type": {
+            "type": "string",
+            "title": "Type"
+          },
+          "rating": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rating"
+          },
+          "quality": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quality"
+          },
+          "has_file": {
+            "type": "boolean",
+            "title": "Has File"
+          },
+          "drawn": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Drawn"
+          }
+        },
+        "type": "object",
+        "required": [
+          "item_key",
+          "title",
+          "year",
+          "type",
+          "rating",
+          "quality",
+          "has_file",
+          "drawn"
+        ],
+        "title": "OverlaySample"
+      },
+      "OverlaySourceOption": {
+        "properties": {
+          "value": {
+            "type": "string",
+            "enum": [
+              "mdblist",
+              "imdb",
+              "tmdb",
+              "trakt",
+              "letterboxd",
+              "tomatoes"
+            ],
+            "title": "Value"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          }
+        },
+        "type": "object",
+        "required": [
+          "value",
+          "label"
+        ],
+        "title": "OverlaySourceOption"
+      },
+      "OverlaySummary": {
+        "properties": {
+          "titles": {
+            "type": "integer",
+            "title": "Titles",
+            "default": 0
+          },
+          "with_overlays": {
+            "type": "integer",
+            "title": "With Overlays",
+            "default": 0
+          },
+          "drawn": {
+            "type": "integer",
+            "title": "Drawn",
+            "default": 0
+          },
+          "pending": {
+            "type": "integer",
+            "title": "Pending",
+            "default": 0
+          },
+          "plex_posters": {
+            "type": "integer",
+            "title": "Plex Posters",
+            "default": 0
+          },
+          "no_values": {
+            "type": "integer",
+            "title": "No Values",
+            "default": 0
+          },
+          "removed": {
+            "type": "integer",
+            "title": "Removed",
+            "default": 0
+          },
+          "lost": {
+            "type": "integer",
+            "title": "Lost",
+            "default": 0
+          },
+          "failed": {
+            "type": "integer",
+            "title": "Failed",
+            "default": 0
+          },
+          "live": {
+            "type": "boolean",
+            "title": "Live",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "titles",
+          "with_overlays",
+          "drawn",
+          "pending",
+          "plex_posters",
+          "no_values",
+          "removed",
+          "lost",
+          "failed",
+          "live"
+        ],
+        "title": "OverlaySummary"
+      },
+      "OverlayView": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "title": "Key"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "type": {
+            "type": "string",
+            "title": "Type"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "dry_run",
+              "live"
+            ],
+            "title": "Mode"
+          },
+          "config": {
+            "$ref": "#/components/schemas/OverlayConfig"
+          },
+          "saved": {
+            "type": "boolean",
+            "title": "Saved"
+          },
+          "summary": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OverlaySummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "run_at": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run At"
+          },
+          "live_at": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Live At"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "running": {
+            "type": "boolean",
+            "title": "Running"
+          },
+          "samples": {
+            "items": {
+              "$ref": "#/components/schemas/OverlaySample"
+            },
+            "type": "array",
+            "title": "Samples"
+          },
+          "unsupported": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Unsupported"
+          },
+          "mdblist": {
+            "type": "boolean",
+            "title": "Mdblist"
+          }
+        },
+        "type": "object",
+        "required": [
+          "key",
+          "title",
+          "type",
+          "mode",
+          "config",
+          "saved",
+          "summary",
+          "run_at",
+          "live_at",
+          "error",
+          "running",
+          "samples",
+          "unsupported",
+          "mdblist"
+        ],
+        "title": "OverlayView"
+      },
       "OverrideView": {
         "properties": {
           "id": {
@@ -12793,6 +13482,40 @@
         ],
         "title": "ProblemsPage"
       },
+      "QualityOverlay": {
+        "properties": {
+          "on": {
+            "type": "boolean",
+            "title": "On"
+          },
+          "corner": {
+            "type": "string",
+            "enum": [
+              "tl",
+              "tr",
+              "bl",
+              "br"
+            ],
+            "title": "Corner"
+          },
+          "size": {
+            "type": "string",
+            "enum": [
+              "s",
+              "m",
+              "l"
+            ],
+            "title": "Size"
+          }
+        },
+        "type": "object",
+        "required": [
+          "on",
+          "corner",
+          "size"
+        ],
+        "title": "QualityOverlay"
+      },
       "QueueEntry": {
         "properties": {
           "collection_id": {
@@ -12875,6 +13598,53 @@
           "days"
         ],
         "title": "QueuePage"
+      },
+      "RatingOverlay": {
+        "properties": {
+          "on": {
+            "type": "boolean",
+            "title": "On"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "mdblist",
+              "imdb",
+              "tmdb",
+              "trakt",
+              "letterboxd",
+              "tomatoes"
+            ],
+            "title": "Source"
+          },
+          "corner": {
+            "type": "string",
+            "enum": [
+              "tl",
+              "tr",
+              "bl",
+              "br"
+            ],
+            "title": "Corner"
+          },
+          "size": {
+            "type": "string",
+            "enum": [
+              "s",
+              "m",
+              "l"
+            ],
+            "title": "Size"
+          }
+        },
+        "type": "object",
+        "required": [
+          "on",
+          "source",
+          "corner",
+          "size"
+        ],
+        "title": "RatingOverlay"
       },
       "RecentCard": {
         "properties": {

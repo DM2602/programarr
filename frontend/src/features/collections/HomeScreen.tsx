@@ -7,7 +7,7 @@ import { Link, useSearchParams } from "react-router";
 import { api, unwrap, type Schemas } from "../../api/client";
 import { useHomeLibraries, useHomeView } from "../../api/queries";
 import { Button } from "../../components/Button";
-import { Segmented, Tabs } from "../../components/Controls";
+import { SaveBar, Segmented, Tabs } from "../../components/Controls";
 import { useDialogs } from "../../components/Dialogs";
 import { Card, Empty, Loading, Notice, PageHeader } from "../../components/ui";
 import { timeAgo } from "../../lib/format";
@@ -15,7 +15,7 @@ import { useLeaveGuard } from "../../lib/useLeaveGuard";
 import { useTitle } from "../../lib/useTitle";
 import { ScheduleField } from "../flows/ScheduleField";
 import { HomeOverview, type HomePlace } from "./HomeOverview";
-import { Handle, PLACES, RowTitle, SaveBar, Thumb, announcements, mergeOrder, useHomeActions, useRowSensors, type HomeRow, type HomeView, type Place } from "./homeParts";
+import { Handle, PLACES, RowTitle, Thumb, announcements, mergeOrder, useHomeActions, useRowSensors, type HomeRow, type HomeView, type Place } from "./homeParts";
 
 type Featured = Schemas["FeaturedEntry"];
 

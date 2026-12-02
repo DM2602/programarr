@@ -1,5 +1,6 @@
 import { useId, type ReactNode } from "react";
 import { Link } from "react-router";
+import { Button } from "./Button";
 
 type Option = { value: string; label: ReactNode };
 
@@ -75,6 +76,36 @@ export function Tabs({ items, label }: { label: string; items: { key: string; la
           );
         })}
       </nav>
+    </div>
+  );
+}
+
+/** An on/off switch with its label on the left. */
+export function Switch({ label, checked, disabled, onChange }: { label: string; checked: boolean; disabled?: boolean; onChange: (value: boolean) => void }) {
+  const id = useId();
+  return (
+    <label htmlFor={id} className="flex cursor-pointer items-center justify-between gap-4 py-2 text-sm text-gray-200">
+      {label}
+      <input id={id} type="checkbox" className="peer sr-only" checked={checked} disabled={disabled} onChange={(event) => onChange(event.target.checked)} />
+      <span
+        aria-hidden="true"
+        className="relative h-5 w-9 shrink-0 rounded-full bg-gray-600 transition peer-checked:bg-indigo-600 peer-disabled:opacity-50 peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-indigo-400 after:absolute after:top-0.5 after:left-0.5 after:h-4 after:w-4 after:rounded-full after:bg-white after:transition peer-checked:after:translate-x-4"
+      />
+    </label>
+  );
+}
+
+/** Sticky bar for a form with changes nobody saved yet. */
+export function SaveBar({ busy, onSave, onDiscard, label }: { busy: boolean; onSave: () => void; onDiscard: () => void; label: string }) {
+  return (
+    <div className="sticky bottom-0 z-20 -mx-4 mt-4 flex items-center justify-end gap-2 border-t border-gray-700 bg-gray-900/95 px-4 py-3 backdrop-blur sm:mx-0 sm:rounded-lg sm:border">
+      <span className="mr-auto text-sm text-gray-300">Unsaved changes</span>
+      <Button onClick={onDiscard} disabled={busy} data-action="discard">
+        Discard
+      </Button>
+      <Button variant="primary" onClick={onSave} disabled={busy} data-action="save-order">
+        {label}
+      </Button>
     </div>
   );
 }

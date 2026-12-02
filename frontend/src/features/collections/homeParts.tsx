@@ -5,7 +5,6 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import { api, errorText, unwrap, type Schemas } from "../../api/client";
-import { Button } from "../../components/Button";
 import { useToast } from "../../components/Toasts";
 import { Badge } from "../../components/ui";
 import { scheduleText } from "./schedule";
@@ -85,20 +84,6 @@ export function RowTitle({ row }: { row: HomeRow }) {
           </Badge>
         )}
       </p>
-    </div>
-  );
-}
-
-export function SaveBar({ busy, onSave, onDiscard, label }: { busy: boolean; onSave: () => void; onDiscard: () => void; label: string }) {
-  return (
-    <div className="sticky bottom-0 z-20 -mx-4 mt-4 flex items-center justify-end gap-2 border-t border-gray-700 bg-gray-900/95 px-4 py-3 backdrop-blur sm:mx-0 sm:rounded-lg sm:border">
-      <span className="mr-auto text-sm text-gray-300">Unsaved changes</span>
-      <Button onClick={onDiscard} disabled={busy} data-action="discard">
-        Discard
-      </Button>
-      <Button variant="primary" onClick={onSave} disabled={busy} data-action="save-order">
-        {label}
-      </Button>
     </div>
   );
 }

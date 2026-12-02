@@ -24,6 +24,7 @@ import { History } from "./features/posters/History";
 import { ItemPage } from "./features/posters/ItemPage";
 import { Library } from "./features/posters/Library";
 import { Match } from "./features/posters/Match";
+import { Overlays } from "./features/posters/Overlays";
 import { Review } from "./features/posters/Review";
 import { Pending } from "./features/posters/Pending";
 import { Settings } from "./features/settings/Settings";
@@ -82,6 +83,7 @@ export function App() {
         <Route path="pending" element={<Pending />} />
         <Route path="waiting" element={<Navigate to="/pending" replace />} />
         <Route path="match" element={<Match />} />
+        <Route path="overlays" element={<Overlays />} />
         <Route path="history" element={<History />} />
         <Route path="lists" element={<Lists />} />
         <Route path="lists/runs/:id" element={<RunPage />} />

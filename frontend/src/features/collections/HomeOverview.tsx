@@ -5,12 +5,13 @@ import { ArrowPathIcon, PlayIcon, PlusIcon } from "@heroicons/react/24/outline";
 import { useEffect, useMemo, useState } from "react";
 import { api, unwrap, type Schemas } from "../../api/client";
 import { useHomeViews } from "../../api/queries";
+import { SaveBar } from "../../components/Controls";
 import { Button, buttonClass } from "../../components/Button";
 import { Popover } from "../../components/Popover";
 import { useToast } from "../../components/Toasts";
 import { Badge, Card, Loading, Notice } from "../../components/ui";
 import { useLeaveGuard } from "../../lib/useLeaveGuard";
-import { Handle, KindBadge, RowTitle, SaveBar, Thumb, announcements, fillSlots, mergeOrder, useHomeActions, useRowSensors, type HomeRow, type HomeView } from "./homeParts";
+import { Handle, KindBadge, RowTitle, Thumb, announcements, fillSlots, mergeOrder, useHomeActions, useRowSensors, type HomeRow, type HomeView } from "./homeParts";
 
 export type HomePlace = "home" | "shared";
 type Library = Schemas["HomeLibrary"];

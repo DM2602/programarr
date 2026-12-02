@@ -1541,3 +1541,87 @@ class FranchiseApply(Body):
     background: str | None = None  # image token; None keeps the background
     proposal: bool = False  # back to the proposed background
 
+
+
+# -- overlays ---------------------------------------------------------------------------------------
+OverlayCorner = Literal["tl", "tr", "bl", "br"]
+OverlaySize = Literal["s", "m", "l"]
+RatingSource = Literal["mdblist", "imdb", "tmdb", "trakt", "letterboxd", "tomatoes"]
+
+
+class RatingOverlay(Body):
+    on: bool
+    source: RatingSource
+    corner: OverlayCorner
+    size: OverlaySize
+
+
+class QualityOverlay(Body):
+    on: bool
+    corner: OverlayCorner
+    size: OverlaySize
+
+
+class OverlayConfig(Body):
+    rating: RatingOverlay
+    quality: QualityOverlay
+
+
+class OverlaySummary(Model):
+    titles: int = 0
+    with_overlays: int = 0  # titles with a value to show
+    drawn: int = 0  # posters carrying overlays now
+    pending: int = 0  # dry run: posters a live run would change
+    plex_posters: int = 0  # titles without a file: Plex' poster is kept as file first
+    no_values: int = 0
+    removed: int = 0  # posters removed on purpose: left alone
+    lost: int = 0  # original gone, overlays not drawn again
+    failed: int = 0
+    live: bool = False
+
+
+class OverlaySample(Model):
+    item_key: str
+    title: str
+    year: int | None = None
+    type: str
+    rating: float | None = None
+    quality: str | None = None
+    has_file: bool
+    drawn: str | None = None  # what the file in the folder carries, live
+
+
+class OverlaySourceOption(Model):
+    value: RatingSource
+    label: str
+
+
+class OverlayLibrary(Model):
+    key: str
+    title: str
+    type: str
+    mode: Literal["dry_run", "live"]
+    drawn: int
+
+
+class OverlayLibraries(Model):
+    libraries: list[OverlayLibrary]
+    sources: list[OverlaySourceOption]
+    mdblist: bool  # an MDBList key is set (ratings)
+
+
+class OverlayView(Model):
+    key: str
+    title: str
+    type: str
+    mode: Literal["dry_run", "live"]
+    config: OverlayConfig
+    saved: bool
+    summary: OverlaySummary | None = None
+    run_at: int | None = None
+    live_at: int | None = None
+    error: str | None = None
+    running: bool  # a run for this library is queued or running
+    samples: list[OverlaySample]
+    unsupported: list[str]  # video details Plex cannot filter by (4k, hdr, dovi)
+    mdblist: bool
