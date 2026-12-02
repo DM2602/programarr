@@ -23,6 +23,7 @@ export const SOURCE_LABELS: Record<string, string> = {
   mdblist: "MDBList",
   tmdb: "TMDB",
   trakt: "Trakt",
+  awards: "Awards",
 };
 
 export const KIND_LABELS: Record<string, string> = { movie: "Movie", show: "Show" };

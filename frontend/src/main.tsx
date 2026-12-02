@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import { BrowserRouter } from "react-router";
+import { createBrowserRouter, RouterProvider } from "react-router";
 import { App } from "./App";
 import { ApiError } from "./api/client";
 import { DialogProvider } from "./components/Dialogs";
@@ -18,16 +18,25 @@ const queryClient = new QueryClient({
   },
 });
 
+// A data router so pages can ask before they are left with unsaved changes (useBlocker); the routes
+// themselves stay in App.
+const router = createBrowserRouter([
+  {
+    path: "*",
+    element: (
+      <ToastProvider>
+        <DialogProvider>
+          <App />
+        </DialogProvider>
+      </ToastProvider>
+    ),
+  },
+]);
+
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
-      <BrowserRouter>
-        <ToastProvider>
-          <DialogProvider>
-            <App />
-          </DialogProvider>
-        </ToastProvider>
-      </BrowserRouter>
+      <RouterProvider router={router} />
     </QueryClientProvider>
   </StrictMode>,
 );

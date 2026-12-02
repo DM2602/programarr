@@ -1,12 +1,13 @@
 # Programarr
 
-Self-hosted companion for Plex: posters now, content flows, collections and the home screen later.
-Plex stays the source of truth. Posters are written as files next to the media ("Use local assets"),
-nothing is uploaded to or locked in Plex.
+Self-hosted companion for Plex: posters, content flows and collections now, the home screen later.
+Plex stays the source of truth. Posters of titles are written as files next to the media ("Use local
+assets"), nothing is uploaded to or locked in Plex; collections have no folder, their posters are uploaded.
 
-Status: phase 3. Posters (formerly Litfass), list sources (FlixPatrol, MDBList, TMDB, Trakt) matched
-to TMDB with a match log, corrections and exclusions, and flows that hand list titles to Radarr and
-Sonarr. Collections and the home screen follow in phase 4.
+Status: phase 4a. Posters (formerly Litfass), list sources (FlixPatrol, MDBList, TMDB, Trakt, awards) matched
+to TMDB with a match log, corrections and exclusions, flows that hand list titles to Radarr and Sonarr,
+and collections kept by flows (replacing Kometa's list, genre, decade and award collections). Order on
+the home screen, time rules and rotation follow in phase 4b.
 
 ## Run with Docker
 
@@ -23,6 +24,7 @@ Open `http://<host>:8796` and follow the setup on the dashboard:
 4. Dashboard: Finish and sync
 5. Optional, for lists: Settings › Lists (MDBList API key for ratings, Trakt client ID), TMDB key under Sources
 6. Optional, for flows: Settings › Services (Radarr and Sonarr address and API key)
+7. Optional, for collections: a TMDB key (Sources) for genre, decade and rating filters
 
 In Plex, turn on "Use local assets" for each library (Advanced).
 
@@ -63,6 +65,11 @@ matched like the FlixPatrol script did: exact title and year, then year ±1, the
 year; TMDB's alternative titles count too. Anything else lands in Lists › Match log with candidates.
 A fix or a skip holds for future runs; excluded titles never appear in a list.
 
+The source Awards reads the winners or nominees of the Oscars, Golden Globes and Emmys from Kometa's
+daily copy of IMDb's award pages ([IMDb-Awards](https://github.com/Kometa-Team/IMDb-Awards), MIT): the
+latest ceremony, one before it, a year or all of them; all categories, Kometa's best picture, best
+director or best series categories, or categories containing a word. The data is read once a day.
+
 Lists › Exclusions is kept in sync with the import list exclusions of Radarr (movies) and Sonarr
 (shows) in both directions: a title excluded there is excluded here, an exclusion here is written
 there, and removing it on either side removes it on the other. The sync runs before every flow run,
@@ -71,8 +78,9 @@ pending until the next sync.
 
 ### Flows
 
-Flows › Flows connects sources, filters (rating, release, genre, country, language, list position,
-seasons, movie or show, in Plex) and Radarr or Sonarr in an editor. A filter sends a title to Match or
+Flows › Flows connects sources (lists, a Plex library), filters (rating, release, genre, country,
+language, list position, seasons, movie or show, in Plex) and outputs (Radarr, Sonarr, Plex collections)
+in an editor. A filter sends a title to Match or
 No match; rating, release, genre, country, language, list position and season filters can have
 several outputs (e.g. one per genre or rating tier), each with its own rule. A title matching several
 outputs goes to the first or to all of them (Use first, Use all on the filter). Radarr and Sonarr add new titles with the
@@ -85,13 +93,62 @@ New flows run as a dry run: each run shows what would be added, title by title, 
 anything to Radarr or Sonarr. "Go live" switches a flow to real runs. An output can compare its titles with MDBList lists,
 e.g. the import lists in Radarr and Sonarr, until the flow gives the same result. Flows run manually,
 on an interval (`every:6h`) or by cron (`0 6 * * *`, container time zone). Runs are kept 60 days
-(Settings › Lists), the last run of every flow stays.
+(Settings › Lists), the last run of every flow stays. Leaving the editor with unsaved changes asks first.
+Clone copies a flow as a dry run. A flow does not go live while another live flow keeps a collection
+with the same name in the same library.
+
+From template makes a flow with Kometa's award collections, one source and one collection per chain:
+for the Oscars and Golden Globes the best picture and best director winners, for the Emmys the best
+series winners, and for each the winners of the last five ceremonies («Oscars Winners 2026»). A new
+ceremony moves the names along; the flow runs daily and starts as a dry run like every new flow.
+
+### Collections
+
+A flow output «Plex collection» keeps a collection in one library with the titles that reach it. Its name
+can carry the list's name, the month and the year (`Top 10 {list}`, `Trending {month}`); with the source
+Awards, `{year}` is the year of the ceremony. Mirror takes out
+what dropped out of the result, Append only adds. Order: list order (the list's positions, kept with
+as few moves as possible), release date or title; optionally at most N titles. The source «Plex
+library» reads every title of a library, so filters build genre, decade or rating collections; award
+collections come from the source Awards (Flows › From template). Dry runs show what would change and
+write nothing to Plex.
+
+Titles Radarr or Sonarr has but Plex not yet wait in Collections › Queue, by default 30 days (Settings ›
+Services). After each sync with Plex (on schedule or after a webhook), titles that arrived go into their
+collection, in their place, and Discord says so; so do missing titles that came another way. A title Plex
+keeps in another library of the same kind is skipped («In Filme 4K») and does not count towards the
+maximum. Collection
+outputs run after Radarr and Sonarr, so titles a flow just added are queued right away.
+
+Collections › Collections shows the managed collections with their titles. There each one can be shown
+in the library's Recommended, on the own Home and on friends' Home (Plex' Manage Recommendations) and
+get a poster from ThePosterDB's collection section, an upload or a link. Removing the output from its
+flow leaves the collection in Plex; it can then be deleted or kept. The tab Other lists the collections
+Programarr did not make (Kometa, made by hand) with preview, labels and title count, to delete them in
+bulk once a flow replaces them.
+
+### Franchise posters
+
+The tab Franchises lists the collections Plex makes itself from TMDB's movie collections (Harry Potter,
+Dune; library setting Minimum automatic collection size). Programarr does not delete them, since Plex
+would make them again, but draws their posters: a textless poster from TMDB as background (the
+collection's or one of its movies'), darkened from below, the series' name in up to three lines (Hanken
+Grotesk Bold, 125 pt at 1000 × 1500 px, smaller when a name does not fit), a red line and a label
+(the word Plex appends to the names, «Filmreihe» in German libraries, or the one set under Settings ›
+Services). A sync drawing a new franchise puts the poster into Plex right away when automation is on,
+otherwise it waits under Review there (Apply, or Apply all). Franchises that already exist when
+Programarr first lists a library always wait under Review, so a new install does not replace every
+franchise poster at once. On a franchise's page the name (with line breaks), the size and the background
+(another TMDB poster, a backdrop, a link or a file) can be changed with a live preview; leaving the page
+before Apply asks first. A franchise whose poster was chosen or uploaded in Plex keeps it, and so does one
+whose poster is changed in Plex later; Apply sets the poster from here again.
 
 ### Dashboard
 
-To do (Review, pending seasons, posters Plex does not show, unresolved matches, failed flows), recently
+To do (Review, pending seasons, posters Plex does not show, unresolved matches, failed flows, franchise
+posters to review), recently
 set posters, every flow with its last run and MDBList comparison, titles added by live runs, library
-facts, the schedule of the regular jobs and recent jobs.
+facts (collections and queue included), the schedule of the regular jobs and recent jobs.
 
 ### Data
 
@@ -131,4 +188,4 @@ python tests/e2e/run_e2e.py
 
 ## License
 
-GPL-3.0
+GPL-3.0. Hanken Grotesk (`app/assets/fonts`) is under the SIL Open Font License 1.1 (`OFL.txt` there).

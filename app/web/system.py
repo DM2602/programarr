@@ -6,6 +6,8 @@ from fastapi import APIRouter, HTTPException, Request
 from .. import arr, config, db, http, jobs, notify, settings
 from ..plex import Plex, PlexError
 from ..posters import backup, library, tasks, views
+from ..collections import franchises
+from ..collections import store as collection_store
 from ..flows import store as flow_store
 from ..lists import exclusions as exclusion_sync
 from ..lists import runs as list_runs
@@ -32,7 +34,7 @@ async def status():
         "setup_done": settings.get("setup_done"),
         "automation": settings.get("automation"),
         "last_sync": settings.get("last_sync") or 0,
-        "counts": {**views.counts(), "match_open": list_runs.problem_count()},
+        "counts": {**views.counts(), "match_open": list_runs.problem_count(), "queue": collection_store.counts()["queued"]},
         "jobs": running,
     }
 
@@ -60,6 +62,8 @@ def _facts(counts: dict) -> dict:
         "backup_files": stored["files"] if stored else None,
         "backup_bytes": stored["bytes"] if stored else None,
         "exclusions": len(exclusion_sync.exclusions()),
+        "collections": database.scalar("SELECT COUNT(*) FROM collections", (), 0),
+        "queued": collection_store.counts()["queued"],
     }
 
 
@@ -81,6 +85,7 @@ async def overview():
             "detect_open": counts["review_kinds"].get("detect", 0),
             "match_open": list_runs.problem_count(),
             "flows_failed": flow_store.failed_count(),
+            "franchises_review": franchises.review_count(),
         },
         "recent": views.recent_cards(),
         "facts": _facts(counts),
@@ -161,6 +166,7 @@ async def get_settings(request: Request):
         "discord_events": [{"key": key, "label": label} for key, label in settings.DISCORD_EVENTS.items()],
         "naming_detected": settings.get("naming_detected") or {},
         "follows": {"follow": follows.get("follow", []), "hide": follows.get("hide", [])},
+        "franchise_label": franchises.detected_label(),
         "data_dir": str(config.DATA_DIR),
         "version": config.VERSION,
     }
@@ -232,6 +238,8 @@ async def save_settings(body: dict):
             value = {k: bool(v) for k, v in (value or {}).items() if k in settings.DISCORD_EVENTS}
         elif key in URL_KEYS:
             value = str(value or "").strip().rstrip("/")
+        elif key == "franchise_label":
+            value = " ".join(value.split())[:40]
         changes[key] = value
     settings.update(changes)
     if "tpdb_email" in changes or "tpdb_password" in changes:

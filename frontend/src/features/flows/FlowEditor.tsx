@@ -1,4 +1,4 @@
-import { CheckCircleIcon, ChevronDownIcon, ChevronUpIcon, Cog6ToothIcon, ExclamationTriangleIcon, PlayIcon, PlusIcon, TrashIcon, XMarkIcon } from "@heroicons/react/24/outline";
+import { CheckCircleIcon, ChevronDownIcon, ChevronUpIcon, Cog6ToothIcon, DocumentDuplicateIcon, ExclamationTriangleIcon, PlayIcon, PlusIcon, TrashIcon, XMarkIcon } from "@heroicons/react/24/outline";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   addEdge,
@@ -33,8 +33,10 @@ import { Popover } from "../../components/Popover";
 import { useToast } from "../../components/Toasts";
 import { Badge, Loading, Notice, Spinner } from "../../components/ui";
 import { timeUntil } from "../../lib/format";
+import { useLeaveGuard } from "../../lib/useLeaveGuard";
 import { useTitle } from "../../lib/useTitle";
 import { ModeBadge, NodeIcon, OutputFacts, outcomeLabel, type FlowGraph, type FlowView, type NodeFact, type NodeType, type RunNode } from "./common";
+import { useCloneFlow } from "./useCloneFlow";
 import { ConfigField, fieldDefaults, nodeDefaults, portsOf, rulesOf, visible, type PortInfo, type Rule } from "./fields";
 
 type StepData = { type: string; config: Record<string, unknown> };
@@ -147,7 +149,7 @@ function StepCard({ id, data, selected }: NodeProps<StepNode>) {
         <ul className="space-y-0.5 border-t border-gray-700 px-3 py-1.5 text-xs text-gray-300">
           {counts.ports.map((port) => (
             <li key={port.key} className="flex justify-between gap-2" data-outcome={port.key}>
-              <span>{outcomeLabel(port.key, decor.dry)}</span>
+              <span>{outcomeLabel(port.key, decor.dry, data.type)}</span>
               <span className="font-semibold tabular-nums text-gray-100">{port.count}</span>
             </li>
           ))}
@@ -425,11 +427,12 @@ function ScheduleField({ value, onChange }: { value: string | null; onChange: (v
   );
 }
 
-function FlowSettings({ flow, settings, onSettings, onDryRunMode, onDelete }: {
+function FlowSettings({ flow, settings, onSettings, onDryRunMode, onClone, onDelete }: {
   flow: FlowView;
   settings: Settings;
   onSettings: (settings: Settings) => void;
   onDryRunMode: () => void;
+  onClone: () => void;
   onDelete: () => void;
 }) {
   return (
@@ -458,6 +461,9 @@ function FlowSettings({ flow, settings, onSettings, onDryRunMode, onDelete }: {
             Switch to dry run
           </Button>
         )}
+        <Button size="sm" icon={<DocumentDuplicateIcon className="h-4 w-4" />} onClick={onClone} data-action="clone-flow">
+          Clone flow
+        </Button>
         <Button variant="ghost" size="sm" icon={<TrashIcon className="h-4 w-4" />} onClick={onDelete} data-action="delete-flow">
           Delete flow
         </Button>
@@ -518,6 +524,7 @@ function Checks({ problems, labels, onSelect }: { problems: Check["problems"]; l
 
 function Editor({ flow, types }: { flow: FlowView; types: NodeType[] }) {
   const navigate = useNavigate();
+  const cloneFlow = useCloneFlow();
   const queryClient = useQueryClient();
   const toast = useToast();
   const dialogs = useDialogs();
@@ -549,12 +556,7 @@ function Editor({ flow, types }: { flow: FlowView; types: NodeType[] }) {
     return () => window.clearTimeout(timer);
   }, [graphKey]); // graphKey stands for graph
 
-  useEffect(() => {
-    if (!dirty) return;
-    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
-    window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
-  }, [dirty]);
+  const allowLeave = useLeaveGuard(dirty && !busy);
 
   const lastRun = flow.last_run;
   const runFits = !!lastRun && lastRun.flow_version === flow.version && lastRun.status !== "running";
@@ -712,7 +714,10 @@ function Editor({ flow, types }: { flow: FlowView; types: NodeType[] }) {
       dryRun ? "Dry run…" : "Running…",
     );
     const runId = job?.result?.run;
-    if (runId) navigate(`/flows/runs/${runId}`);
+    if (runId) {
+      allowLeave();
+      navigate(`/flows/runs/${runId}`);
+    }
   };
 
   const setMode = async (live: boolean) => {
@@ -735,6 +740,12 @@ function Editor({ flow, types }: { flow: FlowView; types: NodeType[] }) {
     }
   };
 
+  const cloneThis = async () => {
+    if (dirty && !(await save())) return;
+    allowLeave();
+    await cloneFlow(flow.id);
+  };
+
   const remove = async () => {
     const ok = await dialogs.confirm({ title: `Delete ${flow.name}?`, body: "Its run history is deleted too.", confirm: "Delete", danger: true });
     if (!ok) return;
@@ -742,6 +753,7 @@ function Editor({ flow, types }: { flow: FlowView; types: NodeType[] }) {
       await unwrap(api.DELETE("/api/flows/{flow_id}", { params: { path: { flow_id: flow.id } } }));
       queryClient.invalidateQueries({ queryKey: ["flows"] });
       setSaved(current);
+      allowLeave();
       navigate("/flows");
     } catch (error) {
       toast.show(errorText(error), { kind: "error", timeout: 8000 });
@@ -796,6 +808,10 @@ function Editor({ flow, types }: { flow: FlowView; types: NodeType[] }) {
                   onDryRunMode={() => {
                     close();
                     void setMode(false);
+                  }}
+                  onClone={() => {
+                    close();
+                    void cloneThis();
                   }}
                   onDelete={() => {
                     close();

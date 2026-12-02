@@ -3156,6 +3156,71 @@
         }
       }
     },
+    "/api/flows/templates": {
+      "get": {
+        "tags": [
+          "flows"
+        ],
+        "summary": "Flow Templates",
+        "description": "Flows to start from: Kometa's award collections.",
+        "operationId": "flow_templates_api_flows_templates_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FlowTemplates"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/flows/templates/{key}": {
+      "post": {
+        "tags": [
+          "flows"
+        ],
+        "summary": "Create From Template",
+        "description": "A new flow from a template, as a dry run like every new flow.",
+        "operationId": "create_from_template_api_flows_templates__key__post",
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FlowView"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/flows/check": {
       "post": {
         "tags": [
@@ -3539,6 +3604,48 @@
         }
       }
     },
+    "/api/flows/{flow_id}/clone": {
+      "post": {
+        "tags": [
+          "flows"
+        ],
+        "summary": "Clone",
+        "operationId": "clone_api_flows__flow_id__clone_post",
+        "parameters": [
+          {
+            "name": "flow_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Flow Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FlowView"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/flows/{flow_id}/run": {
       "post": {
         "tags": [
@@ -3637,6 +3744,781 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ArrOptions"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/collections": {
+      "get": {
+        "tags": [
+          "collections"
+        ],
+        "summary": "Collections",
+        "operationId": "collections_api_collections_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CollectionsPage"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/collections/other": {
+      "get": {
+        "tags": [
+          "collections"
+        ],
+        "summary": "Other Collections",
+        "description": "Collections in the selected libraries that Programarr did not make: Plex' franchises (automatic),\nKometa's and those made by hand.",
+        "operationId": "other_collections_api_collections_other_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OtherCollections"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/collections/other/delete": {
+      "post": {
+        "tags": [
+          "collections"
+        ],
+        "summary": "Delete Other Collections",
+        "description": "Only collections made by hand or by tools; Programarr's own and Plex' franchises stay.",
+        "operationId": "delete_other_collections_api_collections_other_delete_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KeysBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobStarted"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/collections/{collection_id}": {
+      "get": {
+        "tags": [
+          "collections"
+        ],
+        "summary": "Collection",
+        "operationId": "collection_api_collections__collection_id__get",
+        "parameters": [
+          {
+            "name": "collection_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Collection Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CollectionDetail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "collections"
+        ],
+        "summary": "Update Collection",
+        "description": "Where Plex shows the collection: Recommended in the library, on the own Home, on friends' Home.",
+        "operationId": "update_collection_api_collections__collection_id__put",
+        "parameters": [
+          {
+            "name": "collection_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Collection Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CollectionUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CollectionDetail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "collections"
+        ],
+        "summary": "Delete Collection",
+        "description": "Only collections whose output is no longer in a flow; keep leaves the collection in Plex.",
+        "operationId": "delete_collection_api_collections__collection_id__delete",
+        "parameters": [
+          {
+            "name": "collection_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Collection Id"
+            }
+          },
+          {
+            "name": "keep",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Keep"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/collections/{collection_id}/tpdb": {
+      "get": {
+        "tags": [
+          "collections"
+        ],
+        "summary": "Tpdb Search",
+        "description": "Collection pages on ThePosterDB for a name.",
+        "operationId": "tpdb_search_api_collections__collection_id__tpdb_get",
+        "parameters": [
+          {
+            "name": "collection_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Collection Id"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Q"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TpdbResults"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/collections/{collection_id}/tpdb/posters": {
+      "get": {
+        "tags": [
+          "collections"
+        ],
+        "summary": "Tpdb Posters",
+        "operationId": "tpdb_posters_api_collections__collection_id__tpdb_posters_get",
+        "parameters": [
+          {
+            "name": "collection_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Collection Id"
+            }
+          },
+          {
+            "name": "url",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Url"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CollectionImages"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/collections/{collection_id}/poster": {
+      "post": {
+        "tags": [
+          "collections"
+        ],
+        "summary": "Set Poster",
+        "description": "A poster from the picker: ThePosterDB, an upload or a link (the token from /api/upload or /api/fetch-url).",
+        "operationId": "set_poster_api_collections__collection_id__poster_post",
+        "parameters": [
+          {
+            "name": "collection_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Collection Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TokenBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobStarted"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/queue": {
+      "get": {
+        "tags": [
+          "collections"
+        ],
+        "summary": "Queue",
+        "description": "Titles in Radarr or Sonarr waiting for Plex, with the collection they go into.",
+        "operationId": "queue_api_queue_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QueuePage"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/queue/{collection_id}/{media_id}": {
+      "delete": {
+        "tags": [
+          "collections"
+        ],
+        "summary": "Unqueue",
+        "operationId": "unqueue_api_queue__collection_id___media_id__delete",
+        "parameters": [
+          {
+            "name": "collection_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Collection Id"
+            }
+          },
+          {
+            "name": "media_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Media Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/plex/libraries": {
+      "get": {
+        "tags": [
+          "collections"
+        ],
+        "summary": "Plex Libraries",
+        "description": "The libraries under Settings › Plex, for the flow editor.",
+        "operationId": "plex_libraries_api_plex_libraries_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlexLibraries"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/franchises": {
+      "get": {
+        "tags": [
+          "collections"
+        ],
+        "summary": "Franchise List",
+        "description": "Plex' franchises in the selected movie libraries. New ones get their proposal in the background.",
+        "operationId": "franchise_list_api_franchises_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FranchisesPage"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/franchises/apply": {
+      "post": {
+        "tags": [
+          "collections"
+        ],
+        "summary": "Franchise Apply All",
+        "description": "Every franchise waiting for Apply.",
+        "operationId": "franchise_apply_all_api_franchises_apply_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobStarted"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/franchises/{franchise_id}": {
+      "get": {
+        "tags": [
+          "collections"
+        ],
+        "summary": "Franchise",
+        "operationId": "franchise_api_franchises__franchise_id__get",
+        "parameters": [
+          {
+            "name": "franchise_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Franchise Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FranchiseDetail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/franchises/{franchise_id}/layout": {
+      "get": {
+        "tags": [
+          "collections"
+        ],
+        "summary": "Franchise Layout",
+        "description": "Lines and size for a name (and a size set by hand), as the poster would have them.",
+        "operationId": "franchise_layout_api_franchises__franchise_id__layout_get",
+        "parameters": [
+          {
+            "name": "franchise_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Franchise Id"
+            }
+          },
+          {
+            "name": "title",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Title"
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Size"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FranchiseLayout"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/franchises/{franchise_id}/backgrounds": {
+      "get": {
+        "tags": [
+          "collections"
+        ],
+        "summary": "Franchise Backgrounds",
+        "description": "Textless posters on TMDB for the series: the collection's and its movies', backdrops last.",
+        "operationId": "franchise_backgrounds_api_franchises__franchise_id__backgrounds_get",
+        "parameters": [
+          {
+            "name": "franchise_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Franchise Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FranchiseBackgrounds"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/franchises/{franchise_id}/apply": {
+      "post": {
+        "tags": [
+          "collections"
+        ],
+        "summary": "Franchise Apply",
+        "description": "Name, size and background from the editor, then the poster into Plex.",
+        "operationId": "franchise_apply_api_franchises__franchise_id__apply_post",
+        "parameters": [
+          {
+            "name": "franchise_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Franchise Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FranchiseApply"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobStarted"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/franchises/{franchise_id}/keep": {
+      "post": {
+        "tags": [
+          "collections"
+        ],
+        "summary": "Franchise Keep",
+        "description": "Leave the poster Plex shows.",
+        "operationId": "franchise_keep_api_franchises__franchise_id__keep_post",
+        "parameters": [
+          {
+            "name": "franchise_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Franchise Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FranchiseDetail"
                 }
               }
             }
@@ -3925,6 +4807,120 @@
         }
       }
     },
+    "/img/plex": {
+      "get": {
+        "summary": "Plex Image",
+        "operationId": "plex_image_img_plex_get",
+        "parameters": [
+          {
+            "name": "path",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Path"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/img/plex-collection/{rating_key}": {
+      "get": {
+        "summary": "Plex Collection Image",
+        "description": "What Plex shows for a collection (franchises, others): read from Plex, not from the page.",
+        "operationId": "plex_collection_image_img_plex_collection__rating_key__get",
+        "parameters": [
+          {
+            "name": "rating_key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Rating Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/img/collection/{collection_id}": {
+      "get": {
+        "summary": "Collection Image",
+        "description": "The collection's own poster, else what Plex shows (its composite of the first titles).",
+        "operationId": "collection_image_img_collection__collection_id__get",
+        "parameters": [
+          {
+            "name": "collection_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Collection Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/img/tmdb/{name}": {
       "get": {
         "summary": "Tmdb Image",
@@ -3938,6 +4934,169 @@
             "schema": {
               "type": "string",
               "title": "Name"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/img/franchise/{franchise_id}": {
+      "get": {
+        "summary": "Franchise Image",
+        "description": "The poster drawn here (drawn again if something changed since).",
+        "operationId": "franchise_image_img_franchise__franchise_id__get",
+        "parameters": [
+          {
+            "name": "franchise_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Franchise Id"
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "thumb",
+                "large"
+              ],
+              "type": "string",
+              "default": "thumb",
+              "title": "Size"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/img/franchise/{franchise_id}/background": {
+      "get": {
+        "summary": "Franchise Background",
+        "operationId": "franchise_background_img_franchise__franchise_id__background_get",
+        "parameters": [
+          {
+            "name": "franchise_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Franchise Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/img/franchise/{franchise_id}/preview": {
+      "get": {
+        "summary": "Franchise Preview",
+        "description": "The poster with a name, size or background from the editor, not kept.",
+        "operationId": "franchise_preview_img_franchise__franchise_id__preview_get",
+        "parameters": [
+          {
+            "name": "franchise_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Franchise Id"
+            }
+          },
+          {
+            "name": "title",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Title"
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Size"
+            }
+          },
+          {
+            "name": "bg",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Bg"
             }
           }
         ],
@@ -4600,6 +5759,589 @@
         ],
         "title": "Changed"
       },
+      "CollectionBrief": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "name_template": {
+            "type": "string",
+            "title": "Name Template"
+          },
+          "library_key": {
+            "type": "string",
+            "title": "Library Key"
+          },
+          "library": {
+            "type": "string",
+            "title": "Library"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "movie",
+              "show"
+            ],
+            "title": "Kind"
+          },
+          "flow_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Flow Id"
+          },
+          "flow_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Flow Name"
+          },
+          "in_flow": {
+            "type": "boolean",
+            "title": "In Flow"
+          },
+          "live": {
+            "type": "boolean",
+            "title": "Live"
+          },
+          "sync_mode": {
+            "type": "string",
+            "enum": [
+              "mirror",
+              "append"
+            ],
+            "title": "Sync Mode"
+          },
+          "item_order": {
+            "type": "string",
+            "enum": [
+              "list",
+              "release",
+              "alpha"
+            ],
+            "title": "Item Order"
+          },
+          "max_items": {
+            "type": "integer",
+            "title": "Max Items"
+          },
+          "plex_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plex Key"
+          },
+          "show_recommended": {
+            "type": "boolean",
+            "title": "Show Recommended"
+          },
+          "show_home": {
+            "type": "boolean",
+            "title": "Show Home"
+          },
+          "show_shared": {
+            "type": "boolean",
+            "title": "Show Shared"
+          },
+          "image": {
+            "type": "string",
+            "title": "Image"
+          },
+          "poster_source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Poster Source"
+          },
+          "synced_at": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Synced At"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/CollectionCounts"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "name_template",
+          "library_key",
+          "library",
+          "kind",
+          "flow_id",
+          "flow_name",
+          "in_flow",
+          "live",
+          "sync_mode",
+          "item_order",
+          "max_items",
+          "plex_key",
+          "show_recommended",
+          "show_home",
+          "show_shared",
+          "image",
+          "poster_source",
+          "synced_at",
+          "error",
+          "counts"
+        ],
+        "title": "CollectionBrief"
+      },
+      "CollectionCounts": {
+        "properties": {
+          "in_plex": {
+            "type": "integer",
+            "title": "In Plex"
+          },
+          "queued": {
+            "type": "integer",
+            "title": "Queued"
+          },
+          "missing": {
+            "type": "integer",
+            "title": "Missing"
+          }
+        },
+        "type": "object",
+        "required": [
+          "in_plex",
+          "queued",
+          "missing"
+        ],
+        "title": "CollectionCounts"
+      },
+      "CollectionDetail": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "name_template": {
+            "type": "string",
+            "title": "Name Template"
+          },
+          "library_key": {
+            "type": "string",
+            "title": "Library Key"
+          },
+          "library": {
+            "type": "string",
+            "title": "Library"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "movie",
+              "show"
+            ],
+            "title": "Kind"
+          },
+          "flow_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Flow Id"
+          },
+          "flow_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Flow Name"
+          },
+          "in_flow": {
+            "type": "boolean",
+            "title": "In Flow"
+          },
+          "live": {
+            "type": "boolean",
+            "title": "Live"
+          },
+          "sync_mode": {
+            "type": "string",
+            "enum": [
+              "mirror",
+              "append"
+            ],
+            "title": "Sync Mode"
+          },
+          "item_order": {
+            "type": "string",
+            "enum": [
+              "list",
+              "release",
+              "alpha"
+            ],
+            "title": "Item Order"
+          },
+          "max_items": {
+            "type": "integer",
+            "title": "Max Items"
+          },
+          "plex_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plex Key"
+          },
+          "show_recommended": {
+            "type": "boolean",
+            "title": "Show Recommended"
+          },
+          "show_home": {
+            "type": "boolean",
+            "title": "Show Home"
+          },
+          "show_shared": {
+            "type": "boolean",
+            "title": "Show Shared"
+          },
+          "image": {
+            "type": "string",
+            "title": "Image"
+          },
+          "poster_source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Poster Source"
+          },
+          "synced_at": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Synced At"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/CollectionCounts"
+          },
+          "titles": {
+            "items": {
+              "$ref": "#/components/schemas/CollectionTitle"
+            },
+            "type": "array",
+            "title": "Titles"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "name_template",
+          "library_key",
+          "library",
+          "kind",
+          "flow_id",
+          "flow_name",
+          "in_flow",
+          "live",
+          "sync_mode",
+          "item_order",
+          "max_items",
+          "plex_key",
+          "show_recommended",
+          "show_home",
+          "show_shared",
+          "image",
+          "poster_source",
+          "synced_at",
+          "error",
+          "counts",
+          "titles"
+        ],
+        "title": "CollectionDetail"
+      },
+      "CollectionImages": {
+        "properties": {
+          "images": {
+            "items": {
+              "$ref": "#/components/schemas/ImageView"
+            },
+            "type": "array",
+            "title": "Images"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          }
+        },
+        "type": "object",
+        "required": [
+          "images",
+          "error"
+        ],
+        "title": "CollectionImages"
+      },
+      "CollectionTitle": {
+        "properties": {
+          "media": {
+            "$ref": "#/components/schemas/MediaView"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "in_plex",
+              "queued",
+              "missing"
+            ],
+            "title": "State"
+          },
+          "position": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Position"
+          },
+          "service": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "radarr",
+                  "sonarr"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Service"
+          },
+          "item_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Item Key"
+          },
+          "queued_at": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Queued At"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "media",
+          "state",
+          "position",
+          "service",
+          "item_key",
+          "queued_at",
+          "expires_at"
+        ],
+        "title": "CollectionTitle"
+      },
+      "CollectionTotals": {
+        "properties": {
+          "outputs": {
+            "type": "integer",
+            "title": "Outputs"
+          },
+          "added": {
+            "type": "integer",
+            "title": "Added"
+          },
+          "removed": {
+            "type": "integer",
+            "title": "Removed"
+          },
+          "queued": {
+            "type": "integer",
+            "title": "Queued"
+          },
+          "missing": {
+            "type": "integer",
+            "title": "Missing"
+          },
+          "failed": {
+            "type": "integer",
+            "title": "Failed"
+          }
+        },
+        "type": "object",
+        "required": [
+          "outputs",
+          "added",
+          "removed",
+          "queued",
+          "missing",
+          "failed"
+        ],
+        "title": "CollectionTotals",
+        "description": "What the collection outputs of a run changed."
+      },
+      "CollectionUpdate": {
+        "properties": {
+          "show_recommended": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Show Recommended"
+          },
+          "show_home": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Show Home"
+          },
+          "show_shared": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Show Shared"
+          }
+        },
+        "type": "object",
+        "title": "CollectionUpdate"
+      },
+      "CollectionsPage": {
+        "properties": {
+          "collections": {
+            "items": {
+              "$ref": "#/components/schemas/CollectionBrief"
+            },
+            "type": "array",
+            "title": "Collections"
+          }
+        },
+        "type": "object",
+        "required": [
+          "collections"
+        ],
+        "title": "CollectionsPage"
+      },
       "CompareList": {
         "properties": {
           "ref": {
@@ -4807,6 +6549,11 @@
             "type": "integer",
             "title": "Match Open",
             "default": 0
+          },
+          "queue": {
+            "type": "integer",
+            "title": "Queue",
+            "default": 0
           }
         },
         "type": "object",
@@ -4818,7 +6565,8 @@
           "shows",
           "linked",
           "jobs",
-          "match_open"
+          "match_open",
+          "queue"
         ],
         "title": "Counts"
       },
@@ -6114,6 +7862,16 @@
           "failed": {
             "type": "integer",
             "title": "Failed"
+          },
+          "collections": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CollectionTotals"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -6133,7 +7891,8 @@
           "tagged",
           "present",
           "skipped",
-          "failed"
+          "failed",
+          "collections"
         ],
         "title": "FlowRunBrief"
       },
@@ -6234,6 +7993,16 @@
             "type": "integer",
             "title": "Failed"
           },
+          "collections": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CollectionTotals"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "notes": {
             "items": {
               "type": "string"
@@ -6300,6 +8069,7 @@
           "present",
           "skipped",
           "failed",
+          "collections",
           "notes",
           "current",
           "nodes",
@@ -6339,6 +8109,54 @@
           "pages"
         ],
         "title": "FlowRunsPage"
+      },
+      "FlowTemplate": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "title": "Key"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description"
+          },
+          "library": {
+            "type": "string",
+            "enum": [
+              "movie",
+              "show"
+            ],
+            "title": "Library"
+          }
+        },
+        "type": "object",
+        "required": [
+          "key",
+          "name",
+          "description",
+          "library"
+        ],
+        "title": "FlowTemplate"
+      },
+      "FlowTemplates": {
+        "properties": {
+          "templates": {
+            "items": {
+              "$ref": "#/components/schemas/FlowTemplate"
+            },
+            "type": "array",
+            "title": "Templates"
+          }
+        },
+        "type": "object",
+        "required": [
+          "templates"
+        ],
+        "title": "FlowTemplates"
       },
       "FlowTitle": {
         "properties": {
@@ -6667,6 +8485,517 @@
           "hide"
         ],
         "title": "Follows"
+      },
+      "FranchiseApply": {
+        "properties": {
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "size": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Size"
+          },
+          "background": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Background"
+          },
+          "proposal": {
+            "type": "boolean",
+            "title": "Proposal",
+            "default": false
+          }
+        },
+        "type": "object",
+        "title": "FranchiseApply"
+      },
+      "FranchiseBackgroundGroup": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "title": "Key"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Year"
+          },
+          "images": {
+            "items": {
+              "$ref": "#/components/schemas/ImageView"
+            },
+            "type": "array",
+            "title": "Images"
+          }
+        },
+        "type": "object",
+        "required": [
+          "key",
+          "title",
+          "year",
+          "images"
+        ],
+        "title": "FranchiseBackgroundGroup"
+      },
+      "FranchiseBackgrounds": {
+        "properties": {
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/FranchiseBackgroundGroup"
+            },
+            "type": "array",
+            "title": "Groups"
+          },
+          "proposal": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Proposal"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          }
+        },
+        "type": "object",
+        "required": [
+          "groups",
+          "proposal",
+          "error"
+        ],
+        "title": "FranchiseBackgrounds"
+      },
+      "FranchiseBrief": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "library_key": {
+            "type": "string",
+            "title": "Library Key"
+          },
+          "library": {
+            "type": "string",
+            "title": "Library"
+          },
+          "count": {
+            "type": "integer",
+            "title": "Count"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "review",
+              "applied",
+              "plex",
+              "failed"
+            ],
+            "title": "State"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "image": {
+            "type": "string",
+            "title": "Image"
+          },
+          "applied_at": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Applied At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "name",
+          "library_key",
+          "library",
+          "count",
+          "state",
+          "error",
+          "image",
+          "applied_at"
+        ],
+        "title": "FranchiseBrief"
+      },
+      "FranchiseCounts": {
+        "properties": {
+          "review": {
+            "type": "integer",
+            "title": "Review",
+            "default": 0
+          },
+          "applied": {
+            "type": "integer",
+            "title": "Applied",
+            "default": 0
+          },
+          "plex": {
+            "type": "integer",
+            "title": "Plex",
+            "default": 0
+          },
+          "failed": {
+            "type": "integer",
+            "title": "Failed",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "required": [
+          "review",
+          "applied",
+          "plex",
+          "failed"
+        ],
+        "title": "FranchiseCounts"
+      },
+      "FranchiseDetail": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "library_key": {
+            "type": "string",
+            "title": "Library Key"
+          },
+          "library": {
+            "type": "string",
+            "title": "Library"
+          },
+          "count": {
+            "type": "integer",
+            "title": "Count"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "review",
+              "applied",
+              "plex",
+              "failed"
+            ],
+            "title": "State"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "image": {
+            "type": "string",
+            "title": "Image"
+          },
+          "applied_at": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Applied At"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "auto_title": {
+            "type": "string",
+            "title": "Auto Title"
+          },
+          "poster_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Poster Title"
+          },
+          "poster_size": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Poster Size"
+          },
+          "min_size": {
+            "type": "integer",
+            "title": "Min Size"
+          },
+          "max_size": {
+            "type": "integer",
+            "title": "Max Size"
+          },
+          "layout": {
+            "$ref": "#/components/schemas/FranchiseLayout"
+          },
+          "background": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Background"
+          },
+          "background_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Background Label"
+          },
+          "background_source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Background Source"
+          },
+          "background_auto": {
+            "type": "boolean",
+            "title": "Background Auto"
+          },
+          "poster": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Poster"
+          },
+          "plex_image": {
+            "type": "string",
+            "title": "Plex Image"
+          },
+          "tmdb_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tmdb Url"
+          },
+          "in_plex": {
+            "type": "boolean",
+            "title": "In Plex"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "name",
+          "library_key",
+          "library",
+          "count",
+          "state",
+          "error",
+          "image",
+          "applied_at",
+          "label",
+          "auto_title",
+          "poster_title",
+          "poster_size",
+          "min_size",
+          "max_size",
+          "layout",
+          "background",
+          "background_label",
+          "background_source",
+          "background_auto",
+          "poster",
+          "plex_image",
+          "tmdb_url",
+          "in_plex"
+        ],
+        "title": "FranchiseDetail"
+      },
+      "FranchiseLayout": {
+        "properties": {
+          "lines": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Lines"
+          },
+          "size": {
+            "type": "integer",
+            "title": "Size"
+          },
+          "fitted": {
+            "type": "boolean",
+            "title": "Fitted"
+          },
+          "overflow": {
+            "type": "boolean",
+            "title": "Overflow"
+          }
+        },
+        "type": "object",
+        "required": [
+          "lines",
+          "size",
+          "fitted",
+          "overflow"
+        ],
+        "title": "FranchiseLayout"
+      },
+      "FranchisesPage": {
+        "properties": {
+          "franchises": {
+            "items": {
+              "$ref": "#/components/schemas/FranchiseBrief"
+            },
+            "type": "array",
+            "title": "Franchises"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/FranchiseCounts"
+          },
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled"
+          },
+          "automation": {
+            "type": "boolean",
+            "title": "Automation"
+          },
+          "preparing": {
+            "type": "boolean",
+            "title": "Preparing"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          }
+        },
+        "type": "object",
+        "required": [
+          "franchises",
+          "counts",
+          "enabled",
+          "automation",
+          "preparing",
+          "error"
+        ],
+        "title": "FranchisesPage"
       },
       "HTTPValidationError": {
         "properties": {
@@ -7760,6 +10089,17 @@
               }
             ],
             "title": "Present"
+          },
+          "deleted": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deleted"
           }
         },
         "additionalProperties": true,
@@ -7793,7 +10133,8 @@
           "dry_run",
           "added",
           "tagged",
-          "present"
+          "present",
+          "deleted"
         ],
         "title": "JobResult",
         "description": "Result fields of the different job kinds; each kind fills a few of them."
@@ -7810,6 +10151,22 @@
           "job"
         ],
         "title": "JobStarted"
+      },
+      "KeysBody": {
+        "properties": {
+          "keys": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Keys"
+          }
+        },
+        "type": "object",
+        "required": [
+          "keys"
+        ],
+        "title": "KeysBody"
       },
       "KindCount": {
         "properties": {
@@ -7897,6 +10254,16 @@
           "exclusions": {
             "type": "integer",
             "title": "Exclusions"
+          },
+          "collections": {
+            "type": "integer",
+            "title": "Collections",
+            "default": 0
+          },
+          "queued": {
+            "type": "integer",
+            "title": "Queued",
+            "default": 0
           }
         },
         "type": "object",
@@ -7908,7 +10275,9 @@
           "files",
           "backup_files",
           "backup_bytes",
-          "exclusions"
+          "exclusions",
+          "collections",
+          "queued"
         ],
         "title": "LibraryFacts"
       },
@@ -8862,6 +11231,102 @@
         ],
         "title": "OnlineSource"
       },
+      "OtherCollection": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "title": "Key"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "library_key": {
+            "type": "string",
+            "title": "Library Key"
+          },
+          "library": {
+            "type": "string",
+            "title": "Library"
+          },
+          "count": {
+            "type": "integer",
+            "title": "Count"
+          },
+          "smart": {
+            "type": "boolean",
+            "title": "Smart"
+          },
+          "automatic": {
+            "type": "boolean",
+            "title": "Automatic"
+          },
+          "image": {
+            "type": "string",
+            "title": "Image"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          },
+          "labels": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Labels"
+          }
+        },
+        "type": "object",
+        "required": [
+          "key",
+          "title",
+          "library_key",
+          "library",
+          "count",
+          "smart",
+          "automatic",
+          "image",
+          "updated_at",
+          "labels"
+        ],
+        "title": "OtherCollection"
+      },
+      "OtherCollections": {
+        "properties": {
+          "collections": {
+            "items": {
+              "$ref": "#/components/schemas/OtherCollection"
+            },
+            "type": "array",
+            "title": "Collections"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          }
+        },
+        "type": "object",
+        "required": [
+          "collections",
+          "error"
+        ],
+        "title": "OtherCollections"
+      },
       "Outcome": {
         "properties": {
           "slot": {
@@ -9293,6 +11758,45 @@
         ],
         "title": "PendingRow"
       },
+      "PlexLibraries": {
+        "properties": {
+          "libraries": {
+            "items": {
+              "$ref": "#/components/schemas/PlexLibrary"
+            },
+            "type": "array",
+            "title": "Libraries"
+          }
+        },
+        "type": "object",
+        "required": [
+          "libraries"
+        ],
+        "title": "PlexLibraries"
+      },
+      "PlexLibrary": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "title": "Key"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "type": {
+            "type": "string",
+            "title": "Type"
+          }
+        },
+        "type": "object",
+        "required": [
+          "key",
+          "title",
+          "type"
+        ],
+        "title": "PlexLibrary"
+      },
       "PortCount": {
         "properties": {
           "key": {
@@ -9350,6 +11854,89 @@
           "rows"
         ],
         "title": "ProblemsPage"
+      },
+      "QueueEntry": {
+        "properties": {
+          "collection_id": {
+            "type": "integer",
+            "title": "Collection Id"
+          },
+          "collection": {
+            "type": "string",
+            "title": "Collection"
+          },
+          "media": {
+            "$ref": "#/components/schemas/MediaView"
+          },
+          "service": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "radarr",
+                  "sonarr"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Service"
+          },
+          "queued_at": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Queued At"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "collection_id",
+          "collection",
+          "media",
+          "service",
+          "queued_at",
+          "expires_at"
+        ],
+        "title": "QueueEntry"
+      },
+      "QueuePage": {
+        "properties": {
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/QueueEntry"
+            },
+            "type": "array",
+            "title": "Entries"
+          },
+          "days": {
+            "type": "integer",
+            "title": "Days"
+          }
+        },
+        "type": "object",
+        "required": [
+          "entries",
+          "days"
+        ],
+        "title": "QueuePage"
       },
       "RecentCard": {
         "properties": {
@@ -10005,6 +12592,17 @@
                 "type": "null"
               }
             ]
+          },
+          "collection_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Collection Id"
           }
         },
         "type": "object",
@@ -10020,7 +12618,8 @@
           "entries",
           "run",
           "error",
-          "compare"
+          "compare",
+          "collection_id"
         ],
         "title": "RunNode"
       },
@@ -10631,6 +13230,18 @@
             "type": "boolean",
             "title": "Sonarr Key"
           },
+          "queue_days": {
+            "type": "integer",
+            "title": "Queue Days"
+          },
+          "franchise_posters": {
+            "type": "boolean",
+            "title": "Franchise Posters"
+          },
+          "franchise_label": {
+            "type": "string",
+            "title": "Franchise Label"
+          },
           "automation": {
             "type": "boolean",
             "title": "Automation"
@@ -10767,6 +13378,9 @@
           "sonarr_url",
           "sonarr_external_url",
           "sonarr_key",
+          "queue_days",
+          "franchise_posters",
+          "franchise_label",
           "automation",
           "designers",
           "use_mediux_follows",
@@ -10817,6 +13431,10 @@
           "follows": {
             "$ref": "#/components/schemas/Follows"
           },
+          "franchise_label": {
+            "type": "string",
+            "title": "Franchise Label"
+          },
           "data_dir": {
             "type": "string",
             "title": "Data Dir"
@@ -10834,6 +13452,7 @@
           "discord_events",
           "naming_detected",
           "follows",
+          "franchise_label",
           "data_dir",
           "version"
         ],
@@ -11201,6 +13820,17 @@
               }
             ],
             "title": "Dynamic"
+          },
+          "hint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hint"
           }
         },
         "type": "object",
@@ -11217,7 +13847,8 @@
           "max",
           "when",
           "step",
-          "dynamic"
+          "dynamic",
+          "hint"
         ],
         "title": "SourceField"
       },
@@ -11338,6 +13969,11 @@
             "type": "integer",
             "title": "Flows Failed",
             "default": 0
+          },
+          "franchises_review": {
+            "type": "integer",
+            "title": "Franchises Review",
+            "default": 0
           }
         },
         "type": "object",
@@ -11348,7 +13984,8 @@
           "unlinked_with_files",
           "detect_open",
           "match_open",
-          "flows_failed"
+          "flows_failed",
+          "franchises_review"
         ],
         "title": "Todo"
       },
@@ -11364,6 +14001,69 @@
           "token"
         ],
         "title": "TokenBody"
+      },
+      "TpdbResult": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Year"
+          },
+          "url": {
+            "type": "string",
+            "title": "Url"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "year",
+          "url"
+        ],
+        "title": "TpdbResult"
+      },
+      "TpdbResults": {
+        "properties": {
+          "results": {
+            "items": {
+              "$ref": "#/components/schemas/TpdbResult"
+            },
+            "type": "array",
+            "title": "Results"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          }
+        },
+        "type": "object",
+        "required": [
+          "results",
+          "error"
+        ],
+        "title": "TpdbResults"
       },
       "TpdbSaved": {
         "properties": {
@@ -11388,6 +14088,11 @@
           "node": {
             "type": "string",
             "title": "Node"
+          },
+          "type": {
+            "type": "string",
+            "title": "Type",
+            "default": ""
           },
           "label": {
             "type": "string",
@@ -11420,6 +14125,7 @@
         "type": "object",
         "required": [
           "node",
+          "type",
           "label",
           "category",
           "port",

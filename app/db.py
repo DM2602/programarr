@@ -10,7 +10,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Iterable
 
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 7
 
 SCHEMA_V1 = """
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -184,7 +184,7 @@ CREATE TABLE IF NOT EXISTS flow_trace (
   media_id INTEGER NOT NULL REFERENCES media_cache(id),
   node_id TEXT NOT NULL,
   port TEXT,  -- sources: out; filters: rule ids, match, no_match or a switch port; outputs: added, present, skipped, failed (tagged in older runs)
-  detail TEXT,  -- e.g. 'IMDb 7.1 < 7.5' or what Radarr answered
+  detail TEXT,  -- e.g. 'IMDb 7.1 < 7.5' or Radarr's response
   PRIMARY KEY (run_id, media_id, node_id)
 );
 CREATE INDEX IF NOT EXISTS flow_trace_node ON flow_trace (run_id, node_id, port);
@@ -203,6 +203,84 @@ CREATE TABLE IF NOT EXISTS arr_exclusions (
   added_at INTEGER,  -- first seen on that list, or excluded in Programarr
   PRIMARY KEY (service, external_id)
 );
+"""
+
+
+# Phase 4: Plex collections built by flow outputs, with their titles. A title Radarr or Sonarr has but Plex
+# not yet stays queued until it arrives (or the queue time runs out).
+SCHEMA_V5 = """
+CREATE TABLE IF NOT EXISTS collections (
+  id INTEGER PRIMARY KEY,
+  flow_id INTEGER REFERENCES flows(id) ON DELETE SET NULL,
+  node_id TEXT,
+  in_flow INTEGER NOT NULL DEFAULT 1,  -- 0: its node or flow is gone, the collection stays in Plex
+  library_key TEXT NOT NULL,
+  name_template TEXT NOT NULL,
+  sync_mode TEXT NOT NULL DEFAULT 'mirror' CHECK (sync_mode IN ('mirror','append')),
+  item_order TEXT NOT NULL DEFAULT 'list' CHECK (item_order IN ('list','release','alpha')),
+  max_items INTEGER NOT NULL DEFAULT 0,  -- 0 = no limit
+  plex_key TEXT, plex_library TEXT, title TEXT,  -- the collection as it stands in Plex
+  sort_applied TEXT,  -- the collection order last set in Plex
+  show_recommended INTEGER NOT NULL DEFAULT 0,
+  show_home INTEGER NOT NULL DEFAULT 0,
+  show_shared INTEGER NOT NULL DEFAULT 0,
+  visibility_applied TEXT,  -- the flags last written, e.g. '1,1,0'
+  poster TEXT,  -- file under /data/collections, NULL = the picture Plex makes
+  poster_source TEXT,  -- where it came from, for the page
+  poster_applied TEXT,  -- the Plex key it was uploaded to
+  created_at INTEGER, synced_at INTEGER, error TEXT,
+  UNIQUE (flow_id, node_id)
+);
+
+CREATE TABLE IF NOT EXISTS collection_items (
+  collection_id INTEGER NOT NULL REFERENCES collections(id) ON DELETE CASCADE,
+  media_id INTEGER NOT NULL REFERENCES media_cache(id),
+  position INTEGER,
+  state TEXT NOT NULL CHECK (state IN ('in_plex','queued','missing')),
+  item_key TEXT,  -- Plex rating key while in Plex
+  service TEXT,  -- radarr | sonarr while queued
+  queued_at INTEGER, expires_at INTEGER,
+  first_at INTEGER,  -- first in the flow's result
+  PRIMARY KEY (collection_id, media_id)
+);
+CREATE INDEX IF NOT EXISTS collection_items_state ON collection_items (state, collection_id);
+"""
+
+
+# Phase 4: posters drawn here for the collections Plex makes itself from TMDB's movie collections (franchises).
+# A franchise is known by its guid, which stays when Plex makes the collection again under a new key.
+SCHEMA_V6 = """
+CREATE TABLE IF NOT EXISTS franchises (
+  id INTEGER PRIMARY KEY,
+  guid TEXT NOT NULL,  -- plex://collection/…
+  library_key TEXT NOT NULL,
+  plex_key TEXT,  -- rating key at the last sync
+  title TEXT NOT NULL DEFAULT '',  -- Plex' name, e.g. «Mission: Impossible Filmreihe»
+  plex_thumb TEXT,  -- the poster Plex shows
+  item_count INTEGER NOT NULL DEFAULT 0,
+  in_plex INTEGER NOT NULL DEFAULT 1,  -- 0: gone from Plex at the last sync
+  tmdb_id INTEGER,  -- the TMDB collection
+  mode TEXT NOT NULL DEFAULT 'auto' CHECK (mode IN ('auto','plex')),  -- plex: keep the poster Plex shows
+  poster_title TEXT,  -- the name typed by hand, line breaks kept; NULL = from Plex' name
+  poster_size INTEGER,  -- text size set by hand (px); NULL = fitted
+  background TEXT,  -- image reference (JSON) of the background, a copy is under /data/franchises/<id>
+  background_auto INTEGER NOT NULL DEFAULT 1,  -- 1: proposed here, 0: chosen by hand
+  render_key TEXT,  -- what the stored poster was drawn from
+  applied_key TEXT,  -- render_key of the poster uploaded to Plex
+  applied_to TEXT,  -- the rating key it went to
+  applied_poster TEXT,  -- Plex' id for the uploaded image (upload://…): another one selected means a choice in Plex
+  applied_thumb TEXT,  -- the collection's thumb after the upload
+  applied_at INTEGER,
+  error TEXT,
+  tried_at INTEGER,  -- last attempt by a sync; after an error the next one waits a day
+  created_at INTEGER, seen_at INTEGER,
+  UNIQUE (guid, library_key)
+);
+"""
+
+# A franchise that was there when Programarr first listed its library waits for Apply even with automation on.
+SCHEMA_V7 = """
+ALTER TABLE franchises ADD COLUMN existing INTEGER NOT NULL DEFAULT 0;
 """
 
 
@@ -243,6 +321,12 @@ class Database:
                 script += SCHEMA_V3
             if current < 4:
                 script += SCHEMA_V4
+            if current < 5:
+                script += SCHEMA_V5
+            if current < 6:
+                script += SCHEMA_V6
+            if current < 7:
+                script += SCHEMA_V7
             # executescript commits on its own, so the whole migration is one script.
             self.conn.executescript(f"BEGIN;\n{script}\nPRAGMA user_version={SCHEMA_VERSION};\nCOMMIT;")
 

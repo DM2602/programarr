@@ -1,20 +1,25 @@
-import { PlayIcon, PlusIcon } from "@heroicons/react/24/outline";
+import { DocumentDuplicateIcon, PlayIcon, PlusIcon, TrophyIcon } from "@heroicons/react/24/outline";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "react-router";
-import { api, errorText, unwrap } from "../../api/client";
+import { api, errorText, unwrap, type Schemas } from "../../api/client";
 import { useRunJob } from "../../api/jobs";
-import { useFlows } from "../../api/queries";
-import { Button } from "../../components/Button";
+import { useFlows, useFlowTemplates } from "../../api/queries";
+import { Button, buttonClass } from "../../components/Button";
 import { useDialogs } from "../../components/Dialogs";
+import { Popover } from "../../components/Popover";
 import { useToast } from "../../components/Toasts";
 import { Badge, Card, Empty, Loading, Notice, PageHeader } from "../../components/ui";
-import { plural, timeAgo, timeUntil } from "../../lib/format";
+import { joinAnd, plural, timeAgo, timeUntil } from "../../lib/format";
 import { useTitle } from "../../lib/useTitle";
 import { ModeBadge, RunStatus, RunTotals, type FlowView } from "./common";
+import { useCloneFlow } from "./useCloneFlow";
+
+type FlowTemplate = Schemas["FlowTemplate"];
 
 function FlowRow({ flow }: { flow: FlowView }) {
   const runJob = useRunJob();
   const navigate = useNavigate();
+  const cloneFlow = useCloneFlow();
   const last = flow.last_run;
   const start = async () => {
     const job = await runJob(
@@ -40,7 +45,7 @@ function FlowRow({ flow }: { flow: FlowView }) {
           )}
         </div>
         <p className="mt-1 text-xs text-gray-400">
-          {flow.outputs.length ? flow.outputs.join(" and ") : "No output"}, {flow.schedule_text.toLowerCase()}
+          {flow.outputs.length ? joinAnd(flow.outputs) : "No output"}, {flow.schedule_text.toLowerCase()}
           {flow.next_run_at ? `, next ${timeUntil(flow.next_run_at)}` : ""}
         </p>
       </div>
@@ -55,9 +60,14 @@ function FlowRow({ flow }: { flow: FlowView }) {
         )}
         {last && <RunTotals run={last} />}
       </div>
-      <Button size="sm" icon={<PlayIcon className="h-4 w-4" />} onClick={() => void start()} disabled={last?.status === "running" || flow.problems.length > 0} data-action="run">
-        {flow.dry_run ? "Dry run" : "Run"}
-      </Button>
+      <div className="flex gap-2">
+        <Button size="sm" variant="ghost" icon={<DocumentDuplicateIcon className="h-4 w-4" />} onClick={() => void cloneFlow(flow.id)} data-action="clone">
+          Clone
+        </Button>
+        <Button size="sm" icon={<PlayIcon className="h-4 w-4" />} onClick={() => void start()} disabled={last?.status === "running" || flow.problems.length > 0} data-action="run">
+          {flow.dry_run ? "Dry run" : "Run"}
+        </Button>
+      </div>
     </div>
   );
 }
@@ -65,6 +75,7 @@ function FlowRow({ flow }: { flow: FlowView }) {
 export function Flows() {
   useTitle("Flows");
   const { data, isPending, error } = useFlows();
+  const templates = useFlowTemplates();
   const dialogs = useDialogs();
   const toast = useToast();
   const navigate = useNavigate();
@@ -82,15 +93,63 @@ export function Flows() {
     }
   };
 
+  const fromTemplate = async (template: FlowTemplate) => {
+    try {
+      const flow = await unwrap(api.POST("/api/flows/templates/{key}", { params: { path: { key: template.key } } }));
+      queryClient.invalidateQueries({ queryKey: ["flows"] });
+      navigate(`/flows/${flow.id}`);
+    } catch (problem) {
+      toast.show(errorText(problem), { kind: "error", timeout: 8000 });
+    }
+  };
+
   return (
     <>
       <PageHeader
         title="Flows"
         subtitle="New flows start as a dry run."
         actions={
-          <Button variant="primary" icon={<PlusIcon className="h-4 w-4" />} onClick={() => void create()} data-action="new-flow">
-            New flow
-          </Button>
+          <>
+            <Popover
+              label="Flow templates"
+              title="Award collections as in Kometa"
+              button={
+                <>
+                  <TrophyIcon className="h-4 w-4" aria-hidden="true" />
+                  From template
+                </>
+              }
+              buttonClass={buttonClass("default", "md")}
+              data={{ "data-action": "flow-templates" }}
+              padding="p-2"
+            >
+              {(close) => (
+                <ul className="space-y-1">
+                  {(templates.data?.templates ?? []).map((template) => (
+                    <li key={template.key}>
+                      <button
+                        type="button"
+                        className="w-full rounded-lg px-3 py-2 text-left hover:bg-gray-700 focus-visible:bg-gray-700"
+                        onClick={() => {
+                          close();
+                          void fromTemplate(template);
+                        }}
+                        data-template={template.key}
+                      >
+                        <span className="block text-sm font-semibold text-gray-100">{template.name}</span>
+                        <span className="block text-xs text-gray-400">
+                          {template.description}, {template.library === "movie" ? "movie library" : "TV library"}
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </Popover>
+            <Button variant="primary" icon={<PlusIcon className="h-4 w-4" />} onClick={() => void create()} data-action="new-flow">
+              New flow
+            </Button>
+          </>
         }
       />
       {isPending ? (

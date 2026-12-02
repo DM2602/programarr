@@ -268,3 +268,89 @@ export function useScheduleCheck(value: string, enabled: boolean) {
     staleTime: 30_000,
   });
 }
+
+// -- collections -------------------------------------------------------------------------
+export function useCollections() {
+  return useQuery({ queryKey: ["collections"], queryFn: () => unwrap(api.GET("/api/collections")) });
+}
+
+export function useCollection(id: number) {
+  return useQuery({
+    queryKey: ["collection", id],
+    queryFn: () => unwrap(api.GET("/api/collections/{collection_id}", { params: { path: { collection_id: id } } })),
+    enabled: id > 0,
+  });
+}
+
+/** Collections in Plex that Programarr did not make: Plex' franchises and the others. */
+export function useOtherCollections(enabled: boolean) {
+  return useQuery({ queryKey: ["collections-other"], queryFn: () => unwrap(api.GET("/api/collections/other")), enabled, staleTime: 60_000 });
+}
+
+/** Plex' franchises with posters drawn here; refreshed while proposals are being made. */
+export function useFranchises() {
+  return useQuery({
+    queryKey: ["franchises"],
+    queryFn: () => unwrap(api.GET("/api/franchises")),
+    refetchInterval: (query) => (query.state.data?.preparing ? 3000 : false),
+  });
+}
+
+export function useFranchise(id: number) {
+  return useQuery({
+    queryKey: ["franchise", id],
+    queryFn: () => unwrap(api.GET("/api/franchises/{franchise_id}", { params: { path: { franchise_id: id } } })),
+    enabled: id > 0,
+  });
+}
+
+/** Textless posters on TMDB for a franchise (slow the first time: one request per movie). */
+export function useFranchiseBackgrounds(id: number) {
+  return useQuery({
+    queryKey: ["franchise-backgrounds", id],
+    queryFn: () => unwrap(api.GET("/api/franchises/{franchise_id}/backgrounds", { params: { path: { franchise_id: id } } })),
+    enabled: id > 0,
+    staleTime: 10 * 60_000,
+  });
+}
+
+export function useFranchiseLayout(id: number, title: string, size: number | null) {
+  return useQuery({
+    queryKey: ["franchise-layout", id, title, size],
+    queryFn: () =>
+      unwrap(api.GET("/api/franchises/{franchise_id}/layout", { params: { path: { franchise_id: id }, query: { title, size: size ?? undefined } } })),
+    enabled: id > 0,
+    placeholderData: (previous) => previous,
+    staleTime: 60_000,
+  });
+}
+
+export function useFlowTemplates() {
+  return useQuery({ queryKey: ["flow-templates"], queryFn: () => unwrap(api.GET("/api/flows/templates")), staleTime: Infinity });
+}
+
+export function useQueue() {
+  return useQuery({ queryKey: ["queue"], queryFn: () => unwrap(api.GET("/api/queue")) });
+}
+
+export function usePlexLibraries(enabled: boolean) {
+  return useQuery({ queryKey: ["plex-libraries"], queryFn: () => unwrap(api.GET("/api/plex/libraries")), enabled, staleTime: 60_000 });
+}
+
+export function useCollectionTpdb(id: number, q: string, enabled: boolean) {
+  return useQuery({
+    queryKey: ["collection-tpdb", id, q],
+    queryFn: () => unwrap(api.GET("/api/collections/{collection_id}/tpdb", { params: { path: { collection_id: id }, query: { q } } })),
+    enabled,
+    staleTime: 5 * 60_000,
+  });
+}
+
+export function useCollectionTpdbPosters(id: number, url: string | null) {
+  return useQuery({
+    queryKey: ["collection-tpdb-posters", url],
+    queryFn: () => unwrap(api.GET("/api/collections/{collection_id}/tpdb/posters", { params: { path: { collection_id: id }, query: { url: url ?? "" } } })),
+    enabled: !!url,
+    staleTime: 5 * 60_000,
+  });
+}

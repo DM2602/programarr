@@ -9,6 +9,7 @@ from app import db, settings
 from app.posters import library
 
 from .arr import FakeArr
+from .awards import FakeAwards
 from .images import poster_for
 from .lists import FakeFlixPatrol, FakeMdblist, FakeTrakt, fill_tmdb
 from .mediux import FakeMediux
@@ -43,6 +44,7 @@ class World:
         self.flixpatrol = FakeFlixPatrol()
         self.mdblist = FakeMdblist()
         self.trakt = FakeTrakt()
+        self.awards = FakeAwards()
         self.radarr = FakeArr("radarr", "radarr-key")
         self.sonarr = FakeArr("sonarr", "sonarr-key")
         self.flare = FakeFlareSolverr({"tpdb.test": self.tpdb.app, "flixpatrol.test": self.flixpatrol.app})
@@ -61,6 +63,7 @@ class World:
             "flixpatrol.test": self.flixpatrol.app,
             "mdblist.test": self.mdblist.app,
             "trakt.test": self.trakt.app,
+            "awards.test": self.awards.app,
             "radarr.test": self.radarr.app,
             "sonarr.test": self.sonarr.app,
         }
@@ -95,6 +98,7 @@ class World:
             "mdblist_key": self.mdblist.key,
             "trakt_api": "https://trakt.test",
             "trakt_client_id": self.trakt.client_id,
+            "awards_url": "https://awards.test",
             "radarr_url": "http://radarr.test:7878",
             "radarr_external_url": "https://radarr.example.ch",
             "radarr_key": self.radarr.key,

@@ -7,7 +7,8 @@ from fastapi import APIRouter, HTTPException
 
 from .. import arr, db
 from ..arr import library
-from ..flows import engine, schedule, store
+from ..collections import store as collection_store
+from ..flows import engine, schedule, store, templates
 from ..flows import graph as graphs
 from ..flows.nodes import TYPES
 from .schemas import (
@@ -19,6 +20,7 @@ from .schemas import (
     FlowRunDetail,
     FlowRunsPage,
     FlowsPage,
+    FlowTemplates,
     FlowTitlesPage,
     FlowUpdate,
     FlowView,
@@ -70,6 +72,23 @@ async def create(body: FlowCreate):
 @router.get("/flows/nodes", response_model=NodeTypes)
 async def node_types():
     return {"types": TYPES.infos()}
+
+
+@router.get("/flows/templates", response_model=FlowTemplates)
+async def flow_templates():
+    """Flows to start from: Kometa's award collections."""
+    return {"templates": templates.infos()}
+
+
+@router.post("/flows/templates/{key}", response_model=FlowView)
+async def create_from_template(key: str):
+    """A new flow from a template, as a dry run like every new flow."""
+    try:
+        name, graph, schedule_text = templates.build(key)
+        flow_id = store.create(name, graph, schedule_text)
+    except (ValueError, schedule.ScheduleError) as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return store.view(store.get(flow_id))
 
 
 @router.post("/flows/check", response_model=FlowCheck)
@@ -134,6 +153,9 @@ async def update(flow_id: int, body: FlowUpdate):
         checked = graphs.check(graph)
         if not checked.ok:
             raise HTTPException(400, f"Fix the flow first: {checked.problems[0].message}")
+        clashes = collection_store.conflicts(flow_id, graph)
+        if clashes:
+            raise HTTPException(400, clashes[0])
     try:
         updated = store.update(
             flow_id,
@@ -156,6 +178,14 @@ async def delete(flow_id: int):
     if not store.delete(flow_id):
         raise HTTPException(404, "Flow not found")
     return {"ok": True, "message": "Flow deleted"}
+
+
+@router.post("/flows/{flow_id}/clone", response_model=FlowView)
+async def clone(flow_id: int):
+    _flow_or_404(flow_id)
+    flow = store.get(store.clone(flow_id))
+    await _profile_names(flow["graph"])
+    return store.view(flow)
 
 
 @router.post("/flows/{flow_id}/run", response_model=JobStarted)

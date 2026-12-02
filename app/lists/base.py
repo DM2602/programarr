@@ -44,6 +44,7 @@ class Field:
     when: dict[str, list[str]] | None = None  # shown only when another field has one of these values
     step: float | None = None
     dynamic: str | None = None  # options or suggestions the web app loads, e.g. radarr.profiles
+    hint: str | None = None  # a short line under the field
 
     def as_dict(self) -> dict:
         return {
@@ -60,6 +61,7 @@ class Field:
             "when": self.when,
             "step": self.step,
             "dynamic": self.dynamic,
+            "hint": self.hint,
         }
 
     def shown(self, values: dict) -> bool:
@@ -163,6 +165,10 @@ class Adapter:
     def name(self, params: dict) -> str:
         """Which list, in a few words, for a title's path through a flow."""
         return self.describe(params)
+
+    def values(self, params: dict) -> dict[str, str]:
+        """Placeholders a source fills in a collection's name, e.g. {year} with the year of a ceremony."""
+        return {}
 
     async def fetch(self, params: dict) -> Fetched:
         raise NotImplementedError

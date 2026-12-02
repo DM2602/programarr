@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import io
+import json
 import os
 import re
 import sys
@@ -24,8 +25,8 @@ sys.path.insert(0, str(ROOT))
 PORT = 8795
 BASE = f"http://127.0.0.1:{PORT}"
 MAIN_PAGES = ("/", "/library", "/review", "/pending", "/match", "/history", "/lists", "/lists/matches",
-              "/lists/exclusions", "/flows", "/flows/history", "/logs", "/settings/plex", "/settings/lists",
-              "/settings/services")
+              "/lists/exclusions", "/flows", "/flows/history", "/collections", "/collections?tab=franchises",
+              "/collections?tab=other", "/collections/queue", "/logs", "/settings/plex", "/settings/lists", "/settings/services")
 
 
 def png(color: tuple[int, int, int]) -> bytes:
@@ -443,7 +444,7 @@ def run_browser(world, keep: bool, shots: Path | None) -> int:
         top10 = db.get().one("SELECT id, version FROM flows WHERE name='Netflix Switzerland'")
         goto(page, "/flows")
         page.wait_for_selector(".flow-row")
-        assert page.locator(".flow-row").count() == 2
+        assert page.locator(".flow-row").count() == 4
         row = page.locator(f".flow-row[data-flow='{top10['id']}']")
         assert " ".join(row.locator("[data-total=added]").inner_text().split()) == "10 to add"
         row.locator(f"a[href='/flows/{top10['id']}']").click()
@@ -536,7 +537,7 @@ def run_browser(world, keep: bool, shots: Path | None) -> int:
         # 26
         goto(page, "/flows/history")
         page.wait_for_selector(".history-run")
-        assert page.locator(".history-run").count() == 3
+        assert page.locator(".history-run").count() == 5
         page.select_option("select", label="TMDB to Radarr")
         page.wait_for_selector("text=No runs yet")
         steps.ok("Flow history lists the runs, filtered by flow", page)
@@ -585,6 +586,134 @@ def run_browser(world, keep: bool, shots: Path | None) -> int:
         steps.ok("Genre filter with two outputs: each goes to its own Radarr output", page)
 
         # 28
+        trending = db.get().one("SELECT * FROM collections WHERE name_template='Trending {month}'")
+        goto(page, "/collections")
+        page.wait_for_selector(".collection-card")
+        names = page.locator(".collection-card").evaluate_all("els => els.map(e => e.dataset.collection)")
+        assert names == ["Family", "Science Fiction", "Top 10 Netflix Switzerland", trending["title"]], names
+        page.locator(f".collection-card[data-collection='{trending['title']}']").click()
+        page.wait_for_selector(".collection-title")
+        assert page.locator(".collection-title").evaluate_all("els => els.map(e => e.dataset.title)") == [
+            "Dune: Part Two", "Oppenheimer", "The Grinch"]
+        made = world.plex.collections[trending["plex_key"]]
+        assert world.plex.collection_titles(trending["plex_key"]) == ["Dune: Part Two", "Oppenheimer", "The Grinch"]
+        assert made["hub"]["promotedToOwnHome"] and not made["hub"]["promotedToSharedHome"]
+        page.click("[data-visibility=show_shared] label")
+        wait_for(lambda: made["hub"]["promotedToSharedHome"], what="shown on friends' Home")
+        page.click("[data-tab=queued]")
+        page.wait_for_selector(".collection-title[data-state=queued][data-title='Woodwalkers 2']")
+        steps.ok("Collections: kept by flows in list order, shown on friends' Home, a title queued", page)
+
+        # 29
+        scifi = db.get().one("SELECT * FROM collections WHERE name_template='Science Fiction'")
+        goto(page, f"/collections/{scifi['id']}")
+        page.click("[data-action=change-poster]")
+        page.wait_for_selector(".picker[data-open] .image-choice")
+        assert page.locator(".picker .image-choice").count() == 2  # one ThePosterDB page found: its posters
+        page.locator(".picker .image-choice").first.click()
+        page.click(".picker [data-action=apply-image]")
+        page.wait_for_selector(".picker", state="detached")
+        wait_for(lambda: world.plex.collections[scifi["plex_key"]]["poster"] is not None, what="poster in Plex")
+        wait_for(lambda: db.get().scalar("SELECT poster_source FROM collections WHERE id=?", (scifi["id"],)) == "tpdb",
+                 what="poster saved")
+        steps.ok("Collection poster from ThePosterDB's collection section", page)
+
+        # 30
+        goto(page, "/collections?tab=franchises")
+        page.wait_for_selector(".franchise-card")
+        cards = page.locator(".franchise-card").evaluate_all("els => els.map(e => [e.dataset.franchise, e.dataset.state])")
+        # Plex made Dune after Programarr first listed the library: automation set its poster.
+        assert cards == [["Der Herr der Ringe Filmreihe", "plex"], ["Dune Filmreihe", "applied"]], cards
+        goto(page, "/collections?tab=other")
+        page.wait_for_selector(".other-collection")
+        assert page.locator(".other-collection").count() == 4
+        assert page.locator(".other-collection[data-other='Dune Filmreihe']").count() == 0
+        page.check(".other-collection[data-other='Christmas Movies'] input[type=checkbox]")
+        page.click("[data-action=delete-collections]")
+        page.click("[role=dialog] button[type=submit]")
+        wait_for(lambda: world.plex.find_collection("Christmas Movies") is None, what="Kometa collection deleted")
+        wait_for(lambda: page.locator(".other-collection").count() == 3, what="list without it")
+        assert world.plex.find_collection("IMDb Top 250") is not None
+        steps.ok("Plex' franchises apart; other collections: a Kometa collection deleted in Plex", page)
+
+        # 31
+        from app.collections import franchise_poster, franchises
+
+        dune = db.get().one("SELECT * FROM franchises WHERE title='Dune Filmreihe'")
+        goto(page, "/collections?tab=franchises")
+        page.locator(".franchise-card[data-franchise='Dune Filmreihe']").click()
+        page.wait_for_selector("[data-field=franchise-title]")
+        assert page.input_value("[data-field=franchise-title]") == "Dune"
+        page.fill("[data-field=franchise-title]", "Dune\nDer Wüstenplanet")
+        # Leaving without Apply asks first; Cancel stays with the changes.
+        page.click("a[href='/collections?tab=franchises']")
+        page.wait_for_selector("[role=dialog]:has-text('Leave without applying?')")
+        page.click("[role=dialog] button:has-text('Cancel')")
+        page.wait_for_selector("[role=dialog]", state="detached")
+        assert page.input_value("[data-field=franchise-title]") == "Dune\nDer Wüstenplanet"
+        fitted = franchise_poster.layout("Dune\nDer Wüstenplanet").size
+        wait_for(lambda: page.inner_text("[data-testid=franchise-size]") == f"{fitted} pt", what="the fitted size")
+        page.click("[data-action=change-background]")
+        page.wait_for_selector(".picker[data-open] .image-choice")
+        page.locator(".picker [data-group=movie-693134] .image-choice").first.click()
+        page.click(".picker [data-action=apply-image]")
+        page.wait_for_selector(".picker", state="detached")
+        wait_for(lambda: "bg=" in (page.get_attribute(".franchise-preview", "data-src") or ""), what="preview with it")
+        page.click("[data-action=apply-franchise]")
+
+        def applied():
+            row = franchises.get(dune["id"])
+            return row["poster_title"] == "Dune\nDer Wüstenplanet" and franchises.state(row) == "applied" and row
+
+        row = wait_for(applied, what="the poster in Plex")
+        assert franchises.stored_ref(row).image_id == "/movie-693134-xx.jpg" and not row["background_auto"]
+        assert world.plex.collections[row["plex_key"]]["poster"] == franchises.poster_path(row["id"]).read_bytes()
+        assert "thumb" in world.plex.collections[row["plex_key"]]["locked"]
+        steps.ok("Franchise poster: name in two lines, a movie's textless poster, applied in Plex", page)
+
+        # 32
+        goto(page, "/collections/queue")
+        page.wait_for_selector(".queue-entry")
+        count = page.locator(".queue-entry").count()
+        assert count == 5, count  # Woodwalkers 2 for Trending, four Netflix movies Radarr has
+        page.locator(".queue-entry", has_text=trending["title"]).locator("[data-action=unqueue]").click()
+        wait_for(lambda: page.locator(".queue-entry").count() == count - 1, what="one fewer in the queue")
+        assert db.get().scalar("SELECT state FROM collection_items WHERE collection_id=? AND state != 'in_plex'",
+                               (trending["id"],)) == "missing"
+        steps.ok("Queue: a title taken out", page)
+
+        # 33
+        goto(page, "/flows")
+        page.wait_for_selector(".flow-row")
+        page.click("[data-action=flow-templates]")
+        page.click("[data-template=oscars]")
+        page.wait_for_url(re.compile(r".*/flows/\d+$"))
+        oscars = db.get().one("SELECT id, graph FROM flows WHERE name='Oscars'")
+        assert oscars is not None and len(json.loads(oscars["graph"])["nodes"]) == 14
+        page.wait_for_selector("[data-node=collection-7]")
+        page.click("[data-action=dry-run]")
+        page.wait_for_url(re.compile(r".*/flows/runs/\d+$"))
+        page.wait_for_selector(".output-card [data-output=collection-7]")
+        names = {card.locator("[data-output]").get_attribute("data-output"): card.locator("h3").inner_text().strip()
+                 for card in page.locator(".output-card").all()}
+        years = {f"collection-{index}": f"Oscars Winners {year}" for index, year in enumerate((2026, 2025, 2024, 2023, 2022), 3)}
+        assert names == {"collection-1": "Oscars Best Picture Winners", "collection-2": "Oscars Best Director Winners",
+                         **years}, names
+        # Dune: Part Two won for its visual effects in 2025: the only title of that ceremony in the library.
+        card = page.locator(".output-card").filter(has=page.locator("[data-output=collection-4]"))
+        assert card.locator("[data-outcome=added]").inner_text().strip() == "1 to add"
+        # A clone is a dry run of its own.
+        goto(page, "/flows")
+        page.locator(".flow-row", has=page.locator("a", has_text=re.compile(r"^Oscars$"))).locator("[data-action=clone]").click()
+        page.wait_for_url(re.compile(r".*/flows/\d+$"))
+        page.wait_for_selector("[data-node=collection-7]")
+        clone = db.get().one("SELECT id, dry_run, graph FROM flows WHERE name='Oscars (copy)'")
+        assert clone is not None and clone["dry_run"] == 1 and clone["graph"] == db.get().one(
+            "SELECT graph FROM flows WHERE name='Oscars'")["graph"]
+        assert page.url.endswith(f"/flows/{clone['id']}")
+        steps.ok("Flow from the Oscars template: Kometa's award collections, named by ceremony; cloned", page)
+
+        # 34
         visited: set[str] = set()
         for path in MAIN_PAGES:
             goto(page, path)
