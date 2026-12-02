@@ -467,8 +467,8 @@ async def _upload(row: dict, plex: Plex, automatic: bool) -> dict:
         update(row["id"], {"mode": "auto"})
         row = {**row, "mode": "auto"}
     row = await prepare(row, plex)
-    data = await render(get(row["id"]))
-    row = get(row["id"])
+    data = await render(row)  # with the settings as they are now
+    row = get(row["id"]) or row
     try:
         await plex.upload_poster(row["plex_key"], data, "image/jpeg")
         await plex.lock(row["library_key"], TYPE_COLLECTION, row["plex_key"], "thumb")
@@ -556,7 +556,7 @@ async def apply_all() -> dict:
         jobs.progress(index, len(waiting), "Setting posters…")
         async with _lock(row["id"]):
             try:
-                await _upload(get(row["id"]), plex, automatic=False)
+                await _upload(get(row["id"]) or row, plex, automatic=False)
                 done += 1
             except FranchiseError as exc:
                 update(row["id"], {"error": str(exc)})
@@ -605,14 +605,14 @@ async def sync() -> dict:
         budget -= 1
         update(row["id"], {"tried_at": now})
         async with _lock(row["id"]):
-            fresh = get(row["id"])
+            fresh = get(row["id"]) or row
             try:
                 if automatic:
                     await _upload(fresh, plex, automatic=True)
                     result["applied"] += 1
                 else:
                     fresh = await prepare(fresh, plex)
-                    await render(get(row["id"]))
+                    await render(fresh)
                     update(row["id"], {"error": None})
                     result["prepared"] += 1
             except FranchiseError as exc:

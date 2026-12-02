@@ -54,9 +54,8 @@ def _refresh(service: str, external_ids: set[int]) -> None:
     if not external_ids:
         return
     column, kind = ("tmdb_id", "movie") if service == "radarr" else ("tvdb_id", "show")
-    marks = ",".join("?" for _ in external_ids)
-    rows = db.get().query(f"SELECT id FROM media_cache WHERE kind=? AND {column} IN ({marks})",
-                          [kind, *external_ids])
+    rows = db.get().query_in(f"SELECT id FROM media_cache WHERE kind=? AND {column} IN ({{marks}})", external_ids,
+                             before=[kind])
     for row in rows:
         set_excluded(row["id"], normalize.excluded(row["id"]))
 

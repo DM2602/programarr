@@ -186,10 +186,7 @@ def candidate_view(row: dict) -> dict:
 
 def entry_views(rows: list[dict]) -> list[dict]:
     media_ids = sorted({row["media_id"] for row in rows if row.get("media_id")})
-    media = {}
-    if media_ids:
-        marks = ",".join("?" for _ in media_ids)
-        media = {row["id"]: row for row in db.get().query(f"SELECT * FROM media_cache WHERE id IN ({marks})", media_ids)}
+    media = {row["id"]: row for row in db.get().query_in("SELECT * FROM media_cache WHERE id IN ({marks})", media_ids)}
     plex = store.in_plex(media_ids)
     result = []
     for row in rows:
@@ -370,15 +367,9 @@ def overrides() -> list[dict]:
         "  AS entry_id FROM parser_overrides o ORDER BY o.created_at DESC, o.id DESC"
     )
     entry_ids = [row["entry_id"] for row in rows if row["entry_id"]]
-    entries = {}
-    if entry_ids:
-        marks = ",".join("?" for _ in entry_ids)
-        entries = {row["id"]: row for row in db.get().query(f"SELECT * FROM parser_entries WHERE id IN ({marks})", entry_ids)}
+    entries = {row["id"]: row for row in db.get().query_in("SELECT * FROM parser_entries WHERE id IN ({marks})", entry_ids)}
     media_ids = [row["media_id"] for row in rows if row["media_id"]]
-    media = {}
-    if media_ids:
-        marks = ",".join("?" for _ in media_ids)
-        media = {row["id"]: row for row in db.get().query(f"SELECT * FROM media_cache WHERE id IN ({marks})", media_ids)}
+    media = {row["id"]: row for row in db.get().query_in("SELECT * FROM media_cache WHERE id IN ({marks})", media_ids)}
     result = []
     for row in rows:
         entry = entries.get(row["entry_id"]) or {}

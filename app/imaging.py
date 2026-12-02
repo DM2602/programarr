@@ -101,15 +101,14 @@ def strip_stamp(data: bytes) -> bytes:
     """Remove earlier stamps so restored files do not collect them."""
     try:
         if data[:2] == b"\xff\xd8":
-            out, pos = bytearray(data[:2]), 2
-            while pos + 4 <= len(data) and data[pos] == 0xFF and data[pos + 1] not in (0xDA, 0xD9):
-                length = struct.unpack(">H", data[pos + 2 : pos + 4])[0]
-                segment = data[pos : pos + 2 + length]
-                if not (data[pos + 1] == 0xFE and segment[4:].startswith(STAMP_PREFIXES)):
-                    out += segment
-                pos += 2 + length
-            out += data[pos:]
-            return bytes(out)
+            segments, scan = _jpeg_header(data)
+            if scan is None:  # not a header we can read to the end: leave the file as it is
+                return data
+            out = bytearray(data[:2])
+            for start, body, end, marker in segments:
+                if not (marker == 0xFE and data[body:end].startswith(STAMP_PREFIXES)):
+                    out += data[start:end]
+            return bytes(out + data[scan:])
         if data[:8] == b"\x89PNG\r\n\x1a\n":
             out, pos = bytearray(data[:8]), 8
             while pos + 8 <= len(data):
@@ -129,10 +128,11 @@ def _stamp_jpeg(data: bytes, payload: bytes) -> bytes:
         return data
     payload = payload[:65000]
     pos = 2
-    # Keep APPn segments (JFIF/EXIF) first, as the JFIF standard expects.
-    while pos + 4 <= len(data) and data[pos] == 0xFF and 0xE0 <= data[pos + 1] <= 0xEF:
-        length = struct.unpack(">H", data[pos + 2 : pos + 4])[0]
-        pos += 2 + length
+    # Keep APPn segments (JFIF/EXIF) first, as the JFIF standard expects; always between two segments.
+    for _, _, end, marker in _jpeg_header(data)[0]:
+        if not 0xE0 <= marker <= 0xEF:
+            break
+        pos = end
     segment = b"\xff\xfe" + struct.pack(">H", len(payload) + 2) + payload
     return data[:pos] + segment + data[pos:]
 
@@ -172,20 +172,41 @@ def _decode(payload: bytes) -> dict | None:
     return value if isinstance(value, dict) else None
 
 
-def _read_jpeg_stamp(data: bytes) -> dict | None:
+def _jpeg_header(data: bytes) -> tuple[list[tuple[int, int, int, int]], int | None]:
+    """The segments before the image data as (start, body, end, marker), fill bytes counted to the segment
+    they precede, and where the scan starts. None for that when the header breaks off or does not parse;
+    the segments read until then are sound."""
+    segments: list[tuple[int, int, int, int]] = []
     pos = 2
-    while pos + 4 <= len(data):
-        if data[pos] != 0xFF:
-            return None
-        marker = data[pos + 1]
-        if marker in (0xDA, 0xD9):  # start of scan / end of image
-            return None
-        length = struct.unpack(">H", data[pos + 2 : pos + 4])[0]
+    while pos < len(data) and data[pos] == 0xFF:
+        start = pos
+        while pos < len(data) and data[pos] == 0xFF:  # fill bytes
+            pos += 1
+        if pos >= len(data) or data[pos] == 0x00:
+            break
+        marker = data[pos]
+        pos += 1
+        if marker in (0xDA, 0xD9):  # start of scan, end of image
+            return segments, start
+        if marker == 0x01 or 0xD0 <= marker <= 0xD8:  # TEM, RSTn, SOI: no length
+            segments.append((start, pos, pos, marker))
+            continue
+        if pos + 2 > len(data):
+            break
+        length = struct.unpack(">H", data[pos : pos + 2])[0]
+        if length < 2 or pos + length > len(data):
+            break
+        segments.append((start, pos + 2, pos + length, marker))
+        pos += length
+    return segments, None
+
+
+def _read_jpeg_stamp(data: bytes) -> dict | None:
+    for _, body, end, marker in _jpeg_header(data)[0]:
         if marker == 0xFE:
-            found = _decode(data[pos + 4 : pos + 2 + length])
+            found = _decode(data[body:end])
             if found is not None:
                 return found
-        pos += 2 + length
     return None
 
 

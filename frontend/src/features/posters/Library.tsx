@@ -104,7 +104,7 @@ export function Library() {
           onChange={(status) => update({ status })}
           options={(data?.filters ?? [{ key: "all", label: "All" }]).map((filter) => ({ value: filter.key, label: filter.label }))}
         />
-        {data && data.libraries.length > 2 && (
+        {data && data.libraries.length > 1 && (
           <SelectField
             label="Plex library"
             id="filter-library"

@@ -22,7 +22,6 @@ VIDEO_MAX_AGE = 6 * 3600
 FLAGS = (("4k", {"resolution": "4k"}), ("hdr", {"hdr": 1}), ("dovi", {"dovi": 1}))
 OPPOSITE = {"hdr": {"hdr": 0}, "dovi": {"dovi": 0}}
 RATINGS_PER_RUN = 2000  # titles; MDBList answers 100 per request
-RATINGS_PER_RUN_SINGLE = 150  # when MDBList refuses batches: one request per title, 1000 a day for free accounts
 
 
 def rating(item: dict, source: str) -> float | None:
@@ -86,7 +85,7 @@ async def refresh_ratings(library_key: str, days: int | None = None) -> dict:
         "  OR (m.scores IS NULL AND m.imdb_rating IS NOT NULL)) "  # rated before MDBList's scores were kept
         "GROUP BY m.id ORDER BY m.ratings_at IS NOT NULL, m.ratings_at",
         (library_key, db.now() - days * 86400))
-    limit = RATINGS_PER_RUN_SINGLE if cache.get("mdblist:single") else RATINGS_PER_RUN
+    limit = mdblist.SINGLE_PER_CALL if cache.get("mdblist:single") else RATINGS_PER_RUN
     ids = [row["id"] for row in rows][:limit]
     try:
         asked = await mdblist.refresh_ratings(ids, max_age_days=0) if ids else 0

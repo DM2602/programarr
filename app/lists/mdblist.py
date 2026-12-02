@@ -46,25 +46,18 @@ class Mdblist(Adapter):
         return mdblist.cached_list_name(params["list"]) or f"MDBList {params['list']}"
 
     async def fetch(self, params: dict) -> Fetched:
-        path = f"/lists/{params['list']}/items"
         try:
-            data = await mdblist.request("GET", path, {"limit": params["limit"], "offset": 0})
+            # One array in the list's order; some lists answer nothing that way, then one array per kind.
+            rows = await _rows(params["list"], params["limit"], unified=True)
+            if not rows:
+                rows = await _rows(params["list"], params["limit"], unified=False)
         except mdblist.MdblistError as exc:
             raise SourceError(str(exc)) from exc
-        if data is None:
-            raise SourceError("MDBList: list not found")
-        rows: list[dict] = []
-        if isinstance(data, dict):
-            for name, kind in (("movies", "movie"), ("shows", "show")):
-                rows += [{**row, "_kind": kind} for row in data.get(name) or [] if isinstance(row, dict)]
-        elif isinstance(data, list):
-            rows = [{**row, "_kind": "show" if row.get("mediatype") == "show" else "movie"}
-                    for row in data if isinstance(row, dict)]
         # The list's own order counts. MDBList's "rank" is its own popularity rank, not the place in the list.
         entries = []
         places = {"movie": 0, "show": 0}
-        for row in rows[: params["limit"]]:
-            kind = "show" if (row.get("mediatype") or row["_kind"]) == "show" else "movie"
+        for row in rows:
+            kind = row["_kind"]
             places[kind] += 1
             ids = {"tmdb": int_or_none(row.get("tmdb_id") or row.get("id")), "imdb": row.get("imdb_id"),
                    "tvdb": int_or_none(row.get("tvdb_id"))}
@@ -78,3 +71,37 @@ class Mdblist(Adapter):
             ))
         await mdblist.list_name(params["list"])
         return Fetched(entries)
+
+
+def _kind(row: dict, default: str) -> str:
+    return "show" if (row.get("mediatype") or default) == "show" else "movie"
+
+
+async def _rows(ref: str, limit: int, unified: bool) -> list[dict]:
+    """The list's first titles, each with "_kind", page by page. Answered as one array per kind, the
+    order holds within each kind (movies first) and the limit counts for each, as MDBList does not say
+    how the two interleave."""
+    ordered: list[dict] = []
+    split: dict[str, list[dict]] = {"movie": [], "show": []}
+    received = 0
+    while received < limit:
+        data, more = await mdblist.list_page(ref, received, limit - received, unified)
+        if data is None:
+            raise SourceError("MDBList: list not found")
+        before = received
+        if isinstance(data, dict) and isinstance(data.get("items"), list):
+            data = data["items"]
+        if isinstance(data, list):
+            ordered += [{**row, "_kind": _kind(row, "movie")} for row in data if isinstance(row, dict)]
+        elif isinstance(data, dict):
+            for name, kind in (("movies", "movie"), ("shows", "show")):
+                split[kind] += [{**row, "_kind": _kind(row, kind)} for row in data.get(name) or []
+                                if isinstance(row, dict)]
+            if not received and not any(split.values()) and data.get("error"):
+                raise SourceError(f"MDBList: {str(data['error'])[:200]}")
+        received = len(ordered) + len(split["movie"]) + len(split["show"])
+        if received == before or not more:
+            break
+    if ordered:
+        return ordered[:limit]
+    return split["movie"][:limit] + split["show"][:limit]

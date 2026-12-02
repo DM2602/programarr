@@ -51,14 +51,16 @@ class Runner:
             self.scheduler_task = asyncio.create_task(self._scheduler())
 
     async def stop(self) -> None:
-        for task in [*self.workers, *self.tasks, *([self.scheduler_task] if self.scheduler_task else [])]:
+        tasks = [*self.workers, *self.tasks, *([self.scheduler_task] if self.scheduler_task else [])]
+        for task in tasks:
             task.cancel()
-        for task in [*self.workers, *self.tasks]:
+        for task in tasks:
             try:
                 await task
             except (asyncio.CancelledError, Exception):  # noqa: BLE001
                 pass
         self.workers.clear()
+        self.scheduler_task = None
         self.started = False
 
     # -- submitting --------------------------------------------------------
@@ -93,10 +95,13 @@ class Runner:
         task.add_done_callback(self.tasks.discard)
 
     def cancel(self, job_id: int) -> None:
-        self.cancel_requested.add(job_id)
-        db.get().execute(
+        """A queued job is skipped; a running one stops at its next progress step."""
+        database = db.get()
+        cursor = database.execute(
             "UPDATE jobs SET status='cancelled', finished_at=? WHERE id=? AND status='queued'", (db.now(), job_id)
         )
+        if not cursor.rowcount and database.scalar("SELECT status FROM jobs WHERE id=?", (job_id,)) == "running":
+            self.cancel_requested.add(job_id)
 
     # -- worker --------------------------------------------------------------
     async def _worker(self, lane: str) -> None:
@@ -106,6 +111,7 @@ class Runner:
             job_id, func, args, kwargs = await queue.get()
             row = database.one("SELECT status FROM jobs WHERE id=?", (job_id,))
             if not row or row["status"] == "cancelled":
+                self.cancel_requested.discard(job_id)
                 queue.task_done()
                 continue
             database.execute("UPDATE jobs SET status='running', started_at=? WHERE id=?", (db.now(), job_id))

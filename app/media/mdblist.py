@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from typing import Any
 
 import httpx
 
@@ -11,6 +12,7 @@ from .. import cache, db, http, settings
 log = logging.getLogger("programarr.mdblist")
 
 BATCH = 100
+SINGLE_PER_CALL = 150  # titles per call asked one by one, when MDBList refuses batches (free: 1000 requests a day)
 _limit = asyncio.Semaphore(2)
 
 
@@ -28,6 +30,13 @@ def configured() -> bool:
 
 async def request(method: str, path: str, params: dict | None = None, body: dict | None = None,
                   key: str | None = None):
+    data, _ = await _request(method, path, params, body, key)
+    return data
+
+
+async def _request(method: str, path: str, params: dict | None = None, body: dict | None = None,
+                   key: str | None = None) -> tuple[Any, httpx.Headers | None]:
+    """The answer and its headers; (None, None) when MDBList does not know the address."""
     key = key or settings.get("mdblist_key")
     if not key:
         raise MdblistError("No MDBList API key set (Settings › Lists)")
@@ -44,13 +53,25 @@ async def request(method: str, path: str, params: dict | None = None, body: dict
     if response.status_code == 429:
         raise MdblistError("MDBList request limit reached for today", 429)
     if response.status_code == 404:
-        return None
+        return None, None
     if response.status_code >= 400:
         raise MdblistError(_message(response) or f"MDBList returned {response.status_code}", response.status_code)
     try:
-        return response.json()
+        return response.json(), response.headers
     except ValueError as exc:
         raise MdblistError("MDBList sent no JSON") from exc
+
+
+LIST_PAGE = 1000  # MDBList answers at most 1000 list items per request
+
+
+async def list_page(ref: str, offset: int, limit: int, unified: bool) -> tuple[Any, bool]:
+    """One page of a list's items (None if MDBList does not know the list) and whether more follow.
+    Unified: movies and shows in one array in the list's order, else one array for each."""
+    params = {"limit": min(limit, LIST_PAGE), "offset": offset, "unified": "true" if unified else None}
+    data, headers = await _request("GET", f"/lists/{ref}/items", params)
+    more = headers is not None and headers.get("x-has-more", "").lower() == "true"
+    return data, more
 
 
 def _message(response: httpx.Response) -> str | None:
@@ -231,18 +252,27 @@ async def refresh_ratings(media_ids: list[int], max_age_days: int | None = None)
         return 0
     days = max_age_days if max_age_days is not None else int(settings.get("ratings_days") or 7)
     limit = db.now() - days * 86400
-    marks = ",".join("?" for _ in media_ids)
-    rows = db.get().query(
-        f"SELECT id, kind, tmdb_id, tvdb_id FROM media_cache WHERE id IN ({marks}) AND tmdb_id IS NOT NULL "
+    rows = db.get().query_in(
+        "SELECT id, kind, tmdb_id, tvdb_id FROM media_cache WHERE id IN ({marks}) AND tmdb_id IS NOT NULL "
         "AND (ratings_at IS NULL OR ratings_at < ?)",
-        [*media_ids, limit],
+        media_ids, after=[limit],
     )
-    asked = 0
+    asked = single = 0
     for kind in ("movie", "show"):
         wanted = [row for row in rows if row["kind"] == kind]
-        for start in range(0, len(wanted), BATCH):
-            chunk = wanted[start:start + BATCH]
+        start = 0
+        while start < len(wanted):
+            size = BATCH
+            if cache.get("mdblist:single"):  # one request per title: a few each time, the rest later
+                size = min(BATCH, SINGLE_PER_CALL - single)
+                if size <= 0:
+                    log.info("MDBList ratings: %d titles left for later", len(rows) - asked)
+                    return asked
+            chunk = wanted[start:start + size]
+            start += size
             answers = await _batch(kind, [row["tmdb_id"] for row in chunk])
+            if cache.get("mdblist:single"):  # also when this batch was just refused
+                single += len(chunk)
             by_tmdb = {tmdb_id: item for item in answers if (tmdb_id := _tmdb_id(item))}
             database = db.get()
             with database.transaction():

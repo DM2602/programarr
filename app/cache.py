@@ -31,6 +31,10 @@ def drop(prefix: str) -> None:
 
 def prune() -> None:
     db.get().execute("DELETE FROM cache WHERE expires_at < ?", (db.now(),))
+
+
+def prune_images() -> None:
+    """Cached images older than 14 days. Walks the whole folder, so it runs in a worker thread."""
     folder = config.DATA_DIR / "cache" / "images"
     if folder.exists():
         limit = time.time() - 14 * 86400

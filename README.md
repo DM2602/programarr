@@ -65,7 +65,10 @@ a sync every few hours is enough.
 Lists › Lists reads a source once and shows how every entry was matched. FlixPatrol titles are
 matched like the FlixPatrol script did: exact title and year, then year ±1, then the title without a
 year; TMDB's alternative titles count too. Anything else lands in Lists › Match log with candidates.
-A fix or a skip holds for future runs; excluded titles never appear in a list.
+A fix or a skip holds for future runs; excluded titles never appear in a list. MDBList lists keep
+their own order, movies and shows mixed; List position counts among the movies or the shows.
+Ratings come from MDBList in batches of 100; when MDBList answers one title per request (1000 requests
+a day for free accounts), at most 150 titles are asked per run and the rest in later runs.
 
 The source Awards reads the winners or nominees of the Oscars, Golden Globes and Emmys from Kometa's
 daily copy of IMDb's award pages ([IMDb-Awards](https://github.com/Kometa-Team/IMDb-Awards), MIT): the
@@ -94,7 +97,7 @@ list itself, from MDBList or from Sonarr's own lookup by TMDB or IMDb ID.
 New flows run as a dry run: each run shows what would be added, title by title, without writing
 anything to Radarr or Sonarr. "Go live" switches a flow to real runs. An output can compare its titles with MDBList lists,
 e.g. the import lists in Radarr and Sonarr, until the flow gives the same result. Flows run manually,
-on an interval (`every:6h`) or by cron (`0 6 * * *`, container time zone). Runs are kept 60 days
+on an interval (`every:6h`, 15 minutes to 30 days) or by cron (`0 6 * * *`, container time zone). Runs are kept 60 days
 (Settings › Lists), the last run of every flow stays. Leaving the editor with unsaved changes asks first.
 Clone copies a flow as a dry run. A flow does not go live while another live flow keeps a collection
 with the same name in the same library.

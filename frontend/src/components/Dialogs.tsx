@@ -78,20 +78,30 @@ export function DialogProvider({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState<Open | null>(null);
   const [value, setValue] = useState("");
   const inputId = useId();
+  const current = useRef<Open | null>(null);
 
+  // A dialog opened over another one cancels the first, so whoever waits for it goes on.
+  const show = useCallback((next: Open) => {
+    const previous = current.current;
+    if (previous?.kind === "confirm") previous.resolve(false);
+    else if (previous) previous.resolve(null);
+    current.current = next;
+    setOpen(next);
+  }, []);
   const confirm = useCallback(
-    (options: ConfirmOptions) => new Promise<boolean>((resolve) => setOpen({ kind: "confirm", options, resolve })),
-    [],
+    (options: ConfirmOptions) => new Promise<boolean>((resolve) => show({ kind: "confirm", options, resolve })),
+    [show],
   );
   const prompt = useCallback((options: PromptOptions) => {
     setValue(options.initial ?? "");
-    return new Promise<string | null>((resolve) => setOpen({ kind: "prompt", options, resolve }));
-  }, []);
+    return new Promise<string | null>((resolve) => show({ kind: "prompt", options, resolve }));
+  }, [show]);
 
   const finish = (result: boolean) => {
     if (!open) return;
     if (open.kind === "confirm") open.resolve(result);
     else open.resolve(result ? value.trim() : null);
+    current.current = null;
     setOpen(null);
   };
 

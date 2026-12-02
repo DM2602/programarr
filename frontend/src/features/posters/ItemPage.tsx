@@ -10,7 +10,7 @@ import { BrandIcon } from "../../components/BrandIcon";
 import { Button, ButtonLink, ExternalButton, buttonClass } from "../../components/Button";
 import { useDialogs } from "../../components/Dialogs";
 import { Badge, Card, Empty, Loading, Notice, Section, type Tone } from "../../components/ui";
-import { dateOnly, seasonLabel, timeAgo } from "../../lib/format";
+import { dateOnly, localDay, seasonLabel, timeAgo } from "../../lib/format";
 import { useTitle } from "../../lib/useTitle";
 import { HistoryList } from "./HistoryList";
 import { Picker } from "./Picker";
@@ -106,7 +106,7 @@ function airDate(date: string): string {
 
 /** A season TMDB or Sonarr knows that Plex does not have yet: greyed out, no poster to set. */
 function MissingSeasonCard({ season }: { season: Missing }) {
-  const today = new Date().toISOString().slice(0, 10);
+  const today = localDay(); // airDate() reads the date in the browser's time zone too
   const upcoming = !season.air_date || season.air_date > today;
   const facts = [season.episodes ? `${season.episodes} ${season.episodes === 1 ? "episode" : "episodes"}` : null, season.air_date && !upcoming ? season.air_date.slice(0, 4) : null]
     .filter(Boolean)

@@ -125,15 +125,14 @@ def in_plex(media_ids: list[int], library_key: str | None = None) -> dict[int, s
     in any library or in the one given."""
     if not media_ids:
         return {}
-    marks = ",".join("?" for _ in media_ids)
     library = "AND i.library_key=? " if library_key else ""
-    rows = db.get().query(
+    rows = db.get().query_in(
         f"""SELECT m.id, MIN(i.key) AS item_key FROM media_cache m JOIN items i ON i.gone=0 {library}AND i.type=m.kind
            AND ((m.tmdb_id IS NOT NULL AND i.tmdb_id=CAST(m.tmdb_id AS TEXT))
              OR (m.tvdb_id IS NOT NULL AND i.tvdb_id=CAST(m.tvdb_id AS TEXT))
              OR (m.imdb_id IS NOT NULL AND i.imdb_id=m.imdb_id))
-           WHERE m.id IN ({marks}) GROUP BY m.id""",
-        [library_key, *media_ids] if library_key else list(media_ids),
+           WHERE m.id IN ({{marks}}) GROUP BY m.id""",
+        media_ids, before=[library_key] if library_key else [],
     )
     return {row["id"]: row["item_key"] for row in rows}
 
@@ -142,22 +141,20 @@ def other_libraries(media_ids: list[int], library_key: str) -> dict[int, str]:
     """Titles Plex has in another library but not in this one: media id -> that library's name."""
     if not media_ids:
         return {}
-    marks = ",".join("?" for _ in media_ids)
-
     def match(alias: str) -> str:
         return f"""{alias}.gone=0 AND {alias}.type=m.kind
            AND ((m.tmdb_id IS NOT NULL AND {alias}.tmdb_id=CAST(m.tmdb_id AS TEXT))
              OR (m.tvdb_id IS NOT NULL AND {alias}.tvdb_id=CAST(m.tvdb_id AS TEXT))
              OR (m.imdb_id IS NOT NULL AND {alias}.imdb_id=m.imdb_id))"""
 
-    rows = db.get().query(
+    rows = db.get().query_in(
         f"""SELECT m.id, MIN(COALESCE(l.title, i.library_key)) AS library FROM media_cache m
            JOIN items i ON {match("i")} AND i.library_key<>?
            LEFT JOIN libraries l ON l.key=i.library_key
-           WHERE m.id IN ({marks})
+           WHERE m.id IN ({{marks}})
              AND NOT EXISTS (SELECT 1 FROM items h WHERE {match("h")} AND h.library_key=?)
            GROUP BY m.id""",
-        [library_key, *media_ids, library_key],
+        media_ids, before=[library_key], after=[library_key],
     )
     return {row["id"]: row["library"] for row in rows}
 

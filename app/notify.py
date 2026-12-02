@@ -78,7 +78,7 @@ async def send(kind: str, title: str, description: str = "", image: bytes | None
     files = None
     if image:
         try:
-            thumb = imaging.thumbnail(image, 300)
+            thumb = await asyncio.to_thread(imaging.thumbnail, image, 300)  # posters can be large
             files = {"files[0]": ("poster.jpg", thumb, "image/jpeg")}
             embed["thumbnail"] = {"url": "attachment://poster.jpg"}
         except imaging.ImageError:

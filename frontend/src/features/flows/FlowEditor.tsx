@@ -639,7 +639,13 @@ function Editor({ flow, types }: { flow: FlowView; types: NodeType[] }) {
     const onKey = (event: KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "s") {
         event.preventDefault();
-        void saveRef.current();
+        // A field that takes its value on blur (tokens being typed) gives it first; then save, back in the field.
+        const active = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+        active?.blur();
+        window.setTimeout(() => {
+          active?.focus();
+          void saveRef.current();
+        }, 0);
       }
     };
     window.addEventListener("keydown", onKey);
