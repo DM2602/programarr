@@ -843,6 +843,31 @@ def run_browser(world, keep: bool, shots: Path | None) -> int:
         page.wait_for_selector("[data-overlay-mode=dry_run]")
         steps.ok("Overlays: previews, info, IMDb bottom right, Dolby Vision as HDR, live on the posters, removed again", page)
 
+        # 38: the status band in the TV library, from Sonarr's calendar
+        goto(page, "/overlays?library=2")
+        page.wait_for_selector("[data-overlay=status] [data-status-states]")
+        severance = page.locator("[data-overlay-previews] li[data-title='Severance'] img")
+        severance.wait_for()
+
+        def band_options() -> dict:
+            return json.loads(parse_qs(urlparse(severance.get_attribute("src")).query)["o"][0])["status"]
+
+        assert band_options()["on"] is True and band_options()["language"] == "en"
+        page.get_by_role("group", name="Language").get_by_role("button", name="Deutsch").click()
+        wait_for(lambda: band_options()["language"] == "de", what="German in the preview")
+        wait_for(lambda: severance.evaluate("img => img.complete && img.naturalWidth") == 400, what="the preview")
+        page.click("[data-action=save-order]")
+        wait_for(lambda: overlay_store.library("2")["config"]["status"]["language"] == "de", what="saved band")
+        bands = {sample["title"]: sample["status"]
+                 for sample in overlay_engine.samples("2", overlay_store.library("2")["config"])}
+        assert (bands["Severance"], bands["Slow Horses"], bands["Shōgun"], bands["Andor"]) == (
+            "NEUE FOLGE", "NEUE STAFFEL", "STAFFELFINALE", "SERIENFINALE")
+        assert bands["The Bear"].startswith("NEUE STAFFEL AM ") and bands["Star Trek: The Next Generation"] is None
+        movies = {sample["title"]: sample["status"]
+                  for sample in overlay_engine.samples("1", overlay_store.library("1")["config"])}
+        assert movies["Oppenheimer"] == "NEW RELEASE"
+        steps.ok("Status band: Sonarr's dates on the show posters, in German; a new release from Radarr", page)
+
         # 38
         visited: set[str] = set()
         for path in MAIN_PAGES:

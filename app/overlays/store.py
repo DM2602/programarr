@@ -14,7 +14,7 @@ from pathlib import Path
 
 from .. import config, db
 from ..util import safe_name
-from . import draw
+from . import draw, status
 
 SOURCES = {
     "mdblist": "MDBList score",
@@ -27,7 +27,11 @@ SOURCES = {
 DEFAULTS = {
     "rating": {"on": True, "source": "mdblist", "corner": "tl", "size": "m"},
     "quality": {"on": True, "dovi": True, "corner": "tr", "size": "m"},  # dovi off: Dolby Vision shows as HDR
+    # The band across the bottom; shows: new, finale and countdown, movies: new (release).
+    "status": {"on": False, "new": True, "finale": True, "countdown": True, "new_days": 7, "countdown_days": 30,
+               "language": "en", "size": "m"},
 }
+CHOICES = {"new_days": status.NEW_DAYS, "countdown_days": status.COUNTDOWN_DAYS, "language": status.LANGUAGES}
 KINDS = ("movie", "show")  # the posters that get overlays
 
 
@@ -46,8 +50,11 @@ def normalise(raw: dict | None) -> dict:
         if not isinstance(given, dict):
             raise ConfigError(f"Options for {kind} must be an object")
         values = {**defaults, **given}
-        if values["corner"] not in draw.CORNERS:
+        if "corner" in defaults and values["corner"] not in draw.CORNERS:
             raise ConfigError(f"Unknown corner: {values['corner']}")
+        for key, allowed in CHOICES.items():
+            if key in defaults and values[key] not in allowed:
+                raise ConfigError(f"Unknown {key.replace('_', ' ')}: {values[key]}")
         if values["size"] not in draw.SIZES:
             raise ConfigError(f"Unknown size: {values['size']}")
         if kind == "rating" and values["source"] not in SOURCES:

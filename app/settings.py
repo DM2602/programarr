@@ -112,6 +112,7 @@ DEFAULTS: dict[str, Any] = {
     "discord_avatar_for": "",
     "franchise_libraries": {},  # library key -> when Programarr first listed its franchises
     "last_schedule_check": 0,  # collections' dates and weekdays
+    "overlay_day": "",  # the day the status bands were last brought up to date
 }
 
 SECRETS = {
@@ -129,7 +130,7 @@ SECRETS = {
 }
 
 INTERNAL = {"naming_detected", "mediux_follows", "last_sync", "last_set_check", "last_folder_check", "tpdb_cookies",
-            "discord_avatar_for", "franchise_libraries", "awards_url", "last_schedule_check"}
+            "discord_avatar_for", "franchise_libraries", "awards_url", "last_schedule_check", "overlay_day"}
 
 _cache: dict[str, Any] | None = None
 

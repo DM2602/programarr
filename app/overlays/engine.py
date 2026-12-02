@@ -10,6 +10,7 @@ choice in Plex) gets its overlays right away.
 from __future__ import annotations
 
 import asyncio
+import datetime as dt
 import hashlib
 import logging
 import random
@@ -21,7 +22,7 @@ from ..plex import Plex, PlexError
 from ..posters import apply, paths
 from ..posters.sources.base import SourceError, slot_id
 from ..util import event
-from . import draw, store, values
+from . import draw, status, store, values
 
 log = logging.getLogger("programarr.overlays")
 
@@ -29,8 +30,8 @@ SHORT = {"mdblist": "MDBList", "imdb": "IMDb", "tmdb": "TMDB", "trakt": "Trakt",
          "tomatoes": "RT"}
 
 
-def badges_for(item: dict, options: dict) -> tuple[list[draw.Badge], dict]:
-    """The badges a title gets with these options, and what they show."""
+def badges_for(item: dict, options: dict, today: dt.date | None = None) -> tuple[list[draw.Badge], dict]:
+    """The badges a title gets with these options (the status band as of today), and what they show."""
     badges: list[draw.Badge] = []
     shown: dict = {}
     rating = options["rating"]
@@ -46,6 +47,10 @@ def badges_for(item: dict, options: dict) -> tuple[list[draw.Badge], dict]:
         if badge:
             badges.append(badge)
             shown["quality"] = " ".join(badge.parts)
+    found = status.label(item, options, today)
+    if found:
+        badges.append(draw.status_band(found[1], found[0], options["status"]["size"]))
+        shown["status"] = found[1]
     return badges, shown
 
 
@@ -55,6 +60,8 @@ def describe(shown: dict) -> str:
         parts.append(f"{draw.rating_text(shown['rating'])} {SHORT.get(shown.get('source'), '')}".strip())
     if shown.get("quality"):
         parts.append(shown["quality"])
+    if shown.get("status"):
+        parts.append(shown["status"])
     return ", ".join(parts)
 
 
@@ -275,6 +282,20 @@ async def remove(library_key: str) -> dict:
     return summary
 
 
+def tick(now: float) -> None:
+    """From the scheduler: on a new day the live libraries with a status band are drawn again, so a
+    countdown moves on and a new episode stops being new even without a sync."""
+    from .. import settings
+
+    today = dt.datetime.fromtimestamp(now, dt.UTC).astimezone().date().isoformat()
+    last = settings.get("overlay_day")
+    if last == today:
+        return
+    settings.set("overlay_day", today)
+    if last and any(store.library(key)["config"]["status"]["on"] for key in store.live_libraries()):
+        jobs.runner.submit("overlays_day", "Overlays for the new day", refresh_live, dedupe=True)
+
+
 async def refresh_live() -> dict:
     """After a sync: new titles, new values and replaced files in the live libraries."""
     result = {}
@@ -302,10 +323,14 @@ def samples(library_key: str, options: dict, count: int = 12, seed: int = 0) -> 
         rows.sort(key=lambda entry: -(entry[0].get("added_at") or 0))
     with_values = [entry for entry in rows if entry[1]]
     chosen = with_values[:count]
-    if options["quality"]["on"]:
-        qualities = [entry for entry in with_values if entry[1].get("quality") and entry not in chosen]
-        if qualities and not any(entry[1].get("quality") for entry in chosen):
-            chosen = chosen[:count - min(3, len(qualities))] + qualities[:3]
+    special = ("quality", "status")
+    for key in special:  # a few that show the badge or band, when none of the newest does
+        if not options[key]["on"] or any(entry[1].get(key) for entry in chosen):
+            continue
+        showing = [entry for entry in with_values if entry[1].get(key) and entry not in chosen][:3]
+        plain = [entry for entry in reversed(chosen) if not any(entry[1].get(name) for name in special)]
+        drop = plain[:len(showing)]
+        chosen = [entry for entry in chosen if entry not in drop][:count - len(showing)] + showing
     if len(chosen) < count:
         chosen += [entry for entry in rows if entry not in chosen][:count - len(chosen)]
     database = db.get()
@@ -315,7 +340,8 @@ def samples(library_key: str, options: dict, count: int = 12, seed: int = 0) -> 
         state = store.in_place(slot["id"]) if slot.get("id") else None
         result.append({
             "item_key": item["key"], "title": item["title"], "year": item.get("year"), "type": item["type"],
-            "rating": shown.get("rating"), "quality": shown.get("quality"), "has_file": bool(slot.get("file")),
+            "rating": shown.get("rating"), "quality": shown.get("quality"), "status": shown.get("status"),
+            "has_file": bool(slot.get("file")),
             "drawn": describe(state["drawn"]) if state else None,
         })
     return result

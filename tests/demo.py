@@ -112,9 +112,12 @@ async def build(world) -> None:
 
 
 async def build_overlays(world) -> None:
-    """Ratings on MDBList and video details in Plex for the overlays; both libraries in dry run."""
+    """Ratings on MDBList, video details in Plex and dates in Sonarr and Radarr for the overlays; both
+    libraries in dry run, with the status band."""
+    import datetime as dt
+
     from app import db
-    from app.overlays import engine
+    from app.overlays import engine, store
 
     world.mdblist.ratings.update({
         "movie:438631": {"imdb": (8.0, 950000), "score": 79, "tomatoes": 83, "popcorn": 90, "tmdb": 78, "trakt": 81,
@@ -139,6 +142,24 @@ async def build_overlays(world) -> None:
     world.plex.set_video(titles["Der Herr der Ringe: Die Gefährten"], resolution="4k", hdr=True)
     world.plex.set_video(titles["Severance"], resolution="4k", hdr=True, dovi=True)
     world.plex.set_video(titles["Shōgun"], resolution="4k", hdr=True)
+    # Status band: a new episode, a new season, a finale, a series finale, a season coming back, a new release.
+    now = dt.datetime.now(dt.UTC).replace(microsecond=0)
+    sonarr = world.sonarr
+    sonarr.add_episode(371980, 2, 1, now - dt.timedelta(days=60))
+    sonarr.add_episode(371980, 2, 8, now - dt.timedelta(days=1))
+    sonarr.add_episode(371980, 2, 9, now + dt.timedelta(days=6), has_file=False)
+    sonarr.add_series(386268, "Slow Horses", "slow-horses")
+    sonarr.add_episode(386268, 4, 1, now - dt.timedelta(days=2))
+    sonarr.add_episode(386268, 4, 2, now - dt.timedelta(days=2))
+    sonarr.add_series(419220, "Shōgun", "shogun")
+    sonarr.add_episode(419220, 1, 10, now - dt.timedelta(days=3), finale="season")
+    sonarr.add_series(393189, "Andor", "andor")
+    sonarr.add_episode(393189, 2, 12, now - dt.timedelta(days=4), finale="series")
+    sonarr.add_episode(412429, 4, 1, now + dt.timedelta(days=12), has_file=False)  # The Bear comes back
+    world.radarr.add_movie(872585, "Oppenheimer", "oppenheimer-872585",
+                           digital=(now - dt.timedelta(days=3)).date().isoformat())
+    for key in ("1", "2"):
+        store.save(key, {"status": {"on": True}})
     await engine.run("1")
     await engine.run("2")
 

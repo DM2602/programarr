@@ -4438,6 +4438,19 @@ export interface components {
         OverlayConfig: {
             rating: components["schemas"]["RatingOverlay"];
             quality: components["schemas"]["QualityOverlay"];
+            /**
+             * @default {
+             *       "on": false,
+             *       "new": true,
+             *       "finale": true,
+             *       "countdown": true,
+             *       "new_days": 7,
+             *       "countdown_days": 30,
+             *       "language": "en",
+             *       "size": "m"
+             *     }
+             */
+            status?: components["schemas"]["StatusOverlay"];
         };
         /** OverlayLibraries */
         OverlayLibraries: {
@@ -4478,6 +4491,8 @@ export interface components {
             rating: number | null;
             /** Quality */
             quality: string | null;
+            /** Status */
+            status: string | null;
             /** Has File */
             has_file: boolean;
             /** Drawn */
@@ -4577,6 +4592,10 @@ export interface components {
             unsupported: string[];
             /** Mdblist */
             mdblist: boolean;
+            /** Arr */
+            arr: boolean;
+            /** Arr Error */
+            arr_error: string | null;
         };
         /** OverrideView */
         OverrideView: {
@@ -5446,6 +5465,53 @@ export interface components {
             counts: components["schemas"]["Counts"];
             /** Jobs */
             jobs: components["schemas"]["JobBrief"][];
+        };
+        /** StatusOverlay */
+        StatusOverlay: {
+            /**
+             * On
+             * @default false
+             */
+            on?: boolean;
+            /**
+             * New
+             * @default true
+             */
+            new?: boolean;
+            /**
+             * Finale
+             * @default true
+             */
+            finale?: boolean;
+            /**
+             * Countdown
+             * @default true
+             */
+            countdown?: boolean;
+            /**
+             * New Days
+             * @default 7
+             * @enum {integer}
+             */
+            new_days?: 3 | 7 | 14 | 30;
+            /**
+             * Countdown Days
+             * @default 30
+             * @enum {integer}
+             */
+            countdown_days?: 14 | 30 | 60;
+            /**
+             * Language
+             * @default en
+             * @enum {string}
+             */
+            language?: "en" | "de";
+            /**
+             * Size
+             * @default m
+             * @enum {string}
+             */
+            size?: "s" | "m" | "l";
         };
         /** TestBody */
         TestBody: {

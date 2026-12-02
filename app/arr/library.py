@@ -43,8 +43,16 @@ async def index(service: str, fresh: bool = False) -> dict[int, dict]:
             continue
         files = row.get("hasFile") if radarr else ((row.get("statistics") or {}).get("episodeFileCount") or 0) > 0
         result[external] = {"id": row.get("id"), "title": row.get("title") or "", "has_file": bool(files)}
+        if radarr:
+            result[external]["released"] = released(row)
     _index[service] = (time.monotonic(), result)
     return result
+
+
+def released(movie: dict) -> str | None:
+    """The day a movie came out at home (YYYY-MM-DD): the earlier of its digital and physical release."""
+    days = sorted(str(movie[key])[:10] for key in ("digitalRelease", "physicalRelease") if movie.get(key))
+    return days[0] if days else None
 
 
 def clean_tag(value: str) -> str:

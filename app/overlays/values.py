@@ -1,4 +1,5 @@
-"""The values overlays show: a rating from MDBList and what Plex knows about the video (4K, HDR, DV).
+"""The values overlays show: a rating from MDBList, what Plex knows about the video (4K, HDR, DV), and the
+dates from Sonarr and Radarr for the status band (see status.py).
 
 Ratings live in the media cache with the list titles: each title of the library gets a row by its TMDB ID
 (without TMDB details, those come when a list needs them), and MDBList is asked as often as the ratings
@@ -13,6 +14,7 @@ from .. import cache, db
 from ..media import mdblist
 from ..plex import TYPE_EPISODE, TYPE_MOVIE, TYPE_SHOW, Plex, PlexError
 from ..util import event
+from . import status
 
 log = logging.getLogger("programarr.overlays")
 
@@ -167,8 +169,12 @@ def unsupported(library_key: str) -> list[str]:
 
 
 async def refresh(library_key: str, options: dict, force_video: bool = False) -> dict:
-    """The values the library's overlays need, as far as they are due."""
+    """The values the library's overlays need, as far as they are due; dates are asked every run."""
     result: dict = {}
+    if options["status"]["on"]:
+        kind = db.get().scalar("SELECT type FROM libraries WHERE key=?", (library_key,), "")
+        if kind in ("movie", "show"):
+            result["dates"] = await status.refresh(library_key, kind)
     if options["rating"]["on"]:
         result["ratings"] = await refresh_ratings(library_key)
     if options["quality"]["on"]:

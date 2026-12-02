@@ -8,7 +8,7 @@ from fastapi.responses import Response
 
 from .. import db, imaging
 from ..media import mdblist
-from ..overlays import engine, store, values
+from ..overlays import engine, status, store, values
 from ..plex import PlexError
 from ..posters.sources.base import SourceError
 from ..util import plural
@@ -45,6 +45,7 @@ def _view(lib: dict, seed: int = 0) -> dict:
         "run_at": current["run_at"], "live_at": current["live_at"], "error": current["error"],
         "running": _running(lib["key"]), "samples": engine.samples(lib["key"], current["config"], seed=seed),
         "unsupported": values.unsupported(lib["key"]), "mdblist": mdblist.configured(),
+        "arr": status.configured(lib["type"]), "arr_error": status.error(lib["key"]),
     }
 
 
@@ -86,7 +87,9 @@ async def overlay_libraries():
 
 @router.get("/api/overlays/{library_key}", response_model=OverlayView)
 async def overlay_view(library_key: str, seed: int = 0):
-    return _view(_library_or_404(library_key), seed)
+    lib = _library_or_404(library_key)
+    await status.refresh(lib["key"], lib["type"], fresh=False)  # dates for the previews, every 15 minutes
+    return _view(lib, seed)
 
 
 @router.put("/api/overlays/{library_key}", response_model=OverlayView)

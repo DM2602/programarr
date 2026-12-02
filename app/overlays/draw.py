@@ -1,10 +1,12 @@
-"""The overlays drawn onto posters, as fixed designs: a rating badge and a quality badge.
+"""The overlays drawn onto posters, as fixed designs: a rating badge, a quality badge and a status band.
 
 The rating badge follows mdblistarr: one value in a rounded box, coloured by the value (green from 7.0,
 amber from 5.0, red below), shown with one decimal on a scale of 10. The quality badge names 4K and the
 dynamic range (HDR, or DV for Dolby Vision) in a dark box. Both are measured against the poster's width,
 so they look the same on a 1000 or a 2000 pixel poster. Each sits in a corner; two in the same corner
-stack, the rating nearer the edge. Shapes are drawn four times larger and scaled down for clean edges.
+stack, the rating nearer the edge. The status band runs across the bottom (red for new, violet for a
+finale, dark for a countdown); badges in the bottom corners sit above it. Shapes are drawn four times
+larger and scaled down for clean edges.
 """
 from __future__ import annotations
 
@@ -34,14 +36,17 @@ RED = (209, 58, 46)
 WHITE = (255, 255, 255)
 INK = (28, 22, 4)  # text on amber
 DARK = (14, 14, 18, 214)  # the quality badge
+BAND = 0.085  # status band height against the poster's width, size m
+BAND_COLORS = {"new": (214, 32, 46), "finale": (98, 70, 214), "countdown": (14, 14, 18, 224)}
+TRACKING = 0.08  # status band: space between letters, against the font size
 
 
 @dataclass(frozen=True)
 class Badge:
-    kind: str  # "rating" or "quality"
+    kind: str  # "rating", "quality" or "status"
     corner: str
     size: str
-    parts: tuple[str, ...]  # rating: ("7.8",); quality: ("4K", "DV")
+    parts: tuple[str, ...]  # rating: ("7.8",); quality: ("4K", "DV"); status: ("NEW EPISODE",)
     fill: tuple[int, ...]
     color: tuple[int, int, int]
 
@@ -88,6 +93,11 @@ def quality_badge(video: str | None, corner: str = "tr", size: str = "m", dovi: 
 
 
 @lru_cache(maxsize=32)
+def status_band(text: str, state: str, size: str = "m") -> Badge:
+    """The band across the bottom: state new, finale or countdown sets the colour."""
+    return Badge("status", "band", size, (text,), BAND_COLORS.get(state, DARK), WHITE)
+
+
 def _font(px: int) -> ImageFont.FreeTypeFont:
     return ImageFont.truetype(str(BOLD), max(6, px))
 
@@ -133,6 +143,35 @@ def _badge_layer(badge: Badge, poster_width: int) -> Image.Image:
     return layer.resize((max(1, round(w / s)), height), Image.Resampling.LANCZOS)
 
 
+def _band_layer(badge: Badge, poster_width: int) -> Image.Image:
+    """The status band, as wide as the part Plex shows; the text gets smaller until it fits."""
+    s = SUPERSAMPLE
+    height = max(8, round(BAND * SIZES.get(badge.size, 1.0) * poster_width))
+    w, h = poster_width * s, height * s
+    layer = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(layer)
+    fill = badge.fill if len(badge.fill) == 4 else (*badge.fill, 255)
+    draw.rectangle((0, 0, w, h), fill=fill)
+    text = badge.parts[0] if badge.parts else ""
+    px = round(h * 0.54)
+    room = w - 2 * round(h * 0.45)
+    while True:
+        font = _font(px)
+        widths = [font.getlength(letter) for letter in text]
+        space = TRACKING * px
+        total = sum(widths) + space * max(0, len(text) - 1)
+        if total <= room or px <= 8 * s:
+            break
+        px = max(8 * s, round(px * 0.94))
+    cap = _text_box(font, "H")
+    x = (w - total) / 2
+    baseline = (h + (cap[3] - cap[1])) / 2
+    for letter, width in zip(text, widths):
+        draw.text((x, baseline), letter, font=font, fill=(*badge.color, 255), anchor="ls")
+        x += width + space
+    return layer.resize((poster_width, height), Image.Resampling.LANCZOS)
+
+
 def _shadow(layer: Image.Image, blur: float, alpha: float) -> tuple[Image.Image, int]:
     pad = max(2, round(blur * 3))
     shade = Image.new("RGBA", (layer.width + 2 * pad, layer.height + 2 * pad), (0, 0, 0, 0))
@@ -162,14 +201,20 @@ def compose(img: Image.Image, badges: list[Badge]) -> Image.Image:
     margin = round(MARGIN * width)
     gap = round(GAP * width)
     offsets = {corner: 0 for corner in CORNERS}
-    for badge in sorted(badges, key=lambda b: 0 if b.kind == "rating" else 1):
+    band = 0
+    for badge in badges:
+        if badge.kind == "status":
+            layer = _band_layer(badge, width)
+            base.alpha_composite(layer, (left, top + height - layer.height))
+            band = layer.height
+    for badge in sorted((b for b in badges if b.kind != "status"), key=lambda b: 0 if b.kind == "rating" else 1):
         layer = _badge_layer(badge, width)
         corner = badge.corner if badge.corner in CORNERS else "tl"
         x = left + (margin if corner[1] == "l" else width - margin - layer.width)
         if corner[0] == "t":
             y = top + margin + offsets[corner]
         else:
-            y = top + height - margin - offsets[corner] - layer.height
+            y = top + height - band - margin - offsets[corner] - layer.height
         offsets[corner] += layer.height + gap
         shade, pad = _shadow(layer, blur=layer.height * 0.12, alpha=0.5)
         base.alpha_composite(shade, (x - pad, y - pad + round(layer.height * 0.04)))
