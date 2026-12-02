@@ -8,6 +8,7 @@ from ..plex import Plex, PlexError
 from ..posters import backup, library, tasks, views
 from ..collections import franchises
 from ..collections import store as collection_store
+from ..flows import schedule as schedules
 from ..flows import store as flow_store
 from ..lists import exclusions as exclusion_sync
 from ..lists import runs as list_runs
@@ -46,6 +47,12 @@ def _schedule(now: int) -> list[dict]:
         started = int(jobs.runner.last_maintenance)
         rows.append({"key": "exclusions", "label": "Exclusion sync", "interval": jobs.MAINTENANCE_SECONDS,
                      "last": last, "next": started + jobs.MAINTENANCE_SECONDS if started else None, "state": "on"})
+    for row in db.get().query("SELECT h.*, l.title FROM hub_libraries h JOIN libraries l ON l.key=h.library_key "
+                              "WHERE h.rotation IS NOT NULL ORDER BY l.title COLLATE NOCASE"):
+        interval = schedules.INTERVAL.match(row["rotation"])
+        rows.append({"key": f"rotation-{row['library_key']}", "label": f"Home rotation, {row['title']}",
+                     "interval": int(interval.group(1)) * schedules.UNIT_SECONDS[interval.group(2)] if interval else None,
+                     "last": row["rotated_at"], "next": row["next_rotation_at"], "state": "on"})
     return rows
 
 

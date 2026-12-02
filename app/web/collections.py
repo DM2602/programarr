@@ -1,10 +1,13 @@
 """Collections: the ones flows keep (titles, visibility, poster), the others in Plex, and the queue."""
 from __future__ import annotations
 
+import json
+from datetime import date
+
 from fastapi import APIRouter, HTTPException
 
 from .. import db, settings
-from ..collections import posters
+from ..collections import home, posters
 from ..collections import store
 from ..collections import sync
 from ..media import store as media_store
@@ -68,12 +71,22 @@ def _brief(row: dict, libraries: dict[str, dict], counts: dict[int, dict]) -> di
         "show_recommended": bool(row["show_recommended"]),
         "show_home": bool(row["show_home"]),
         "show_shared": bool(row["show_shared"]),
+        "schedule": schedule_view(row),
         "image": f"/img/collection/{row['id']}?v={row['poster'] or ''}{version or 0}",
         "poster_source": row["poster_source"] if row["poster"] else None,
         "synced_at": row["synced_at"],
         "error": row["error"],
         "counts": counts.get(row["id"], {"in_plex": 0, "queued": 0, "missing": 0}),
     }
+
+
+def schedule_view(row: dict) -> dict | None:
+    dates, days = store.dates_of(row), store.days_of(row)
+    if not dates and not days:
+        return None
+    change = home.next_change(row, date.today())  # noqa: DTZ011 - the container's day, like the scheduler
+    return {"dates": [{"start": start, "end": end} for start, end in dates], "days": days,
+            "active": bool(row["active"]), "next_change": change.isoformat() if change else None}
 
 
 def _counts() -> dict[int, dict]:
@@ -138,7 +151,20 @@ async def collection(collection_id: int):
 async def update_collection(collection_id: int, body: CollectionUpdate):
     """Where Plex shows the collection: Recommended in the library, on the own Home, on friends' Home."""
     _collection_or_404(collection_id)
-    values = {key: int(value) for key, value in body.model_dump(exclude_none=True).items()}
+    values = {key: int(value) for key, value in body.model_dump(exclude_none=True).items() if key != "schedule"}
+    if body.schedule is not None:
+        try:
+            dates = [(store.check_day(row.start), store.check_day(row.end)) for row in body.schedule.dates[:12]]
+        except store.ScheduleError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        if any(day not in range(1, 8) for day in body.schedule.days):
+            raise HTTPException(400, "Weekdays go from 1 (Monday) to 7 (Sunday)")
+        days = sorted(set(body.schedule.days))
+        if len(days) == 7:
+            days = []  # every day
+        values["active_dates"] = json.dumps(dates) if dates else None
+        values["active_days"] = ",".join(str(day) for day in days) or None
+        values["active"] = int(store.active_on(dates, days, date.today()))  # noqa: DTZ011 - the container's day
     if values:
         store.update(collection_id, values)
         try:

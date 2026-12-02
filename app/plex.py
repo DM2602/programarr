@@ -306,6 +306,31 @@ class Plex:
         identifier = hub.get("identifier") or f"custom.collection.{section_key}.{rating_key}"
         await self._request("PUT", f"/hubs/sections/{section_key}/manage/{identifier}", flags)
 
+    # -- Home and Recommended (Manage Recommendations) -------------------------------------------------
+    async def managed_hubs(self, section_key: str) -> list[dict]:
+        """The library's rows in Manage Recommendations, in the order Plex shows them on Home and under
+        Recommended: Plex' own (Recently Added …) and the collections shown somewhere."""
+        data = await self._get(f"/hubs/sections/{section_key}/manage")
+        return [hub for hub in data.get("Hub", []) or [] if hub.get("identifier")]
+
+    async def move_hub(self, section_key: str, identifier: str, after: str) -> None:
+        """Move a row behind another one (the parameter is `after`, unlike Plex' API docs). Without it Plex
+        moves the row to the front, reportedly even above Continue Watching: Programarr never does that."""
+        await self._request("PUT", f"/hubs/sections/{section_key}/manage/{identifier}/move", {"after": after})
+
+    async def update_hub(self, section_key: str, identifier: str, recommended: bool, home: bool,
+                         shared: bool) -> None:
+        """Visibility of a row that is in Manage Recommendations already (Plex' own rows too)."""
+        await self._request("PUT", f"/hubs/sections/{section_key}/manage/{identifier}", {
+            "promotedToRecommended": int(recommended), "promotedToOwnHome": int(home),
+            "promotedToSharedHome": int(shared)})
+
+    async def edit_sort_title(self, section_key: str, rating_key: str, value: str, locked: bool = True,
+                              plex_type: int = TYPE_COLLECTION) -> None:
+        """The sort title, e.g. to put a collection first in the library's Collections tab."""
+        await self._request("PUT", f"/library/sections/{section_key}/all", {
+            "type": plex_type, "id": rating_key, "titleSort.value": value, "titleSort.locked": int(locked)})
+
 
 def parse_guids(meta: dict) -> dict:
     ids = {"tmdb": None, "tvdb": None, "imdb": None}

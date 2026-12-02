@@ -249,7 +249,7 @@ def test_scheduler_due(world):
 
 def test_fresh_database_and_backup_before_upgrade(tmp_path, monkeypatch):
     database = db.Database(tmp_path / "programarr.db")
-    assert database.scalar("PRAGMA user_version") == db.SCHEMA_VERSION == 7
+    assert database.scalar("PRAGMA user_version") == db.SCHEMA_VERSION == 8
     database.close()
     # A file from version 1: copied before the migration, data kept, the list and flow tables added.
     path = tmp_path / "old.db"
@@ -259,7 +259,7 @@ def test_fresh_database_and_backup_before_upgrade(tmp_path, monkeypatch):
     conn.commit()
     conn.close()
     database = db.Database(path)
-    assert database.scalar("PRAGMA user_version") == 7
+    assert database.scalar("PRAGMA user_version") == 8
     assert database.one("SELECT title, show_status FROM items WHERE key='1'") == {"title": "Old", "show_status": "ended"}
     assert (tmp_path / "programarr-pre-v1.db").exists()
     tables = {row["name"] for row in database.query("SELECT name FROM sqlite_master WHERE type='table'")}
@@ -275,7 +275,7 @@ def test_fresh_database_and_backup_before_upgrade(tmp_path, monkeypatch):
     conn.commit()
     conn.close()
     database = db.Database(path)
-    assert database.scalar("PRAGMA user_version") == 7
+    assert database.scalar("PRAGMA user_version") == 8
     assert database.scalar("SELECT COUNT(*) FROM parser_runs") == 1
     assert (tmp_path / "programarr-pre-v2.db").exists()
     database.close()
@@ -288,7 +288,7 @@ def test_fresh_database_and_backup_before_upgrade(tmp_path, monkeypatch):
     conn.commit()
     conn.close()
     database = db.Database(path)
-    assert database.scalar("PRAGMA user_version") == 7
+    assert database.scalar("PRAGMA user_version") == 8
     assert database.scalar("SELECT name_template FROM collections") == "Trending"
     assert database.scalar("SELECT COUNT(*) FROM franchises") == 0
     assert (tmp_path / "programarr-pre-v5.db").exists()
@@ -302,8 +302,23 @@ def test_fresh_database_and_backup_before_upgrade(tmp_path, monkeypatch):
     conn.commit()
     conn.close()
     database = db.Database(path)
-    assert database.scalar("PRAGMA user_version") == 7
+    assert database.scalar("PRAGMA user_version") == 8
     assert database.one("SELECT title, existing FROM franchises") == {"title": "Dune Filmreihe", "existing": 0}
+    database.close()
+    # A file from version 7 (collections in use): shown as before, all year, Plex' sort titles, no saved order.
+    path = tmp_path / "v7.db"
+    conn = sqlite3.connect(path)
+    conn.executescript(db.SCHEMA_V1 + db.SCHEMA_V2 + db.SCHEMA_V3 + db.SCHEMA_V4 + db.SCHEMA_V5 + db.SCHEMA_V6
+                       + db.SCHEMA_V7 + "\nPRAGMA user_version=7;")
+    conn.execute("INSERT INTO collections (library_key, name_template, show_home) VALUES ('1', 'Trending', 1)")
+    conn.commit()
+    conn.close()
+    database = db.Database(path)
+    assert database.scalar("PRAGMA user_version") == 8
+    assert database.one("SELECT show_home, active, active_dates, active_days, sort_title FROM collections") == {
+        "show_home": 1, "active": 1, "active_dates": None, "active_days": None, "sort_title": None}
+    assert database.scalar("SELECT COUNT(*) FROM hub_order") == 0
+    assert (tmp_path / "programarr-pre-v7.db").exists()
     database.close()
     monkeypatch.setattr(db, "SCHEMA_VERSION", 1)
     with pytest.raises(RuntimeError, match="newer Programarr"):

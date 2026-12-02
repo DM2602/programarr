@@ -107,6 +107,7 @@ async def build(world) -> None:
     await build_flows(world)
     await build_collections(world)
     build_awards(world)
+    await build_home(world)
 
 
 TOP10_FLOW = {
@@ -238,6 +239,44 @@ async def build_collections(world) -> None:
         page = tpdb.add_item(name, None, "collection")
         for designer in designers:
             tpdb.add_poster(page, name, designer, None, kind="collection")
+
+
+async def build_home(world) -> None:
+    """Home and Recommended of the movie library: an order kept here that rotates daily, Trending and Plex'
+    own rows pinned, Family shown over the holidays only, Trending first in the Collections tab. Kometa's
+    Apple TV+ on Home in the TV library."""
+    from app.collections import home, sync
+    from app.collections import store as collections
+
+    plex = world.plex
+    rows = {row["name_template"]: row for row in collections.all_rows()}
+    trending, scifi, family = rows["Trending {month}"], rows["Science Fiction"], rows["Family"]
+    collections.update(scifi["id"], {"show_recommended": 1, "show_home": 1})
+    collections.update(family["id"], {"show_recommended": 1, "show_home": 1, "show_shared": 1,
+                                      "active_dates": '[["12-01", "01-06"]]'})
+    home.check_schedules()
+    for collection in (scifi, family):
+        await sync.apply_visibility(collection["id"])
+    kometa = {collection["title"]: key for key, collection in plex.collections.items()}
+    christmas = kometa["Christmas Movies"]
+    await plex_visibility("1", christmas, False, True, False)
+    await plex_visibility("2", kometa["Apple TV+"], True, True, True)
+    order = ["hub:movie.recentlyreleased", f"collection:{trending['id']}", "hub:movie.recentlyadded",
+             f"collection:{scifi['id']}", f"hub:custom.collection.1.{christmas}", f"collection:{family['id']}",
+             "hub:movie.genre", "hub:movie.by.actor.or.director"]
+    home.save("1", order, {"hub:movie.recentlyreleased", "hub:movie.recentlyadded", "hub:movie.genre",
+                           "hub:movie.by.actor.or.director", f"collection:{trending['id']}"})
+    home.set_rotation("1", "every:1d")
+    await home.apply("1")
+    home.save_featured("1", [trending["id"]])
+    await home.apply_featured("1")
+
+
+async def plex_visibility(library_key: str, rating_key: str, recommended: bool, home: bool, shared: bool) -> None:
+    """Where Kometa's collections are shown, as Kometa would have left it."""
+    from app.plex import Plex
+
+    await Plex.from_settings().set_visibility(library_key, rating_key, recommended, home, shared)
 
 
 def build_awards(world) -> None:

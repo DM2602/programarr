@@ -39,6 +39,22 @@ class FakePlex:
         self.selects: list[tuple[str, str]] = []
         self.collections: dict[str, dict] = {}
         self.collection_calls: list[str] = []  # writes to collections, e.g. "move 1001 after 1002"
+        # Manage Recommendations: Plex' own rows per library and the order of all rows (as Plex sets it up:
+        # every row under Recommended, only Recently Added on Home). Continue Watching is not among them.
+        self.builtin_hubs: dict[str, dict] = {}
+        self.hub_order: dict[str, list[str]] = {"1": [], "2": []}
+        for section, rows in (("1", [("movie.recentlyreleased", "Recently Released Movies"),
+                                     ("movie.recentlyadded", "Recently Added Movies"),
+                                     ("movie.genre", "Top Movies in (Genre)"),
+                                     ("movie.by.actor.or.director", "Movies by Actor or Director")]),
+                              ("2", [("tv.recentlyadded", "Recently Added TV"), ("tv.recentlyaired", "Recently Aired"),
+                                     ("tv.startwatching", "Start Watching")])):
+            for identifier, title in rows:
+                home = identifier.endswith("recentlyadded")
+                self.builtin_hubs[identifier] = {"section": section, "title": title, "promotedToRecommended": True,
+                                                 "promotedToOwnHome": home, "promotedToSharedHome": home}
+                self.hub_order[section].append(identifier)
+        self.hub_calls: list[str] = []  # e.g. "move custom.collection.1.1005 after movie.recentlyadded"
         self.transcode_composites = True  # False: the photo transcoder fails for composites
         self.up = True
         self.read_local_on_refresh = True
@@ -207,6 +223,32 @@ class FakePlex:
     def find_collection(self, title: str) -> dict | None:
         return next((c for c in self.collections.values() if c["title"] == title), None)
 
+    def _hub_json(self, section: str, identifier: str) -> dict | None:
+        builtin = self.builtin_hubs.get(identifier)
+        if builtin is not None:
+            flags, title, deletable = builtin, builtin["title"], False
+        else:
+            collection = self.collections.get(identifier.rsplit(".", 1)[-1])
+            if collection is None or collection["hub"] is None:
+                return None
+            flags, title, deletable = collection["hub"], collection["title"], True
+        return {"identifier": identifier, "title": title, "deletable": deletable,
+                "promotedToRecommended": bool(flags["promotedToRecommended"]),
+                "promotedToOwnHome": bool(flags["promotedToOwnHome"]),
+                "promotedToSharedHome": bool(flags["promotedToSharedHome"]),
+                "recommendationsVisibility": "all" if flags["promotedToRecommended"] else "none",
+                "homeVisibility": ("all" if flags["promotedToOwnHome"] and flags["promotedToSharedHome"]
+                                   else "admin" if flags["promotedToOwnHome"]
+                                   else "shared" if flags["promotedToSharedHome"] else "none")}
+
+    def hubs(self, section: str) -> list[str]:
+        """The titles of the library's rows in Manage Recommendations, in order."""
+        return [self._hub_json(section, identifier)["title"] for identifier in self.hub_order[section]]
+
+    def hub_flags(self, section: str, title: str) -> tuple[bool, bool, bool]:
+        hub = next(h for h in (self._hub_json(section, i) for i in self.hub_order[section]) if h["title"] == title)
+        return hub["promotedToRecommended"], hub["promotedToOwnHome"], hub["promotedToSharedHome"]
+
     def _collection_json(self, collection: dict) -> dict:
         section = self.sections[collection["section"]]
         thumb = (f"/library/metadata/{collection['ratingKey']}/thumb/{collection['thumb_ts']}" if collection["poster"]
@@ -219,6 +261,7 @@ class FakePlex:
             "guid": collection["guid"],
             "type": "collection", "subtype": section["type"], "title": collection["title"],
             "librarySectionID": int(collection["section"]), "childCount": str(len(collection["items"])),
+            "titleSort": collection.get("titleSort") or collection["title"],
             "smart": "1" if collection["smart"] else "0", "thumb": thumb, "updatedAt": collection["updatedAt"],
             "collectionSort": str(collection["sort"]),
             "Label": [{"tag": label} for label in collection["labels"]],
@@ -420,6 +463,9 @@ class FakePlex:
                 if "title.value" in request.query_params:
                     collection["title"] = request.query_params["title.value"]
                     plex.collection_calls.append(f"title {key}")
+                if "titleSort.value" in request.query_params:
+                    collection["titleSort"] = request.query_params["titleSort.value"]
+                    plex.collection_calls.append(f"sort-title {key}")
                 for param, value in request.query_params.items():
                     if param.endswith(".locked"):
                         field = param[: -len(".locked")]
@@ -548,8 +594,12 @@ class FakePlex:
 
         @app.delete("/library/collections/{key}")
         async def collection_delete(key: str):
-            if plex.collections.pop(key, None) is None:
+            collection = plex.collections.pop(key, None)
+            if collection is None:
                 return Response(status_code=404)
+            identifier = f"custom.collection.{collection['section']}.{key}"
+            if identifier in plex.hub_order[collection["section"]]:
+                plex.hub_order[collection["section"]].remove(identifier)
             plex.collection_calls.append(f"delete {key}")
             return Response(status_code=200)
 
@@ -563,12 +613,15 @@ class FakePlex:
 
         @app.get("/hubs/sections/{section}/manage")
         async def manage(section: str, request: Request):
-            collection = plex.collections.get(request.query_params.get("metadataItemId", ""))
-            if collection is None or collection["hub"] is None:
-                return container(size=0)
-            identifier = f"custom.collection.{section}.{collection['ratingKey']}"
-            return container(size=1, Hub=[{"identifier": identifier, "title": collection["title"],
-                                           **{name: int(value) for name, value in collection["hub"].items()}}])
+            if section not in plex.sections:
+                return Response(status_code=404)
+            item = request.query_params.get("metadataItemId")
+            if item is not None:
+                identifier = f"custom.collection.{section}.{item}"
+                hub = plex._hub_json(section, identifier) if identifier in plex.hub_order[section] else None
+                return container(size=1, Hub=[hub]) if hub else container(size=0)
+            rows = [plex._hub_json(section, identifier) for identifier in plex.hub_order[section]]
+            return container(size=len(rows), Hub=[row for row in rows if row])
 
         @app.post("/hubs/sections/{section}/manage")
         async def manage_create(section: str, request: Request):
@@ -576,11 +629,27 @@ class FakePlex:
             if collection is None or collection["section"] != section or collection["hub"] is not None:
                 return Response(status_code=400)
             collection["hub"] = hub_flags(request.query_params)
+            plex.hub_order[section].append(f"custom.collection.{section}.{collection['ratingKey']}")
             plex.collection_calls.append(f"hub {collection['ratingKey']}")
+            return Response(status_code=200)
+
+        @app.put("/hubs/sections/{section}/manage/{identifier}/move")
+        async def manage_move(section: str, identifier: str, request: Request):
+            order = plex.hub_order.get(section, [])
+            after = request.query_params.get("after")
+            if identifier not in order or (after is not None and after not in order) or after == identifier:
+                return Response(status_code=404)
+            order.remove(identifier)
+            order.insert(order.index(after) + 1 if after else 0, identifier)
+            plex.hub_calls.append(f"move {identifier} after {after}" if after else f"move {identifier} first")
             return Response(status_code=200)
 
         @app.put("/hubs/sections/{section}/manage/{identifier}")
         async def manage_update(section: str, identifier: str, request: Request):
+            if identifier in plex.builtin_hubs and plex.builtin_hubs[identifier]["section"] == section:
+                plex.builtin_hubs[identifier].update(hub_flags(request.query_params))
+                plex.hub_calls.append(f"flags {identifier}")
+                return Response(status_code=200)
             key = identifier.rsplit(".", 1)[-1]
             collection = plex.collections.get(key)
             if collection is None or collection["hub"] is None:

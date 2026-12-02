@@ -291,6 +291,7 @@ async def _collections(flow_id: int, checked: graphs.Checked, nodes: dict[str, d
                   if nodes[node_id].get("category") == "source" and nodes[node_id].get("name")), None)
     if any(collection_store.for_node(flow_id, node_id) is None for node_id, _ in waiting):
         collection_store.sync_definitions(flow_id, checked.graph)
+    libraries: set[str] = set()
     for node_id, titles in waiting:
         node_type = checked.type_of(node_id)
         config = checked.configs[node_id]
@@ -315,6 +316,12 @@ async def _collections(flow_id: int, checked: graphs.Checked, nodes: dict[str, d
             totals[port] += count
         summaries.append({"id": collection["id"], "title": outcome.title,
                           **{port: outcome.counts[port] for port in COLLECTION_TOTALS}})
+        libraries.add(config["library"])
+    if not dry:
+        # Home order: new collections are in Plex' list now, recreated ones under a new key.
+        from ..collections import home
+
+        await home.after_run(libraries)
     return summaries, totals
 
 

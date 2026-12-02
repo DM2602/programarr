@@ -4536,6 +4536,338 @@
         }
       }
     },
+    "/api/home": {
+      "get": {
+        "summary": "Libraries",
+        "operationId": "libraries_api_home_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HomeLibraries"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/home/{library_key}": {
+      "get": {
+        "summary": "View",
+        "operationId": "view_api_home__library_key__get",
+        "parameters": [
+          {
+            "name": "library_key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Library Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HomeView"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "summary": "Save",
+        "description": "A new order for Home and Recommended, the rows that keep their place, and the rotation.",
+        "operationId": "save_api_home__library_key__put",
+        "parameters": [
+          {
+            "name": "library_key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Library Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HomeSave"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HomeView"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Forget",
+        "description": "Plex keeps its order as it is; Programarr no longer keeps nor rotates it.",
+        "operationId": "forget_api_home__library_key__delete",
+        "parameters": [
+          {
+            "name": "library_key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Library Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HomeView"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/home/{library_key}/order": {
+      "put": {
+        "summary": "Reorder",
+        "description": "New places for some rows among themselves (those on Home, say); the other rows keep theirs. The\norder is kept from then on, the rotation and the pinned rows stay.",
+        "operationId": "reorder_api_home__library_key__order_put",
+        "parameters": [
+          {
+            "name": "library_key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Library Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HomeReorder"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HomeView"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/home/{library_key}/rotate": {
+      "post": {
+        "summary": "Rotate",
+        "operationId": "rotate_api_home__library_key__rotate_post",
+        "parameters": [
+          {
+            "name": "library_key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Library Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HomeView"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/home/{library_key}/visibility": {
+      "put": {
+        "summary": "Visibility",
+        "description": "Where Plex shows a row: under Recommended, on the own Home, on friends' Home.",
+        "operationId": "visibility_api_home__library_key__visibility_put",
+        "parameters": [
+          {
+            "name": "library_key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Library Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HubVisibility"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HomeView"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/home/{library_key}/library": {
+      "put": {
+        "summary": "Featured",
+        "description": "The collections kept here that come first in the library's Collections tab, in this order.",
+        "operationId": "featured_api_home__library_key__library_put",
+        "parameters": [
+          {
+            "name": "library_key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Library Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FeaturedSave"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HomeView"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/hooks/sonarr": {
       "post": {
         "summary": "Sonarr",
@@ -5863,6 +6195,16 @@
             "type": "boolean",
             "title": "Show Shared"
           },
+          "schedule": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CollectionSchedule"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "image": {
             "type": "string",
             "title": "Image"
@@ -5923,6 +6265,7 @@
           "show_recommended",
           "show_home",
           "show_shared",
+          "schedule",
           "image",
           "poster_source",
           "synced_at",
@@ -6058,6 +6401,16 @@
             "type": "boolean",
             "title": "Show Shared"
           },
+          "schedule": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CollectionSchedule"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "image": {
             "type": "string",
             "title": "Image"
@@ -6125,6 +6478,7 @@
           "show_recommended",
           "show_home",
           "show_shared",
+          "schedule",
           "image",
           "poster_source",
           "synced_at",
@@ -6161,6 +6515,47 @@
           "error"
         ],
         "title": "CollectionImages"
+      },
+      "CollectionSchedule": {
+        "properties": {
+          "dates": {
+            "items": {
+              "$ref": "#/components/schemas/DateRange"
+            },
+            "type": "array",
+            "title": "Dates"
+          },
+          "days": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Days"
+          },
+          "active": {
+            "type": "boolean",
+            "title": "Active"
+          },
+          "next_change": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Change"
+          }
+        },
+        "type": "object",
+        "required": [
+          "dates",
+          "days",
+          "active",
+          "next_change"
+        ],
+        "title": "CollectionSchedule"
       },
       "CollectionTitle": {
         "properties": {
@@ -6321,6 +6716,16 @@
               }
             ],
             "title": "Show Shared"
+          },
+          "schedule": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ScheduleBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -6602,6 +7007,42 @@
           "file"
         ],
         "title": "CurrentPoster"
+      },
+      "DateRange": {
+        "properties": {
+          "start": {
+            "type": "string",
+            "title": "Start"
+          },
+          "end": {
+            "type": "string",
+            "title": "End"
+          }
+        },
+        "type": "object",
+        "required": [
+          "start",
+          "end"
+        ],
+        "title": "DateRange"
+      },
+      "DateRangeBody": {
+        "properties": {
+          "start": {
+            "type": "string",
+            "title": "Start"
+          },
+          "end": {
+            "type": "string",
+            "title": "End"
+          }
+        },
+        "type": "object",
+        "required": [
+          "start",
+          "end"
+        ],
+        "title": "DateRangeBody"
       },
       "Designer": {
         "properties": {
@@ -7169,6 +7610,57 @@
           "errors"
         ],
         "title": "ExclusionsPage"
+      },
+      "FeaturedEntry": {
+        "properties": {
+          "collection_id": {
+            "type": "integer",
+            "title": "Collection Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "image": {
+            "type": "string",
+            "title": "Image"
+          },
+          "sort_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sort Title"
+          }
+        },
+        "type": "object",
+        "required": [
+          "collection_id",
+          "title",
+          "image",
+          "sort_title"
+        ],
+        "title": "FeaturedEntry"
+      },
+      "FeaturedSave": {
+        "properties": {
+          "featured": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Featured"
+          }
+        },
+        "type": "object",
+        "required": [
+          "featured"
+        ],
+        "title": "FeaturedSave"
       },
       "FieldOption": {
         "properties": {
@@ -9163,6 +9655,424 @@
         ],
         "title": "HistoryRow"
       },
+      "HomeLibraries": {
+        "properties": {
+          "libraries": {
+            "items": {
+              "$ref": "#/components/schemas/HomeLibrary"
+            },
+            "type": "array",
+            "title": "Libraries"
+          }
+        },
+        "type": "object",
+        "required": [
+          "libraries"
+        ],
+        "title": "HomeLibraries"
+      },
+      "HomeLibrary": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "title": "Key"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "movie",
+              "show"
+            ],
+            "title": "Type"
+          },
+          "saved": {
+            "type": "boolean",
+            "title": "Saved"
+          },
+          "rotation": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rotation"
+          },
+          "rotation_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rotation Label"
+          },
+          "next_rotation_at": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Rotation At"
+          },
+          "rotated_at": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rotated At"
+          },
+          "applied_at": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Applied At"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          }
+        },
+        "type": "object",
+        "required": [
+          "key",
+          "title",
+          "type",
+          "saved",
+          "rotation",
+          "rotation_label",
+          "next_rotation_at",
+          "rotated_at",
+          "applied_at",
+          "error"
+        ],
+        "title": "HomeLibrary"
+      },
+      "HomeReorder": {
+        "properties": {
+          "order": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Order"
+          }
+        },
+        "type": "object",
+        "required": [
+          "order"
+        ],
+        "title": "HomeReorder"
+      },
+      "HomeRow": {
+        "properties": {
+          "entry": {
+            "type": "string",
+            "title": "Entry"
+          },
+          "identifier": {
+            "type": "string",
+            "title": "Identifier"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "builtin",
+              "managed",
+              "franchise",
+              "other"
+            ],
+            "title": "Kind"
+          },
+          "collection_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Collection Id"
+          },
+          "franchise_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Franchise Id"
+          },
+          "image": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Image"
+          },
+          "pinned": {
+            "type": "boolean",
+            "title": "Pinned"
+          },
+          "listed": {
+            "type": "boolean",
+            "title": "Listed"
+          },
+          "recommended": {
+            "type": "boolean",
+            "title": "Recommended"
+          },
+          "home": {
+            "type": "boolean",
+            "title": "Home"
+          },
+          "shared": {
+            "type": "boolean",
+            "title": "Shared"
+          },
+          "active": {
+            "type": "boolean",
+            "title": "Active"
+          },
+          "schedule": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CollectionSchedule"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "entry",
+          "identifier",
+          "title",
+          "kind",
+          "collection_id",
+          "franchise_id",
+          "image",
+          "pinned",
+          "listed",
+          "recommended",
+          "home",
+          "shared",
+          "active",
+          "schedule"
+        ],
+        "title": "HomeRow"
+      },
+      "HomeSave": {
+        "properties": {
+          "order": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Order"
+          },
+          "pinned": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Pinned",
+            "default": []
+          },
+          "rotation": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rotation"
+          }
+        },
+        "type": "object",
+        "required": [
+          "order"
+        ],
+        "title": "HomeSave"
+      },
+      "HomeView": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "title": "Key"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "movie",
+              "show"
+            ],
+            "title": "Type"
+          },
+          "saved": {
+            "type": "boolean",
+            "title": "Saved"
+          },
+          "rotation": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rotation"
+          },
+          "rotation_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rotation Label"
+          },
+          "next_rotation_at": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Rotation At"
+          },
+          "rotated_at": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rotated At"
+          },
+          "applied_at": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Applied At"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/HomeRow"
+            },
+            "type": "array",
+            "title": "Rows"
+          },
+          "hidden": {
+            "items": {
+              "$ref": "#/components/schemas/HomeRow"
+            },
+            "type": "array",
+            "title": "Hidden"
+          },
+          "featured": {
+            "items": {
+              "$ref": "#/components/schemas/FeaturedEntry"
+            },
+            "type": "array",
+            "title": "Featured"
+          },
+          "others": {
+            "items": {
+              "$ref": "#/components/schemas/FeaturedEntry"
+            },
+            "type": "array",
+            "title": "Others"
+          }
+        },
+        "type": "object",
+        "required": [
+          "key",
+          "title",
+          "type",
+          "saved",
+          "rotation",
+          "rotation_label",
+          "next_rotation_at",
+          "rotated_at",
+          "applied_at",
+          "error",
+          "rows",
+          "hidden",
+          "featured",
+          "others"
+        ],
+        "title": "HomeView"
+      },
       "Hooks": {
         "properties": {
           "sonarr": {
@@ -9185,6 +10095,34 @@
           "plex"
         ],
         "title": "Hooks"
+      },
+      "HubVisibility": {
+        "properties": {
+          "entry": {
+            "type": "string",
+            "title": "Entry"
+          },
+          "recommended": {
+            "type": "boolean",
+            "title": "Recommended"
+          },
+          "home": {
+            "type": "boolean",
+            "title": "Home"
+          },
+          "shared": {
+            "type": "boolean",
+            "title": "Shared"
+          }
+        },
+        "type": "object",
+        "required": [
+          "entry",
+          "recommended",
+          "home",
+          "shared"
+        ],
+        "title": "HubVisibility"
       },
       "ImageUrlBody": {
         "properties": {
@@ -12660,6 +13598,28 @@
           "saved"
         ],
         "title": "Saved"
+      },
+      "ScheduleBody": {
+        "properties": {
+          "dates": {
+            "items": {
+              "$ref": "#/components/schemas/DateRangeBody"
+            },
+            "type": "array",
+            "title": "Dates",
+            "default": []
+          },
+          "days": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Days",
+            "default": []
+          }
+        },
+        "type": "object",
+        "title": "ScheduleBody"
       },
       "ScheduleCheck": {
         "properties": {

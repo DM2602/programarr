@@ -1,4 +1,4 @@
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQueries, useQuery } from "@tanstack/react-query";
 import { api, unwrap } from "./client";
 
 export type LibraryParams = {
@@ -323,6 +323,27 @@ export function useFranchiseLayout(id: number, title: string, size: number | nul
     placeholderData: (previous) => previous,
     staleTime: 60_000,
   });
+}
+
+// -- Home screen ---------------------------------------------------------------------------
+
+export function useHomeLibraries() {
+  return useQuery({ queryKey: ["home"], queryFn: () => unwrap(api.GET("/api/home")) });
+}
+
+function homeView(libraryKey: string) {
+  return {
+    queryKey: ["home", libraryKey],
+    queryFn: () => unwrap(api.GET("/api/home/{library_key}", { params: { path: { library_key: libraryKey } } })),
+  };
+}
+
+export function useHomeView(libraryKey: string) {
+  return useQuery({ ...homeView(libraryKey), enabled: !!libraryKey });
+}
+
+export function useHomeViews(libraryKeys: string[]) {
+  return useQueries({ queries: libraryKeys.map(homeView) });
 }
 
 export function useFlowTemplates() {

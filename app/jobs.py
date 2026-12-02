@@ -148,6 +148,7 @@ class Runner:
 
     # -- scheduler -------------------------------------------------------------
     async def _scheduler(self) -> None:
+        from .collections import home
         from .flows import engine as flows  # late imports: tasks and flows depend on most modules
         from .posters import tasks
 
@@ -157,6 +158,11 @@ class Runner:
                 flows.start_due(int(time.time()))
             except Exception as exc:  # noqa: BLE001
                 log.warning("Scheduler (flows): %s", exc)
+            try:
+                if settings.get("setup_done") and settings.get("plex_url"):
+                    home.tick(time.time())
+            except Exception as exc:  # noqa: BLE001
+                log.warning("Scheduler (Home): %s", exc)
             try:
                 now = time.time()
                 for kind in due(now):

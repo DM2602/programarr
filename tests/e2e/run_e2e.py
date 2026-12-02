@@ -552,7 +552,8 @@ def run_browser(world, keep: bool, shots: Path | None) -> int:
         assert "in both" in netflix.locator(f"[data-compare='{top10['id']}']").inner_text()
         assert page.locator(".flow-add").count() == 8  # 3 movies, 5 shows from the live run
         assert page.locator(".flow-add", has_text="Guarding Stars").locator("svg").count() == 1  # Radarr mark
-        assert page.locator(".schedule [data-schedule]").count() == 4
+        assert page.locator(".schedule [data-schedule]").count() == 5
+        assert "Home rotation, Filme" in page.locator(".schedule [data-schedule='rotation-1']").inner_text()
         steps.ok("Dashboard: flows with their last run, titles added by flows, schedule", page)
 
         # 27
@@ -714,6 +715,90 @@ def run_browser(world, keep: bool, shots: Path | None) -> int:
         steps.ok("Flow from the Oscars template: Kometa's award collections, named by ceremony; cloned", page)
 
         # 34
+        goto(page, "/collections/home?tab=recommended")
+        page.wait_for_selector(".home-order .home-row")
+        rows = page.locator(".home-order .home-row")
+        assert rows.first.get_attribute("data-title") == "Recently Released Movies"
+        assert rows.first.locator("[data-handle]").count() == 1  # any row can come first
+        before = world.plex.hubs("1")
+        place = before.index("Top Movies in (Genre)")
+        expected = before[:place - 1] + ["Top Movies in (Genre)", before[place - 1]] + before[place + 1:]
+        page.locator(".home-order .home-row[data-title='Top Movies in (Genre)'] [data-handle]").focus()
+        for key in ("Space", "ArrowUp", "Space"):
+            page.keyboard.press(key)
+            page.wait_for_timeout(150)
+        page.click("[data-action=save-order]")
+        page.wait_for_selector("[data-action=save-order]", state="detached")
+        assert world.plex.hubs("1") == expected, world.plex.hubs("1")
+        genre = page.locator(".home-order .home-row[data-title='Top Movies in (Genre)']")
+        genre.locator("[data-place=home] input").check()
+        wait_for(lambda: world.plex.hub_flags("1", "Top Movies in (Genre)")[1], what="the genre row on Home")
+        page.click("[data-action=rotate]")
+        wait_for(lambda: db.get().scalar("SELECT rotated_at FROM hub_libraries WHERE library_key='1'"), what="rotation")
+        assert world.plex.hubs("1")[:3] == expected[:3]  # pinned rows keep their place
+        assert not any(call.endswith(" first") for call in world.plex.hub_calls)
+        steps.ok("Recommended: a row moved with the keyboard, the genre row on Home, the order rotated", page)
+
+        # 35
+        goto(page, "/collections/home")
+        page.wait_for_selector(".home-continue")
+        page.wait_for_selector(".home-library[data-library='2'] .home-row")
+
+        def home_rows(library: str) -> list[str]:
+            return page.locator(f".home-library[data-library='{library}'] .home-row").evaluate_all(
+                "els => els.map(e => e.dataset.title)")
+
+        def on_home(library: str, flag: int) -> list[str]:
+            return [title for title in world.plex.hubs(library) if world.plex.hub_flags(library, title)[flag]]
+
+        assert page.locator(".home-library").evaluate_all("els => els.map(e => e.dataset.library)") == ["1", "2"]
+        assert home_rows("1") == on_home("1", 1) and home_rows("2") == ["Recently Added TV", "Apple TV+"]
+        # The second row on Home moves to the top: the two swap places, the rows not on Home stay where they are.
+        before, shown = world.plex.hubs("1"), on_home("1", 1)
+        expected = before[:]
+        first, second = before.index(shown[0]), before.index(shown[1])
+        expected[first], expected[second] = shown[1], shown[0]
+        page.locator(f".home-library[data-library='1'] .home-row[data-title='{shown[1]}'] [data-handle]").focus()
+        for key in ("Space", "ArrowUp", "Space"):
+            page.keyboard.press(key)
+            page.wait_for_timeout(150)
+        page.click("[data-action=save-order]")
+        page.wait_for_selector("[data-action=save-order]", state="detached")
+        assert world.plex.hubs("1") == expected, world.plex.hubs("1")
+        # Friends' Home: Science Fiction added, Recently Added Movies taken off (it stays on the own Home).
+        page.locator("[role=group][aria-label=Home] button", has_text="Friends' Home").click()
+        wait_for(lambda: home_rows("1") == on_home("1", 2), what="the rows on friends' Home")
+        page.click(".home-library[data-library='1'] [data-action=add-row]")
+        page.click(".add-rows [data-title='Science Fiction']")
+        wait_for(lambda: world.plex.hub_flags("1", "Science Fiction")[2], what="Science Fiction on friends' Home")
+        page.locator(".home-library[data-library='1'] .home-row[data-title='Recently Added Movies'] [data-action=remove-row]").click()
+        wait_for(lambda: not world.plex.hub_flags("1", "Recently Added Movies")[2], what="Recently Added off friends' Home")
+        assert world.plex.hub_flags("1", "Recently Added Movies")[1]
+        assert db.get().scalar("SELECT show_shared FROM collections WHERE name_template='Science Fiction'") == 1
+        page.wait_for_selector(".home-library[data-library='1'] .home-row[data-title='Science Fiction']")
+        steps.ok("Home: libraries one below the other, a row moved, friends' Home changed", page)
+
+        # 36
+        scifi = db.get().one("SELECT * FROM collections WHERE name_template='Science Fiction'")
+        goto(page, "/collections/home?library=1&tab=library")
+        page.wait_for_selector(".library-others .featured-row[data-title='Science Fiction']")
+        page.locator(".library-others .featured-row[data-title='Science Fiction'] [data-action=feature]").click()
+        page.click("[data-action=save-order]")
+        page.wait_for_selector(".library-featured .featured-row[data-title='Science Fiction']")
+        wait_for(lambda: world.plex.collections[scifi["plex_key"]].get("titleSort") == "!02 Science Fiction",
+                 what="sort title in Plex")
+        goto(page, f"/collections/{scifi['id']}")
+        page.click(".collection-schedule [aria-pressed=false]:has-text('Dates and weekdays')")
+        page.click(".collection-schedule [data-range] [aria-label='Remove dates']")
+        page.click(".collection-schedule [data-weekday='6']")
+        page.click(".collection-schedule [data-weekday='7']")
+        page.click("[data-action=save-schedule]")
+        page.wait_for_selector(".collection-schedule [data-schedule-state]")
+        assert page.locator(".collection-schedule [data-schedule-state]").inner_text().startswith("Sat, Sun:")
+        assert db.get().scalar("SELECT active_days FROM collections WHERE id=?", (scifi["id"],)) == "6,7"
+        steps.ok("Collections tab: Science Fiction featured; shown on weekends only", page)
+
+        # 37
         visited: set[str] = set()
         for path in MAIN_PAGES:
             goto(page, path)

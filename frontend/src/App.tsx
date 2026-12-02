@@ -10,6 +10,7 @@ import { Login } from "./features/auth/Login";
 import { CollectionPage } from "./features/collections/CollectionPage";
 import { Collections } from "./features/collections/Collections";
 import { FranchisePage } from "./features/collections/FranchisePage";
+import { HomeScreen } from "./features/collections/HomeScreen";
 import { Queue } from "./features/collections/Queue";
 import { Dashboard } from "./features/dashboard/Dashboard";
 import { FlowHistory } from "./features/flows/FlowHistory";
@@ -99,6 +100,7 @@ export function App() {
         />
         <Route path="collections" element={<Collections />} />
         <Route path="collections/queue" element={<Queue />} />
+        <Route path="collections/home" element={<HomeScreen />} />
         <Route path="collections/franchises/:id" element={<FranchisePage />} />
         <Route path="collections/:id" element={<CollectionPage />} />
         <Route path="logs" element={<Logs />} />

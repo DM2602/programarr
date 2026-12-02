@@ -1,13 +1,13 @@
 # Programarr
 
-Self-hosted companion for Plex: posters, content flows and collections now, the home screen later.
+Self-hosted companion for Plex: posters, content flows, collections and the home screen.
 Plex stays the source of truth. Posters of titles are written as files next to the media ("Use local
 assets"), nothing is uploaded to or locked in Plex; collections have no folder, their posters are uploaded.
 
-Status: phase 4a. Posters (formerly Litfass), list sources (FlixPatrol, MDBList, TMDB, Trakt, awards) matched
+Status: phase 4b. Posters (formerly Litfass), list sources (FlixPatrol, MDBList, TMDB, Trakt, awards) matched
 to TMDB with a match log, corrections and exclusions, flows that hand list titles to Radarr and Sonarr,
-and collections kept by flows (replacing Kometa's list, genre, decade and award collections). Order on
-the home screen, time rules and rotation follow in phase 4b.
+collections kept by flows (replacing Kometa's list, genre, decade and award collections), and the order
+of the rows on Home, with rotation and dates for collections. Overlays follow in phase 5.
 
 ## Run with Docker
 
@@ -127,6 +127,33 @@ flow leaves the collection in Plex; it can then be deleted or kept. The tab Othe
 Programarr did not make (Kometa, made by hand) with preview, labels and title count, to delete them in
 bulk once a flow replaces them.
 
+### Home screen
+
+Collections › Home screen has three tabs:
+
+- Home: Continue Watching on top (Plex always puts it first), then each library with its rows on Home,
+  for your Home or friends' Home. Rows are dragged into place within their library (or moved with the
+  keyboard: Space, arrow keys, Space), added from the library's other rows and collections, or removed.
+  Plex groups Home by library, in the order the libraries are pinned in the app (in the new apps: Favorite
+  Libraries, the same in every app of the account); the server cannot set it.
+- Recommended: a library's rows as Plex lists them in Manage Recommendations (Plex' own rows such as
+  Recently Added, the collections kept here, franchises and other collections), each shown under
+  Recommended, on your Home and on friends' Home. Plex keeps one order per library for Home and
+  Recommended, so a row moved on Home moves here too; rows that are not on Home keep their places.
+- Collections tab: featured collections first in the library's Collections tab, with a sort title like
+  `!01 Trending`; the others keep Plex' own.
+
+Once saved, Programarr keeps the order: after a flow run or a rotation it moves what is out of place, with
+as few moves as possible. Rows Plex adds later stay behind the row they follow. Any row can come first,
+but rows only move behind another row, never to the front (reportedly that can put a row above Continue
+Watching): for a new first row, the rows before it move behind it. Rotate order (like a flow's schedule,
+e.g. every day) shuffles the rows that are shown somewhere and not pinned; Plex' own rows are pinned until
+changed.
+
+A collection kept here can be shown on dates (e.g. 1 Dec to 6 Jan, over the turn of the year too) and
+weekdays only: outside them Plex shows it nowhere, it stays in the library. Programarr checks every 15
+minutes.
+
 ### Franchise posters
 
 The tab Franchises lists the collections Plex makes itself from TMDB's movie collections (Harry Potter,
@@ -148,7 +175,8 @@ whose poster is changed in Plex later; Apply sets the poster from here again.
 To do (Review, pending seasons, posters Plex does not show, unresolved matches, failed flows, franchise
 posters to review), recently
 set posters, every flow with its last run and MDBList comparison, titles added by live runs, library
-facts (collections and queue included), the schedule of the regular jobs and recent jobs.
+facts (collections and queue included), the schedule of the regular jobs (Home rotations included) and
+recent jobs.
 
 ### Data
 
