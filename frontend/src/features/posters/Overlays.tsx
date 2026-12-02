@@ -1,4 +1,4 @@
-import { ArrowPathIcon, BoltIcon, XMarkIcon } from "@heroicons/react/24/outline";
+import { ArrowPathIcon, BoltIcon, InformationCircleIcon, XMarkIcon } from "@heroicons/react/24/outline";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router";
@@ -8,6 +8,7 @@ import { useOverlayLibraries, useOverlayView } from "../../api/queries";
 import { Button } from "../../components/Button";
 import { SaveBar, Segmented, SelectField, Switch } from "../../components/Controls";
 import { useDialogs } from "../../components/Dialogs";
+import { Popover } from "../../components/Popover";
 import { useToast } from "../../components/Toasts";
 import { Badge, Card, Empty, Loading, Notice, PageHeader } from "../../components/ui";
 import { timeAgo } from "../../lib/format";
@@ -93,10 +94,31 @@ function same(a: Config, b: Config): boolean {
   return JSON.stringify(a) === JSON.stringify(b);
 }
 
-function Stat({ label, value }: { label: string; value: number }) {
+function Stat({ label, value, info }: { label: string; value: number; info?: string }) {
   return (
     <div>
-      <dt className="text-xs font-semibold text-gray-400">{label}</dt>
+      <dt className="flex items-center gap-1 text-xs font-semibold text-gray-400">
+        {label}
+        {info && (
+          <Popover
+            label={label}
+            title="Info"
+            button={
+              <>
+                <InformationCircleIcon className="h-4 w-4" aria-hidden="true" />
+                <span className="sr-only">About {label.toLowerCase()}</span>
+              </>
+            }
+            buttonClass="rounded text-gray-500 transition hover:text-gray-200 focus-visible:text-gray-200 focus-visible:outline-2 focus-visible:outline-indigo-400"
+            data={{ "data-info": label }}
+            width={288}
+            align="start"
+            padding="p-3"
+          >
+            {() => <p className="font-normal text-gray-300">{info}</p>}
+          </Popover>
+        )}
+      </dt>
       <dd className="mt-0.5 text-lg font-semibold text-gray-100 tabular-nums">{value.toLocaleString("en-US")}</dd>
     </div>
   );
@@ -131,9 +153,17 @@ function StatusCard({ view, busy, onRun, onLive, onRemove }: { view: View; busy:
       {summary && (
         <dl className="mt-4 grid grid-cols-2 gap-4 border-t border-gray-700 pt-4 sm:grid-cols-4" data-overlay-summary>
           <Stat label="Titles" value={summary.titles} />
-          <Stat label="With overlays" value={summary.with_overlays} />
-          {live ? <Stat label="Posters drawn" value={summary.drawn} /> : <Stat label="Would change" value={summary.pending} />}
-          <Stat label="Plex posters kept as files" value={summary.plex_posters} />
+          <Stat label="With overlays" value={summary.with_overlays} info="Titles with at least one badge. Titles without a rating or 4K, HDR or Dolby Vision keep their poster." />
+          {live ? (
+            <Stat label="Posters drawn" value={summary.drawn} info="Poster files in the media folders that carry overlays." />
+          ) : (
+            <Stat label="Would change" value={summary.pending} info="Poster files that Go live would write." />
+          )}
+          {live ? (
+            <Stat label="Plex posters saved" value={summary.plex_posters} info="Titles without a poster file in the last run. The poster shown in Plex was saved to the folder first, then drawn on." />
+          ) : (
+            <Stat label="Plex posters to save" value={summary.plex_posters} info="Titles without a poster file in the folder. Go live saves the poster shown in Plex to the folder first, then draws on it." />
+          )}
         </dl>
       )}
       {view.error && (

@@ -813,6 +813,10 @@ def run_browser(world, keep: bool, shots: Path | None) -> int:
         assert page.locator("[data-overlay-mode]").get_attribute("data-overlay-mode") == "dry_run"
         tile = page.locator("[data-overlay-previews] li[data-title='Dune'] img")
         wait_for(lambda: tile.evaluate("img => img.complete && img.naturalWidth") == 400, what="the Dune preview")
+        page.click("[data-info='Plex posters to save']")
+        page.wait_for_selector("[role=dialog]:has-text('saves the poster shown in Plex')")
+        page.keyboard.press("Escape")
+        page.wait_for_selector("[role=dialog]", state="detached")
         page.select_option("#overlay-source", "imdb")
         page.locator("[data-overlay=rating] [data-corner=br]").click()
         assert "rating=imdb.br.m" in tile.get_attribute("src")
@@ -830,7 +834,7 @@ def run_browser(world, keep: bool, shots: Path | None) -> int:
         wait_for(lambda: overlay_store.library("1")["mode"] == "dry_run" and not overlay_jobs(), what="overlays removed")
         assert overlay_engine.drawn_count("1") == 0 and "ov" not in (imaging.read_stamp_file(dune_file) or {})
         page.wait_for_selector("[data-overlay-mode=dry_run]")
-        steps.ok("Overlays: previews, IMDb bottom right, live on the posters, removed again", page)
+        steps.ok("Overlays: previews, info, IMDb bottom right, live on the posters, removed again", page)
 
         # 38
         visited: set[str] = set()

@@ -25,7 +25,8 @@ MARGIN = 0.035  # from the poster's edges
 GAP = 0.02  # between two badges in one corner
 SUPERSAMPLE = 4
 QUALITY = 92
-VERSION = 1  # raise when the drawing changes: posters drawn with an older version are drawn again
+VERSION = 2  # raise when the drawing changes: posters drawn with an older version are drawn again
+RATIO = 2 / 3  # Plex shows posters at 2:3 and crops other shapes to the middle
 
 GREEN = (24, 150, 82)
 AMBER = (242, 172, 18)
@@ -139,21 +140,35 @@ def _shadow(layer: Image.Image, blur: float, alpha: float) -> tuple[Image.Image,
     return shade.filter(ImageFilter.GaussianBlur(blur)), pad
 
 
+def visible(width: int, height: int) -> tuple[int, int, int, int]:
+    """Left, top, width and height of the part Plex shows: the whole poster at 2:3, else the middle
+    2:3 area (a wider poster loses its sides, a taller one its top and bottom)."""
+    ratio = width / height
+    if ratio > RATIO * 1.01:
+        shown = round(height * RATIO)
+        return (width - shown) // 2, 0, shown, height
+    if ratio < RATIO * 0.99:
+        shown = round(width / RATIO)
+        return 0, (height - shown) // 2, width, shown
+    return 0, 0, width, height
+
+
 def compose(img: Image.Image, badges: list[Badge]) -> Image.Image:
-    """The poster with the badges drawn on (RGB)."""
+    """The poster with the badges drawn on (RGB). Size and distance to the edges follow the part
+    Plex shows, so every poster looks alike in the apps."""
     base = img.convert("RGBA")
-    width, height = base.size
+    left, top, width, height = visible(*base.size)
     margin = round(MARGIN * width)
     gap = round(GAP * width)
     offsets = {corner: 0 for corner in CORNERS}
     for badge in sorted(badges, key=lambda b: 0 if b.kind == "rating" else 1):
         layer = _badge_layer(badge, width)
         corner = badge.corner if badge.corner in CORNERS else "tl"
-        x = margin if corner[1] == "l" else width - margin - layer.width
+        x = left + (margin if corner[1] == "l" else width - margin - layer.width)
         if corner[0] == "t":
-            y = margin + offsets[corner]
+            y = top + margin + offsets[corner]
         else:
-            y = height - margin - offsets[corner] - layer.height
+            y = top + height - margin - offsets[corner] - layer.height
         offsets[corner] += layer.height + gap
         shade, pad = _shadow(layer, blur=layer.height * 0.12, alpha=0.5)
         base.alpha_composite(shade, (x - pad, y - pad + round(layer.height * 0.04)))

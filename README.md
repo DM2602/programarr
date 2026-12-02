@@ -183,7 +183,9 @@ other poster (season posters stay as they are):
 - 4K, HDR and Dolby Vision (DV), as Plex knows them from its own filters; a show counts when most of its
   episodes do. Plex Media Server before 1.41.6 has no Dolby Vision filter: then DV is left out.
 
-Each sits in a corner, small, medium or large; two in the same corner stack. A library starts in dry run:
+Each sits in a corner, small, medium or large; two in the same corner stack. Plex shows posters at 2:3
+and crops other shapes to the middle, so size and distance to the edges follow that middle part: a wider
+or taller poster shows its badges like every other. A library starts in dry run:
 the previews on real posters and the counts show what would change, nothing is written. Go live writes
 the overlays; the clean posters are kept under `/data/originals` (by TMDB, TVDB or IMDb ID, like the
 backup) and come back with Remove overlays. A title without a poster file first gets the poster Plex

@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
-from PIL import Image
+from PIL import Image, ImageChops
 
 from app import config, db, imaging
 from app.overlays import draw, engine, store, values
@@ -59,6 +59,29 @@ def test_badges():
     png = draw.render(poster_for("dune", "DUNE", fmt="PNG"), ".png", badges)
     assert png[:8] == b"\x89PNG\r\n\x1a\n"
     assert Image.open(io.BytesIO(draw.render(clean, ".jpg", badges, width=300))).width == 300
+
+
+def badge_box(width: int, height: int) -> tuple[int, int, int, int]:
+    """Where an amber rating badge lands on a grey poster of that size."""
+    buffer = io.BytesIO()
+    Image.new("RGB", (width, height), (90, 90, 90)).save(buffer, format="PNG")
+    drawn = Image.open(io.BytesIO(draw.render(buffer.getvalue(), ".png", [draw.rating_badge(6.0)]))).convert("RGB")
+    amber = Image.new("RGB", drawn.size, draw.AMBER)
+    mask = ImageChops.difference(drawn, amber).convert("L").point(lambda v: 255 if v < 40 else 0)
+    return mask.getbbox()
+
+
+def test_badges_sit_in_what_plex_shows():
+    """Plex crops other shapes to the middle 2:3 area: the badge keeps its size and distance there."""
+    assert draw.visible(1000, 1500) == (0, 0, 1000, 1500)
+    assert draw.visible(1000, 1497) == (0, 0, 1000, 1497)  # close enough to 2:3
+    assert draw.visible(1200, 1500) == (100, 0, 1000, 1500)
+    assert draw.visible(1000, 1700) == (0, 100, 1000, 1500)
+    normal, wide, tall = badge_box(1000, 1500), badge_box(1200, 1500), badge_box(1000, 1700)
+    assert normal[:2] == (35, 35)
+    assert wide[:2] == (135, 35) and tall[:2] == (35, 135)
+    assert normal[2] - normal[0] == wide[2] - wide[0] == tall[2] - tall[0]
+    assert normal[3] - normal[1] == wide[3] - wide[1] == tall[3] - tall[1]
 
 
 def test_options():
