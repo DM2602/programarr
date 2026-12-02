@@ -24,14 +24,15 @@ SOURCES = {
     "letterboxd": "Letterboxd",
     "tomatoes": "Rotten Tomatoes",
 }
-DEFAULTS = {
-    "rating": {"on": True, "source": "mdblist", "corner": "tl", "size": "m"},
-    "quality": {"on": True, "dovi": True, "corner": "tr", "size": "m"},  # dovi off: Dolby Vision shows as HDR
+DEFAULTS = {  # everything off until switched on: a library without saved options draws nothing
+    "rating": {"on": False, "source": "mdblist", "corner": "tl", "size": "m"},
+    "quality": {"on": False, "dovi": True, "corner": "tr", "size": "m"},  # dovi off: Dolby Vision shows as HDR
     # The band across the bottom; shows: new, finale and countdown, movies: new (release).
     "status": {"on": False, "new": True, "finale": True, "countdown": True, "new_days": 7, "countdown_days": 30,
-               "language": "en", "size": "m"},
+               "language": "en", "dates": "full", "size": "m"},
 }
-CHOICES = {"new_days": status.NEW_DAYS, "countdown_days": status.COUNTDOWN_DAYS, "language": status.LANGUAGES}
+CHOICES = {"new_days": status.NEW_DAYS, "countdown_days": status.COUNTDOWN_DAYS, "language": status.LANGUAGES,
+           "dates": status.DATES}
 KINDS = ("movie", "show")  # the posters that get overlays
 
 

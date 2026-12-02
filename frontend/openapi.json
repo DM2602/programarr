@@ -4945,7 +4945,7 @@
           "overlays"
         ],
         "summary": "Overlay Save",
-        "description": "New options; live, the posters are drawn again where they change.",
+        "description": "New options, then a run with them: the values they need, the counts, and live the posters.",
         "operationId": "overlay_save_api_overlays__library_key__put",
         "parameters": [
           {
@@ -12631,6 +12631,7 @@
               "new_days": 7,
               "countdown_days": 30,
               "language": "en",
+              "dates": "full",
               "size": "m"
             }
           }
@@ -12707,6 +12708,29 @@
           "drawn"
         ],
         "title": "OverlayLibrary"
+      },
+      "OverlayLoaded": {
+        "properties": {
+          "rating": {
+            "type": "boolean",
+            "title": "Rating"
+          },
+          "quality": {
+            "type": "boolean",
+            "title": "Quality"
+          },
+          "status": {
+            "type": "boolean",
+            "title": "Status"
+          }
+        },
+        "type": "object",
+        "required": [
+          "rating",
+          "quality",
+          "status"
+        ],
+        "title": "OverlayLoaded"
       },
       "OverlaySample": {
         "properties": {
@@ -12998,6 +13022,9 @@
               }
             ],
             "title": "Arr Error"
+          },
+          "loaded": {
+            "$ref": "#/components/schemas/OverlayLoaded"
           }
         },
         "type": "object",
@@ -13017,7 +13044,8 @@
           "unsupported",
           "mdblist",
           "arr",
-          "arr_error"
+          "arr_error",
+          "loaded"
         ],
         "title": "OverlayView"
       },
@@ -15710,6 +15738,16 @@
             ],
             "title": "Language",
             "default": "en"
+          },
+          "dates": {
+            "type": "string",
+            "enum": [
+              "full",
+              "short",
+              "numeric"
+            ],
+            "title": "Dates",
+            "default": "full"
           },
           "size": {
             "type": "string",

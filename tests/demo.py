@@ -142,10 +142,11 @@ async def build_overlays(world) -> None:
     world.plex.set_video(titles["Der Herr der Ringe: Die Gefährten"], resolution="4k", hdr=True)
     world.plex.set_video(titles["Severance"], resolution="4k", hdr=True, dovi=True)
     world.plex.set_video(titles["Shōgun"], resolution="4k", hdr=True)
-    # Status band: a new episode, a new season, a finale, a series finale, a season coming back, a new release.
+    # Status band: new episodes, a new season, a finale, a series finale, a season coming back, a new release.
     now = dt.datetime.now(dt.UTC).replace(microsecond=0)
     sonarr = world.sonarr
     sonarr.add_episode(371980, 2, 1, now - dt.timedelta(days=60))
+    sonarr.add_episode(371980, 2, 7, now - dt.timedelta(days=4))
     sonarr.add_episode(371980, 2, 8, now - dt.timedelta(days=1))
     sonarr.add_episode(371980, 2, 9, now + dt.timedelta(days=6), has_file=False)
     sonarr.add_series(386268, "Slow Horses", "slow-horses")
@@ -158,8 +159,8 @@ async def build_overlays(world) -> None:
     sonarr.add_episode(412429, 4, 1, now + dt.timedelta(days=12), has_file=False)  # The Bear comes back
     world.radarr.add_movie(872585, "Oppenheimer", "oppenheimer-872585",
                            digital=(now - dt.timedelta(days=3)).date().isoformat())
-    for key in ("1", "2"):
-        store.save(key, {"status": {"on": True}})
+    for key in ("1", "2"):  # off until switched on: here all three
+        store.save(key, {"rating": {"on": True}, "quality": {"on": True}, "status": {"on": True}})
     await engine.run("1")
     await engine.run("2")
 

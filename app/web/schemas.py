@@ -1571,7 +1571,14 @@ class StatusOverlay(Body):
     new_days: Literal[3, 7, 14, 30] = 7
     countdown_days: Literal[14, 30, 60] = 30
     language: Literal["en", "de"] = "en"
+    dates: Literal["full", "short", "numeric"] = "full"  # December 9, Dec 9, 12/9; 9. Dezember, 9. Dez., 9.12.
     size: OverlaySize = "m"
+
+
+class OverlayLoaded(Model):
+    rating: bool
+    quality: bool
+    status: bool
 
 
 class OverlayConfig(Body):
@@ -1641,3 +1648,4 @@ class OverlayView(Model):
     mdblist: bool
     arr: bool  # Sonarr (shows) or Radarr (movies) is set up: dates for the status band
     arr_error: str | None = None  # the last request for those dates failed
+    loaded: OverlayLoaded  # which values the library has had at least once

@@ -184,14 +184,18 @@ other poster (season posters stay as they are):
 - 4K, HDR and Dolby Vision (DV), as Plex knows them from its own filters; a show counts when most of its
   episodes do. Plex Media Server before 1.41.6 has no Dolby Vision filter: then DV is left out. With
   "Dolby Vision as DV" off, Dolby Vision titles show HDR.
-- Status band (off until switched on), across the bottom, in English or German. Shows, from Sonarr's
-  calendar: NEW SEASON or NEW SHOW when a season's first episode aired within the days set (3, 7, 14 or
-  30), SEASON FINALE or SERIES FINALE for a finale, NEW EPISODE for any other episode in those days (only
-  episodes Sonarr has a file for), else the next monitored episode within the countdown (14, 30 or 60
-  days): NEXT EPISODE or RETURNS with TODAY, TOMORROW, the weekday or the date. Movies: NEW RELEASE for
-  the days after Radarr's digital or physical release. Red for new, violet for a finale, dark for a
-  countdown. Each run asks Sonarr and Radarr again; the dates stay with the titles when they are down.
-  The text follows the day, and live libraries are drawn again once a day.
+- Status band, across the bottom, in English or German. Shows, from Sonarr's calendar: NEW SEASON or
+  NEW SHOW when a season's first episode aired within the days set (3, 7, 14 or 30), SEASON FINALE or
+  SERIES FINALE for a finale, NEW EPISODE (NEW EPISODES for more than one) for other episodes in those
+  days (only episodes Sonarr has a file for), else the next monitored episode within the countdown (14,
+  30 or 60 days): NEXT EPISODE or RETURNS with TODAY, TOMORROW, the weekday or the date, in full, short
+  or as numbers (December 9, Dec 9, 12/9; 9. Dezember, 9. Dez., 9.12.). Movies: NEW RELEASE for the days
+  after Radarr's digital or physical release. Red for new, violet for a finale, dark for a countdown.
+  Each run asks Sonarr and Radarr again; the dates stay with the titles when they are down. The text
+  follows the day, and live libraries are drawn again once a day.
+
+All three are off until switched on. Saving the options starts a run (a dry run until the library is
+live), which loads the values the badges need and counts again; Run and Go live wait for saved options.
 
 Badges sit in a corner, small, medium or large; two in the same corner stack, above the band. Plex shows
 posters at 2:3 and crops other shapes to the middle, so size and distance to the edges follow that middle

@@ -826,9 +826,13 @@ def run_browser(world, keep: bool, shots: Path | None) -> int:
         assert drawn_with()["rating"] == {"on": True, "source": "imdb", "corner": "br", "size": "m"}
         page.locator("[data-overlay-dovi] label").click()
         wait_for(lambda: drawn_with()["quality"]["dovi"] is False, what="Dolby Vision off in the preview")
+        # Unsaved options: no run and no Go live with the old ones.
+        assert page.locator("[data-action=go-live]").is_disabled()
+        assert page.locator("[data-action=run-overlays]").is_disabled()
         page.click("[data-action=save-order]")
         wait_for(lambda: overlay_store.library("1")["config"]["rating"]["source"] == "imdb", what="saved options")
         assert overlay_store.library("1")["config"]["quality"]["dovi"] is False
+        wait_for(lambda: not overlay_jobs(), what="the dry run after saving")
         assert "ov" not in (imaging.read_stamp_file(dune_file) or {})  # dry run: nothing written
         page.click("[data-action=go-live]")
         page.click("[role=dialog] button[type=submit]")
@@ -841,7 +845,7 @@ def run_browser(world, keep: bool, shots: Path | None) -> int:
         wait_for(lambda: overlay_store.library("1")["mode"] == "dry_run" and not overlay_jobs(), what="overlays removed")
         assert overlay_engine.drawn_count("1") == 0 and "ov" not in (imaging.read_stamp_file(dune_file) or {})
         page.wait_for_selector("[data-overlay-mode=dry_run]")
-        steps.ok("Overlays: previews, info, IMDb bottom right, Dolby Vision as HDR, live on the posters, removed again", page)
+        steps.ok("Overlays: previews, info, IMDb bottom right, Dolby Vision as HDR, saved with a dry run, live, removed", page)
 
         # 38: the status band in the TV library, from Sonarr's calendar
         goto(page, "/overlays?library=2")
@@ -855,18 +859,21 @@ def run_browser(world, keep: bool, shots: Path | None) -> int:
         assert band_options()["on"] is True and band_options()["language"] == "en"
         page.get_by_role("group", name="Language").get_by_role("button", name="Deutsch").click()
         wait_for(lambda: band_options()["language"] == "de", what="German in the preview")
+        page.get_by_role("group", name="Dates").get_by_role("button", name="9.12.").click()
+        wait_for(lambda: band_options()["dates"] == "numeric", what="dates as numbers in the preview")
         wait_for(lambda: severance.evaluate("img => img.complete && img.naturalWidth") == 400, what="the preview")
         page.click("[data-action=save-order]")
         wait_for(lambda: overlay_store.library("2")["config"]["status"]["language"] == "de", what="saved band")
         bands = {sample["title"]: sample["status"]
                  for sample in overlay_engine.samples("2", overlay_store.library("2")["config"])}
         assert (bands["Severance"], bands["Slow Horses"], bands["Shōgun"], bands["Andor"]) == (
-            "NEUE FOLGE", "NEUE STAFFEL", "STAFFELFINALE", "SERIENFINALE")
-        assert bands["The Bear"].startswith("NEUE STAFFEL AM ") and bands["Star Trek: The Next Generation"] is None
+            "NEUE FOLGEN", "NEUE STAFFEL", "STAFFELFINALE", "SERIENFINALE")
+        assert re.fullmatch(r"NEUE STAFFEL AM \d{1,2}\.\d{1,2}\.", bands["The Bear"]), bands["The Bear"]
+        assert bands["Star Trek: The Next Generation"] is None
         movies = {sample["title"]: sample["status"]
                   for sample in overlay_engine.samples("1", overlay_store.library("1")["config"])}
         assert movies["Oppenheimer"] == "NEW RELEASE"
-        steps.ok("Status band: Sonarr's dates on the show posters, in German; a new release from Radarr", page)
+        steps.ok("Status band: Sonarr's dates on the show posters, in German with dates as numbers; a new release", page)
 
         # 38
         visited: set[str] = set()

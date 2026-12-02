@@ -2012,7 +2012,7 @@ export interface paths {
         get: operations["overlay_view_api_overlays__library_key__get"];
         /**
          * Overlay Save
-         * @description New options; live, the posters are drawn again where they change.
+         * @description New options, then a run with them: the values they need, the counts, and live the posters.
          */
         put: operations["overlay_save_api_overlays__library_key__put"];
         post?: never;
@@ -4447,6 +4447,7 @@ export interface components {
              *       "new_days": 7,
              *       "countdown_days": 30,
              *       "language": "en",
+             *       "dates": "full",
              *       "size": "m"
              *     }
              */
@@ -4476,6 +4477,15 @@ export interface components {
             mode: "dry_run" | "live";
             /** Drawn */
             drawn: number;
+        };
+        /** OverlayLoaded */
+        OverlayLoaded: {
+            /** Rating */
+            rating: boolean;
+            /** Quality */
+            quality: boolean;
+            /** Status */
+            status: boolean;
         };
         /** OverlaySample */
         OverlaySample: {
@@ -4596,6 +4606,7 @@ export interface components {
             arr: boolean;
             /** Arr Error */
             arr_error: string | null;
+            loaded: components["schemas"]["OverlayLoaded"];
         };
         /** OverrideView */
         OverrideView: {
@@ -5506,6 +5517,12 @@ export interface components {
              * @enum {string}
              */
             language?: "en" | "de";
+            /**
+             * Dates
+             * @default full
+             * @enum {string}
+             */
+            dates?: "full" | "short" | "numeric";
             /**
              * Size
              * @default m

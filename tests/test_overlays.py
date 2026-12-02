@@ -88,7 +88,9 @@ def test_badges_sit_in_what_plex_shows():
 
 
 def test_options():
-    assert store.normalise(None)["rating"] == {"on": True, "source": "mdblist", "corner": "tl", "size": "m"}
+    # Off until switched on: a library without saved options draws nothing.
+    assert store.normalise(None)["rating"] == {"on": False, "source": "mdblist", "corner": "tl", "size": "m"}
+    assert not any(options["on"] for options in store.normalise(None).values())
     assert store.normalise({"quality": {"on": False}})["quality"] == {"on": False, "dovi": True, "corner": "tr",
                                                                        "size": "m"}
     assert store.normalise({"quality": {"dovi": 0}})["quality"]["dovi"] is False
@@ -118,6 +120,8 @@ async def titles(world):
     await apply.apply(world.dune, [Assignment(f"m:{world.dune}", upload_ref("movie", name="dune-set"))],
                       "manual", "manual")
     world.dune_file = world.media / "movies" / "Dune (2021)" / "poster.jpg"
+    for key in ("1", "2"):  # switched on, as on the Overlays page
+        store.save(key, {"rating": {"on": True}, "quality": {"on": True}})
     return world
 
 
@@ -190,7 +194,7 @@ async def test_dry_run_live_and_back(titles):
     db.get().execute("UPDATE media_cache SET ratings_at=0 WHERE tmdb_id=438631")
     assert (await engine.run("1"))["written"] == 1
     assert imaging.read_stamp_file(world.dune_file)["ov"] == "6.4 MDBList, 4K DV"
-    store.save("1", {"rating": {"source": "imdb", "corner": "br"}, "quality": {"on": False}})
+    store.save("1", {"rating": {"on": True, "source": "imdb", "corner": "br"}, "quality": {"on": False}})
     summary = await engine.run("1")
     assert summary["written"] == 3  # Dune and Arrival with IMDb, Blank back to its original (4K only)
     assert imaging.read_stamp_file(world.dune_file)["ov"] == "8.0 IMDb"
@@ -269,28 +273,49 @@ def wait_job(client, job_id, timeout=20):
     raise AssertionError("Job runs too long")
 
 
+def settled(client, key: str, timeout=20) -> dict:
+    """The library's view once the run started by saving is over."""
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        view = client.get(f"/api/overlays/{key}").json()
+        if not view["running"]:
+            return view
+        time.sleep(0.05)
+    raise AssertionError("Run takes too long")
+
+
 def test_api(titles, client):
     world = titles
+    db.get().execute("DELETE FROM overlay_libraries")  # as after installing
     page = client.get("/api/overlays").json()
     assert [(lib["key"], lib["mode"], lib["drawn"]) for lib in page["libraries"]] == [("1", "dry_run", 0),
                                                                                       ("2", "dry_run", 0)]
     assert page["mdblist"] and page["sources"][0] == {"value": "mdblist", "label": "MDBList score"}
     view = client.get("/api/overlays/1").json()
-    assert view["saved"] is False and view["config"]["rating"]["source"] == "mdblist" and not view["running"]
+    assert view["saved"] is False and not view["running"] and view["config"]["rating"]["source"] == "mdblist"
+    assert not view["config"]["rating"]["on"] and not view["config"]["quality"]["on"]  # off until switched on
+    assert view["loaded"] == {"rating": False, "quality": False, "status": True}  # Radarr asked by the page
     assert {sample["title"] for sample in view["samples"]} == {"Dune", "Arrival", "Blank"}
     assert client.get("/api/overlays/9").status_code == 404
 
-    job = wait_job(client, client.post("/api/overlays/1/run").json()["job"])
-    assert job["status"] == "done" and job["result"]["message"] == "Dry run: 3 posters would change"
-    view = client.get("/api/overlays/1").json()
+    # Saving runs: the values the badges need, then the counts.
+    switched = {**view["config"], "rating": {**view["config"]["rating"], "on": True},
+                "quality": {**view["config"]["quality"], "on": True}}
+    saved = client.put("/api/overlays/1", json=switched).json()
+    assert saved["saved"] and saved["running"]
+    view = settled(client, "1")
+    assert view["loaded"] == {"rating": True, "quality": True, "status": True}
     dune = next(sample for sample in view["samples"] if sample["title"] == "Dune")
     assert (dune["rating"], dune["quality"], dune["has_file"], dune["drawn"]) == (7.9, "4K DV", True, None)
-    assert view["summary"]["pending"] == 3
+    assert view["summary"]["pending"] == 3 and view["mode"] == "dry_run"
+    job = wait_job(client, client.post("/api/overlays/1/run").json()["job"])
+    assert job["status"] == "done" and job["result"]["message"] == "Dry run: 3 posters would change"
 
     config_ = {**view["config"], "rating": {**view["config"]["rating"], "source": "imdb"}}
     saved = client.put("/api/overlays/1", json=config_).json()
     assert saved["saved"] and saved["config"]["rating"]["source"] == "imdb"
     assert client.put("/api/overlays/1", json={**config_, "rating": {**config_["rating"], "corner": "x"}}).status_code == 422
+    settled(client, "1")
 
     image = client.get(f"/img/overlay/{world.dune}", params={"o": json.dumps(config_), "w": 300})
     assert image.status_code == 200 and image.headers["content-type"] == "image/jpeg"

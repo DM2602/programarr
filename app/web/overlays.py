@@ -46,6 +46,7 @@ def _view(lib: dict, seed: int = 0) -> dict:
         "running": _running(lib["key"]), "samples": engine.samples(lib["key"], current["config"], seed=seed),
         "unsupported": values.unsupported(lib["key"]), "mdblist": mdblist.configured(),
         "arr": status.configured(lib["type"]), "arr_error": status.error(lib["key"]),
+        "loaded": values.loaded(lib["key"]),
     }
 
 
@@ -94,14 +95,13 @@ async def overlay_view(library_key: str, seed: int = 0):
 
 @router.put("/api/overlays/{library_key}", response_model=OverlayView)
 async def overlay_save(library_key: str, body: OverlayConfig):
-    """New options; live, the posters are drawn again where they change."""
+    """New options, then a run with them: the values they need, the counts, and live the posters."""
     lib = _library_or_404(library_key)
     try:
-        current = store.save(library_key, body.model_dump())
+        store.save(library_key, body.model_dump())
     except store.ConfigError as exc:
         raise HTTPException(400, str(exc)) from exc
-    if current["mode"] == "live":
-        start_job(_kind(library_key), f"Overlays, {lib['title']}", _run, library_key, lane="bg", dedupe=True)
+    start_job(_kind(library_key), f"Overlays, {lib['title']}", _run, library_key, lane="bg", dedupe=True)
     return _view(lib)
 
 

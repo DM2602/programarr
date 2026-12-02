@@ -4,10 +4,11 @@ import datetime as dt
 import pytest
 from fastapi.testclient import TestClient
 
-from app import db, imaging, settings
+from app import config, db, imaging, settings
 from app.overlays import engine, status, store
 from app.posters import apply, library
 from app.posters.apply import Assignment
+from tests.test_overlays import settled
 from tests.test_plex_files import upload_ref
 
 WEDNESDAY = dt.date(2026, 12, 2)
@@ -34,6 +35,10 @@ def test_new_episodes_seasons_and_finales():
     assert text(episode, WEDNESDAY + dt.timedelta(days=7)) is None  # 7 days are over
     assert text(episode, WEDNESDAY + dt.timedelta(days=7), new_days=14) == "NEW EPISODE"
     assert text(episode, new=False) is None
+    # More than one new episode: plural.
+    several = show(recent=[[2, 4, "2026-11-27", None], [2, 5, "2026-11-30", None]], premieres={"2": "2026-11-02"})
+    assert text(several) == "NEW EPISODES" and text(several, language="de") == "NEUE FOLGEN"
+    assert text(several, new_days=3) == "NEW EPISODE"  # the earlier one is 5 days old
     # A season whose first episode aired within the days: new season; the first season: a new show.
     season = show(recent=[[3, 1, "2026-11-29", None], [3, 2, "2026-11-29", None]], premieres={"3": "2026-11-29"})
     assert text(season) == "NEW SEASON" and text(season, language="de") == "NEUE STAFFEL"
@@ -57,12 +62,20 @@ def test_countdown():
     assert text(upcoming(2, 6, "2026-12-04"), language="de") == "NÄCHSTE FOLGE AM FREITAG"
     assert text(upcoming(2, 6, "2026-12-02")) == "NEXT EPISODE TODAY"
     assert text(upcoming(2, 6, "2026-12-03"), language="de") == "NÄCHSTE FOLGE MORGEN"
-    assert text(upcoming(2, 6, "2026-12-09")) == "NEXT EPISODE DEC 9"  # a week or more: the date
-    assert text(upcoming(3, 1, "2027-01-01")) == "RETURNS JAN 1"
+    # A week or more ahead: the date, in full, short or as numbers.
+    assert text(upcoming(2, 6, "2026-12-09")) == "NEXT EPISODE DECEMBER 9"
+    assert text(upcoming(2, 6, "2026-12-09"), dates="short") == "NEXT EPISODE DEC 9"
+    assert text(upcoming(2, 6, "2026-12-09"), dates="numeric") == "NEXT EPISODE 12/9"
+    assert text(upcoming(2, 6, "2026-12-09"), language="de") == "NÄCHSTE FOLGE AM 9. DEZEMBER"
+    assert text(upcoming(2, 6, "2026-12-09"), language="de", dates="short") == "NÄCHSTE FOLGE AM 9. DEZ."
+    assert text(upcoming(2, 6, "2026-12-09"), language="de", dates="numeric") == "NÄCHSTE FOLGE AM 9.12."
+    assert text(upcoming(2, 6, "2026-12-30"), language="de", dates="short") == "NÄCHSTE FOLGE AM 30. DEZ."
+    assert text(upcoming(2, 6, "2026-12-04"), dates="numeric") == "NEXT EPISODE FRIDAY"  # weekdays stay
+    assert text(upcoming(3, 1, "2027-01-01")) == "RETURNS JANUARY 1"
     assert text(upcoming(3, 1, "2027-01-01"), language="de") == "NEUE STAFFEL AM 1. JANUAR"
     assert text(upcoming(1, 1, "2026-12-05")) == "PREMIERES SATURDAY"
     assert text(upcoming(3, 1, "2027-01-02")) is None  # 31 days away
-    assert text(upcoming(3, 1, "2027-01-02"), countdown_days=60) == "RETURNS JAN 2"
+    assert text(upcoming(3, 1, "2027-01-02"), countdown_days=60) == "RETURNS JANUARY 2"
     assert text(upcoming(2, 6, "2026-12-01")) is None  # passed: the next run has newer dates
     assert text(upcoming(2, 6, "2026-12-04"), countdown=False) is None
     # New wins over the countdown, as long as it is new.
@@ -81,8 +94,9 @@ def test_movies_and_options():
     assert text({"type": "movie", "dates": {"released": "2026-12-10"}}) is None  # not out yet
     assert text({"type": "movie", "dates": '{"released": "2026-11-28"}'}) == "NEW RELEASE"  # as stored
     assert store.normalise(None)["status"] == {"on": False, "new": True, "finale": True, "countdown": True,
-                                               "new_days": 7, "countdown_days": 30, "language": "en", "size": "m"}
-    for bad in ({"new_days": 5}, {"countdown_days": 90}, {"language": "fr"}, {"size": "xl"}):
+                                               "new_days": 7, "countdown_days": 30, "language": "en",
+                                               "dates": "full", "size": "m"}
+    for bad in ({"new_days": 5}, {"countdown_days": 90}, {"language": "fr"}, {"dates": "long"}, {"size": "xl"}):
         with pytest.raises(store.ConfigError):
             store.normalise({"status": bad})
 
@@ -172,9 +186,17 @@ async def test_band_on_the_posters(shows):
     assert imaging.read_stamp_file(dune_file)["ov"] == "NEU ERSCHIENEN"
 
 
-async def test_page_and_new_day(shows, monkeypatch):
+@pytest.fixture
+def client(shows):
+    config.SCHEDULER = False
+    from app.main import create_app
+
+    with TestClient(create_app(), headers={"X-Programarr": "1"}) as test_client:
+        yield test_client
+
+
+def test_page_and_new_day(shows, client, monkeypatch):
     world = shows
-    client = TestClient(__import__("app.main", fromlist=["app"]).app, headers={"X-Programarr": "1"})
     view = client.get("/api/overlays/2").json()
     assert view["arr"] is True and view["arr_error"] is None and view["config"]["status"]["on"] is False
     assert db.get().scalar("SELECT dates FROM items WHERE key=?", (world.show,))  # asked for the previews
@@ -183,8 +205,9 @@ async def test_page_and_new_day(shows, monkeypatch):
     assert len(world.sonarr.calendar_asks) == asks  # again after 15 minutes
     body = {**view["config"], "status": {**view["config"]["status"], "on": True, "language": "de"}}
     saved = client.put("/api/overlays/2", json=body).json()
-    assert saved["config"]["status"]["language"] == "de"
+    assert saved["config"]["status"]["language"] == "de" and saved["running"]
     assert [sample["status"] for sample in saved["samples"]] == ["NEUE FOLGE"]
+    assert settled(client, "2")["summary"]["with_overlays"] == 1
     bad = {**body, "status": {**body["status"], "new_days": 5}}
     assert client.put("/api/overlays/2", json=bad).status_code == 422
     settings.set("sonarr_key", "")

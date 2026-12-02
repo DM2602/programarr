@@ -8,8 +8,9 @@ EPISODE FRIDAY" turns into "NEXT EPISODE TOMORROW", and a new episode is no long
 One band per poster; the first that applies wins:
   1. a season (or a show) whose first episode aired within the days set: NEW SEASON (NEW SHOW)
   2. the latest episode within those days is a season or series finale: SEASON FINALE, SERIES FINALE
-  3. any other episode within those days: NEW EPISODE
-  4. the next monitored episode within the countdown: NEXT EPISODE, or RETURNS for a season's first episode
+  3. other episodes within those days: NEW EPISODE, or NEW EPISODES for more than one
+  4. the next monitored episode within the countdown: NEXT EPISODE, or RETURNS for a season's first episode,
+     with TODAY, TOMORROW, the weekday, or the date in full, short or as numbers
 Only episodes that are there (a file in Sonarr) count as new. Movies: NEW RELEASE for the days after their
 digital or physical release.
 """
@@ -28,6 +29,7 @@ log = logging.getLogger("programarr.overlays")
 NEW_DAYS = (3, 7, 14, 30)
 COUNTDOWN_DAYS = (14, 30, 60)
 LANGUAGES = ("en", "de")
+DATES = ("full", "short", "numeric")  # December 9, Dec 9, 12/9; 9. Dezember, 9. Dez., 9.12.
 LOOK_BACK = max(NEW_DAYS) + 1  # days of Sonarr's calendar before today
 LOOK_AHEAD = max(COUNTDOWN_DAYS) + 1
 RECENT = 12  # episodes kept per show
@@ -35,21 +37,29 @@ VIEW_SECONDS = 15 * 60  # the Overlays page asks again after this; runs always a
 
 TEXTS = {
     "en": {
-        "new_episode": "NEW EPISODE", "new_season": "NEW SEASON", "new_show": "NEW SHOW",
-        "season_finale": "SEASON FINALE", "series_finale": "SERIES FINALE", "new_release": "NEW RELEASE",
+        "new_episode": "NEW EPISODE", "new_episodes": "NEW EPISODES", "new_season": "NEW SEASON",
+        "new_show": "NEW SHOW", "season_finale": "SEASON FINALE", "series_finale": "SERIES FINALE",
+        "new_release": "NEW RELEASE",
         "next_episode": "NEXT EPISODE {when}", "returns": "RETURNS {when}", "premieres": "PREMIERES {when}",
-        "today": "TODAY", "tomorrow": "TOMORROW", "weekday": "{day}", "date": "{month} {number}",
+        "today": "TODAY", "tomorrow": "TOMORROW", "weekday": "{day}",
+        "date": "{month} {number}", "numeric": "{month}/{number}",
         "weekdays": ("MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY", "SUNDAY"),
-        "months": ("JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"),
+        "months": ("JANUARY", "FEBRUARY", "MARCH", "APRIL", "MAY", "JUNE", "JULY", "AUGUST", "SEPTEMBER",
+                   "OCTOBER", "NOVEMBER", "DECEMBER"),
+        "short": ("JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"),
     },
     "de": {
-        "new_episode": "NEUE FOLGE", "new_season": "NEUE STAFFEL", "new_show": "NEUE SERIE",
-        "season_finale": "STAFFELFINALE", "series_finale": "SERIENFINALE", "new_release": "NEU ERSCHIENEN",
+        "new_episode": "NEUE FOLGE", "new_episodes": "NEUE FOLGEN", "new_season": "NEUE STAFFEL",
+        "new_show": "NEUE SERIE", "season_finale": "STAFFELFINALE", "series_finale": "SERIENFINALE",
+        "new_release": "NEU ERSCHIENEN",
         "next_episode": "NÄCHSTE FOLGE {when}", "returns": "NEUE STAFFEL {when}", "premieres": "START {when}",
-        "today": "HEUTE", "tomorrow": "MORGEN", "weekday": "AM {day}", "date": "AM {number}. {month}",
+        "today": "HEUTE", "tomorrow": "MORGEN", "weekday": "AM {day}",
+        "date": "AM {number}. {month}", "numeric": "AM {number}.{month}.",
         "weekdays": ("MONTAG", "DIENSTAG", "MITTWOCH", "DONNERSTAG", "FREITAG", "SAMSTAG", "SONNTAG"),
         "months": ("JANUAR", "FEBRUAR", "MÄRZ", "APRIL", "MAI", "JUNI", "JULI", "AUGUST", "SEPTEMBER",
                    "OKTOBER", "NOVEMBER", "DEZEMBER"),
+        "short": ("JAN.", "FEB.", "MÄRZ", "APR.", "MAI", "JUNI", "JULI", "AUG.", "SEPT.", "OKT.", "NOV.",
+                  "DEZ."),
     },
 }
 FINALES = ("season", "series")  # Sonarr also knows "midseason": shown as a new episode
@@ -171,8 +181,8 @@ def error(library_key: str) -> str | None:
 
 
 # -- what the band says --------------------------------------------------------------------------------------
-def when(day: dt.date, today: dt.date, language: str) -> str:
-    """TODAY, TOMORROW, the weekday within the week, else the date."""
+def when(day: dt.date, today: dt.date, language: str, dates: str = "full") -> str:
+    """TODAY, TOMORROW, the weekday within the week, else the date: full, short or as numbers."""
     texts = TEXTS[language]
     ahead = (day - today).days
     if ahead <= 0:
@@ -181,7 +191,10 @@ def when(day: dt.date, today: dt.date, language: str) -> str:
         return texts["tomorrow"]
     if ahead < 7:
         return texts["weekday"].format(day=texts["weekdays"][day.weekday()])
-    return texts["date"].format(month=texts["months"][day.month - 1], number=day.day)
+    if dates == "numeric":
+        return texts["numeric"].format(month=day.month, number=day.day)
+    months = texts["short" if dates == "short" else "months"]
+    return texts["date"].format(month=months[day.month - 1], number=day.day)
 
 
 def facts_of(item: dict) -> dict:
@@ -219,12 +232,12 @@ def label(item: dict, options: dict, day: dt.date | None = None) -> tuple[str, s
         if status["finale"] and finale in FINALES:
             return "finale", texts[f"{finale}_finale"]
         if status["new"]:
-            return "new", texts["new_episode"]
+            return "new", texts["new_episodes" if len(recent) > 1 else "new_episode"]
     upcoming = facts.get("next")
     if status["countdown"] and upcoming:
         season, number, day_text = upcoming[0], upcoming[1], upcoming[2]
         day = _day(day_text)
         if day and 0 <= (day - today).days <= status["countdown_days"]:
             key = "next_episode" if number != 1 else "premieres" if season == 1 else "returns"
-            return "countdown", texts[key].format(when=when(day, today, status["language"]))
+            return "countdown", texts[key].format(when=when(day, today, status["language"], status["dates"]))
     return None

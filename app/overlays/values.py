@@ -41,6 +41,19 @@ def rating(item: dict, source: str) -> float | None:
     return round(float(value) / 10, 1) if value else None
 
 
+def loaded(library_key: str) -> dict[str, bool]:
+    """Which values the library has had at least once; previews show no badge for the others yet."""
+    database = db.get()
+    rated = database.scalar(
+        "SELECT 1 FROM items i JOIN media_cache m ON m.kind=i.type AND m.tmdb_id=CAST(i.tmdb_id AS INTEGER) "
+        "WHERE i.library_key=? AND i.gone=0 AND m.scores IS NOT NULL LIMIT 1", (library_key,), None)
+    video = database.scalar("SELECT 1 FROM items WHERE library_key=? AND video_at IS NOT NULL LIMIT 1",
+                            (library_key,), None)
+    dates = database.scalar("SELECT 1 FROM items WHERE library_key=? AND dates_at IS NOT NULL LIMIT 1",
+                            (library_key,), None)
+    return {"rating": bool(rated), "quality": bool(video), "status": bool(dates)}
+
+
 def _int(value) -> int | None:
     try:
         return int(value) if value not in (None, "") else None
