@@ -405,6 +405,7 @@ def main() -> None:
     (root / "data").mkdir(parents=True, exist_ok=True)
     os.environ["PROGRAMARR_DATA_DIR"] = str(root / "data")
     os.environ.setdefault("PROGRAMARR_SCHEDULER", "0")
+    os.environ.setdefault("APP_AUTH", "off")  # the demo runs on 127.0.0.1 without a password
 
     from app import config, db, http, settings
     from tests.fakes.world import World

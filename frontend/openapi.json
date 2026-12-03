@@ -6004,6 +6004,10 @@
             "type": "boolean",
             "title": "Password Required"
           },
+          "password_missing": {
+            "type": "boolean",
+            "title": "Password Missing"
+          },
           "signed_in": {
             "type": "boolean",
             "title": "Signed In"
@@ -6016,6 +6020,7 @@
         "type": "object",
         "required": [
           "password_required",
+          "password_missing",
           "signed_in",
           "version"
         ],

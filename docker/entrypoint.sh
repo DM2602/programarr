@@ -12,8 +12,9 @@ if [ "$(id -u)" = "0" ]; then
   if ! getent passwd "$PUID" >/dev/null 2>&1; then
     useradd -o -u "$PUID" -g "$PGID" -d /data -s /usr/sbin/nologin programarr
   fi
-  chown "$PUID:$PGID" /data
-  find /data -maxdepth 2 \( ! -user "$PUID" -o ! -group "$PGID" \) -exec chown "$PUID:$PGID" {} + 2>/dev/null || true
+  # Everything under /data (posters in originals/, backup/, franchises/, cache/ lie deeper), so a changed
+  # PUID/PGID takes all files along. Only files with another owner are touched; -h leaves link targets alone.
+  find /data \( ! -user "$PUID" -o ! -group "$PGID" \) -exec chown -h "$PUID:$PGID" {} + 2>/dev/null || true
   exec gosu "$PUID:$PGID" "$@"
 fi
 exec "$@"

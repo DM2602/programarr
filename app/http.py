@@ -6,6 +6,7 @@ import ipaddress
 import socket
 from urllib.parse import urljoin, urlsplit
 
+import httpcore
 import httpx
 
 from .config import VERSION
@@ -52,12 +53,13 @@ def client(
     headers: dict | None = None,
     follow_redirects: bool = True,
     cookies: httpx.Cookies | dict | None = None,
+    transport: httpx.AsyncBaseTransport | None = None,
 ) -> httpx.AsyncClient:
     base_headers = {"User-Agent": USER_AGENT}
     if headers:
         base_headers.update(headers)
     return httpx.AsyncClient(
-        transport=_transport,
+        transport=_transport or transport,
         timeout=httpx.Timeout(timeout, connect=min(timeout, 15.0)),
         headers=base_headers,
         follow_redirects=follow_redirects,
@@ -79,7 +81,8 @@ async def read_limited(response: httpx.Response, limit: int = MAX_IMAGE_BYTES) -
 def _is_private(address: str) -> bool:
     ip = ipaddress.ip_address(address)
     return (
-        ip.is_private
+        not ip.is_global  # also the shared range 100.64.0.0/10 (carrier NAT, Tailscale)
+        or ip.is_private
         or ip.is_loopback
         or ip.is_link_local
         or ip.is_multicast
@@ -88,40 +91,76 @@ def _is_private(address: str) -> bool:
     )
 
 
-async def _check_host(host: str, port: int) -> None:
+PRIVATE_ADDRESS = "The address points into your own network. Allow private addresses under Settings › Sources."
+
+
+async def _public_address(host: str, port: int) -> str:
+    """The address to connect to; every address the name has must be public."""
     try:
         infos = await asyncio.to_thread(socket.getaddrinfo, host, port, 0, socket.SOCK_STREAM)
     except socket.gaierror as exc:
         raise FetchError(f"Cannot resolve address: {host}") from exc
-    for info in infos:
-        if _is_private(info[4][0]):
-            raise FetchError(
-                "The address points into your own network. Allow private addresses under Settings › Sources."
-            )
+    addresses = [info[4][0] for info in infos]
+    if not addresses:
+        raise FetchError(f"Cannot resolve address: {host}")
+    if any(_is_private(address) for address in addresses):
+        raise FetchError(PRIVATE_ADDRESS)
+    return addresses[0]
+
+
+class _PublicNetwork(httpcore.AsyncNetworkBackend):
+    """Connects only to public addresses. The name is looked up once and the connection goes to the address
+    that was checked, so a name answering differently the second time cannot lead into the own network."""
+
+    def __init__(self) -> None:
+        self._backend = httpcore.AnyIOBackend()
+
+    async def connect_tcp(self, host, port, timeout=None, local_address=None, socket_options=None):
+        address = await _public_address(host, port)
+        return await self._backend.connect_tcp(address, port, timeout=timeout, local_address=local_address,
+                                               socket_options=socket_options)
+
+    async def connect_unix_socket(self, path, timeout=None, socket_options=None):
+        raise FetchError("Only http and https addresses are allowed")
+
+    async def sleep(self, seconds: float) -> None:
+        await self._backend.sleep(seconds)
+
+
+def _public_transport() -> httpx.AsyncHTTPTransport:
+    transport = httpx.AsyncHTTPTransport()
+    # httpx takes no network backend of its own: the pool with the checking one replaces the default.
+    transport._pool = httpcore.AsyncConnectionPool(ssl_context=httpx.create_ssl_context(),
+                                                   network_backend=_PublicNetwork())
+    return transport
 
 
 async def fetch_public(url: str, allow_private: bool = False, max_redirects: int = 5) -> tuple[bytes, str]:
-    """Download an image from a URL the user pasted, checking every redirect hop."""
+    """Download an image from an address (pasted, or an agent's poster in Plex): at most 40 MB, every
+    redirect checked, private addresses only when allowed."""
     current = url.strip()
-    async with client(timeout=40.0, follow_redirects=False, headers={"User-Agent": BROWSER_UA}) as http:
+    guarded = not allow_private and _transport is None
+    async with client(timeout=40.0, follow_redirects=False, headers={"User-Agent": BROWSER_UA},
+                      transport=_public_transport() if guarded else None) as http:
         for _ in range(max_redirects + 1):
             parts = urlsplit(current)
             if parts.scheme not in ("http", "https") or not parts.hostname:
                 raise FetchError("Only http and https addresses are allowed")
             port = parts.port or (443 if parts.scheme == "https" else 80)
-            if not allow_private and _transport is None:
-                if port not in (80, 443):
-                    raise FetchError("Only the standard ports 80 and 443 are allowed")
-                await _check_host(parts.hostname, port)
-            async with http.stream("GET", current) as response:
-                if response.status_code in (301, 302, 303, 307, 308):
-                    location = response.headers.get("location")
-                    if not location:
-                        raise FetchError("Redirect without a target")
-                    current = urljoin(current, location)
-                    continue
-                if response.status_code >= 400:
-                    raise FetchError(f"Server returned {response.status_code}")
-                data = await read_limited(response)
-                return data, response.headers.get("content-type", "")
+            if guarded and port not in (80, 443):
+                raise FetchError("Only the standard ports 80 and 443 are allowed")
+            try:
+                async with http.stream("GET", current) as response:
+                    if response.status_code in (301, 302, 303, 307, 308):
+                        location = response.headers.get("location")
+                        if not location:
+                            raise FetchError("Redirect without a target")
+                        current = urljoin(current, location)
+                        continue
+                    if response.status_code >= 400:
+                        raise FetchError(f"Server returned {response.status_code}")
+                    data = await read_limited(response)
+                    return data, response.headers.get("content-type", "")
+            except httpx.HTTPError as exc:
+                raise FetchError(f"Cannot load image: {exc.__class__.__name__}") from exc
     raise FetchError("Too many redirects")

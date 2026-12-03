@@ -12,6 +12,8 @@ services:
       - UMASK=${UMASK:-002}
       - TZ=${TZ:-Europe/Zurich}
       - APP_PASSWORD=${APP_PASSWORD:-}
+      - APP_AUTH=${APP_AUTH:-}
+      - FORWARDED_ALLOW_IPS=${FORWARDED_ALLOW_IPS:-}
       - PROGRAMARR_LOG_LEVEL=${PROGRAMARR_LOG_LEVEL:-INFO}
     volumes:
       - ./data:/data

@@ -31,6 +31,36 @@ NOT_BUILT = """<!doctype html><html lang="en"><meta charset="utf-8"><title>Progr
 or use the Docker image. The API is at <a style="color:#a5b4fc" href="/api/docs">/api/docs</a>.</p></body></html>"""
 
 
+SESSION_COOKIE = "programarr_session"
+
+
+class SecureSessionCookie:
+    """The session cookie only travels over https when the page came over https, directly or through a
+    proxy in front (X-Forwarded-Proto from a trusted address). Over plain http in the home network it
+    must stay usable, so a fixed https_only does not fit."""
+
+    def __init__(self, app) -> None:
+        self.app = app
+
+    async def __call__(self, scope, receive, send) -> None:
+        if scope["type"] != "http" or scope.get("scheme") != "https":
+            await self.app(scope, receive, send)
+            return
+        prefix = f"{SESSION_COOKIE}=".encode()
+
+        async def send_secure(message) -> None:
+            if message["type"] == "http.response.start":
+                message = {**message, "headers": [
+                    (name, value + b"; secure")
+                    if name.lower() == b"set-cookie" and value.startswith(prefix) and b"secure" not in value.lower()
+                    else (name, value)
+                    for name, value in message.get("headers", [])
+                ]}
+            await send(message)
+
+        await self.app(scope, receive, send_secure)
+
+
 def setup_logging() -> None:
     root = logging.getLogger()
     if any(getattr(h, "_programarr", False) for h in root.handlers):
@@ -63,6 +93,8 @@ async def lifespan(app: FastAPI):
     flow_store.recover()
     jobs.runner.start(scheduler=config.SCHEDULER)
     logging.getLogger("programarr").info("Programarr %s started, data in %s", config.VERSION, config.DATA_DIR)
+    if config.password_missing():
+        logging.getLogger("programarr").warning("No APP_PASSWORD: the web app stays locked. %s.", auth.MISSING)
     yield
     await jobs.runner.stop()
 
@@ -89,9 +121,9 @@ def create_app() -> FastAPI:
         if request.method in CHANGING and is_api and not path.startswith("/api/hooks/") \
                 and request.headers.get("x-programarr") != "1":
             return JSONResponse({"detail": "Missing header X-Programarr: 1"}, status_code=403)
-        if config.APP_PASSWORD and path.startswith(PROTECTED) and not path.startswith(OPEN_API) \
-                and not auth.signed_in(request):
-            return JSONResponse({"detail": "Sign in required"}, status_code=401)
+        if path.startswith(PROTECTED) and not path.startswith(OPEN_API) and not auth.signed_in(request):
+            detail = auth.MISSING if config.password_missing() else "Sign in required"
+            return JSONResponse({"detail": detail}, status_code=401)
         response = await call_next(request)
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
         response.headers.setdefault("Referrer-Policy", "same-origin")
@@ -100,8 +132,9 @@ def create_app() -> FastAPI:
         return response
 
     # Added after the guard, so the session is available inside it.
-    app.add_middleware(SessionMiddleware, secret_key=config.secret_key(), session_cookie="programarr_session",
+    app.add_middleware(SessionMiddleware, secret_key=config.secret_key(), session_cookie=SESSION_COOKIE,
                        max_age=30 * 86400, same_site="lax")
+    app.add_middleware(SecureSessionCookie)  # outside the session middleware, to see its cookie
 
     @app.exception_handler(HTTPException)
     async def http_error(request: Request, exc: HTTPException):

@@ -14,7 +14,7 @@ from Radarr).
 ## Run with Docker
 
 ```sh
-cp .env.example .env      # set MEDIA_PATH, PUID/PGID, optionally APP_PASSWORD
+cp .env.example .env      # set MEDIA_PATH, PUID/PGID and APP_PASSWORD (or APP_AUTH=off, see Access)
 docker compose up -d --build
 ```
 
@@ -56,9 +56,16 @@ a sync every few hours is enough.
 
 ### Access
 
-- `APP_PASSWORD` set: the web app asks for it.
-- Not set: put Programarr behind a proxy with sign-in (e.g. Pangolin SSO).
+- `APP_PASSWORD` set: the web app asks for it. The session cookie is only sent over https when the page
+  came over https.
+- Not set: the web app stays locked and asks for `APP_PASSWORD`.
+- `APP_AUTH=off`: no sign-in at all. Only behind a proxy with its own sign-in (e.g. Pangolin SSO), as
+  anyone who reaches the port can then add titles to Radarr and Sonarr or delete collections.
 - Webhooks (`/api/hooks/…`) are protected by their token and need an exception in the proxy.
+- `X-Forwarded-Proto` and `X-Forwarded-For` count from the own machine and private networks (a proxy at
+  home, Docker, Pangolin's Newt). `FORWARDED_ALLOW_IPS` sets other addresses or networks.
+- Images from addresses (pasted, or an agent's poster in Plex) are at most 40 MB and come from public
+  addresses only, every redirect included, unless Settings › Sources allows private addresses.
 
 ### Lists
 

@@ -60,6 +60,7 @@ def start_server(data_root: Path):
         raise SystemExit("The web app is not built: cd frontend && npm run build")
     config.set_data_dir(data_root / "data")
     config.SCHEDULER = False
+    config.APP_AUTH = "off"
     config.ensure_dirs()
     db.init(data_root / "data" / "programarr.db")
     settings.reset_cache()
@@ -915,6 +916,20 @@ def run_browser(world, keep: bool, shots: Path | None) -> int:
                 broken = page.locator("img").evaluate_all("els => els.filter(e => e.complete && e.naturalWidth === 0).map(e => e.src)")
                 assert not broken, (target, broken)
         steps.ok(f"All links of the main pages work ({len(visited)} pages)", page)
+
+        # 43
+        from app import config
+
+        config.APP_AUTH = ""  # no password and sign-in not switched off: locked
+        goto(page, "/collections")
+        page.wait_for_url(re.compile(r".*/login\?next=%2Fcollections$"))
+        hint = page.locator("[data-password-missing]")
+        hint.wait_for()
+        assert "APP_PASSWORD" in hint.inner_text() and "APP_AUTH=off" in hint.inner_text()
+        assert page.locator("input[type=password]").count() == 0
+        assert page.request.get(BASE + "/api/status").status == 401
+        config.APP_AUTH = "off"
+        steps.ok("Without APP_PASSWORD the app stays locked and names the setting", page)
 
         assert not errors, errors
         browser.close()

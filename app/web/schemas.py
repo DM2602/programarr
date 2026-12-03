@@ -113,6 +113,7 @@ class Status(Model):
 # -- auth --------------------------------------------------------------------------
 class AuthState(Model):
     password_required: bool
+    password_missing: bool  # sign-in is on, but APP_PASSWORD is not set
     signed_in: bool
     version: str
 

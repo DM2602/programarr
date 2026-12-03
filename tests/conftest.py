@@ -4,6 +4,8 @@ from app import config, db, http, settings
 from app.arr import library as arr_library
 from tests.fakes.world import World
 
+config.APP_AUTH = "off"  # tests about signing in set APP_PASSWORD or APP_AUTH themselves
+
 
 @pytest.fixture
 def world(tmp_path):
