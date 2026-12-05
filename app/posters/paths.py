@@ -321,15 +321,17 @@ def archive_dir(slot_id: str) -> Path:
     return config.DATA_DIR / "archive" / safe_name(slot_id.replace(":", "_"))
 
 
-def archive(path: Path, slot_id: str, move: bool) -> Path:
-    """Keep a copy of a poster file before it is replaced (move=True removes the original)."""
+def archive(path: Path, slot_id: str, move: bool, source: Path | None = None) -> Path:
+    """Keep a copy of a poster file before it is replaced (move=True removes the original). With source
+    the copy holds that file's contents under the name of path (a poster's clean original rather than
+    the file with overlays)."""
     folder = archive_dir(slot_id)
     folder.mkdir(parents=True, exist_ok=True)
     stamp = time.strftime("%Y%m%d-%H%M%S")
     dest = folder / f"{stamp}-{uuid.uuid4().hex[:4]}__{path.name}"
     try:
         # Contents only: file metadata from network shares cannot always be copied.
-        shutil.copyfile(path, dest)
+        shutil.copyfile(source or path, dest)
         if move:
             path.unlink()
     except OSError as exc:

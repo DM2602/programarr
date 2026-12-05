@@ -58,6 +58,8 @@ class FakePlex:
         self.transcode_composites = True  # False: the photo transcoder fails for composites
         self.up = True
         self.read_local_on_refresh = True
+        self.video_filters = {"resolution", "hdr", "dovi"}  # without "dovi": a Plex before 1.41.6
+        self.episode_prefix: bool | None = None  # True/False: episodes filtered only with/without "episode."
         (self.media_root / "movies").mkdir(parents=True, exist_ok=True)
         (self.media_root / "tv").mkdir(parents=True, exist_ok=True)
         self.app = self._make_app()
@@ -87,8 +89,20 @@ class FakePlex:
             "ratingKey": key, "type": "movie", "title": title, "year": year, "section": "1",
             "guids": guids, "file": plex_file, "addedAt": now, "updatedAt": now, "locked": set(),
             "agent_poster": f"https://tmdb-images.test/agent/{key}.jpg", "selected": "agent", "local": None,
+            "video": {"resolution": "1080", "hdr": False, "dovi": False},
         }
         return key
+
+    def set_video(self, key: str, resolution: str | None = None, hdr: bool | None = None,
+                  dovi: bool | None = None) -> None:
+        """Video details of a movie, or of every episode of a show."""
+        targets = [self.items[key]] if self.items.get(key, {}).get("type") == "movie" else \
+            [e for e in self.episodes.values() if e["show"] == key] or [self.episodes[key]]
+        for target in targets:
+            video = target["video"]
+            for name, value in (("resolution", resolution), ("hdr", hdr), ("dovi", dovi)):
+                if value is not None:
+                    video[name] = value
 
     def add_show(self, title: str, year: int, tmdb: str | None, tvdb: str | None = None,
                  seasons: list[int] = (1, 2), season_dir: str = "Season {n:02d}", folder: str | None = None) -> str:
@@ -124,7 +138,8 @@ class FakePlex:
             file = f"{folder}/{show['title']} - S{number:02d}E{episode:02d}.mkv"
             self.local(file).write_bytes(b"video")
             self.episodes[ep_key] = {"ratingKey": ep_key, "show": show_key, "season": key, "parentIndex": number,
-                                     "index": episode, "file": file}
+                                     "index": episode, "file": file,
+                                     "video": {"resolution": "1080", "hdr": False, "dovi": False}}
         show["updatedAt"] = now
         return key
 
@@ -362,7 +377,7 @@ class FakePlex:
             "title": item["title"], "year": item["year"], "addedAt": item["addedAt"], "updatedAt": item["updatedAt"],
             "thumb": self._thumb(item["ratingKey"]), "Guid": item["guids"],
             "guid": f"plex://movie/{item['ratingKey']}",
-            "Media": [{"Part": [{"file": item["file"]}]}],
+            "Media": [{"videoResolution": item["video"]["resolution"], "Part": [{"file": item["file"]}]}],
         }
         if details:
             data["Field"] = self._fields(item)
@@ -374,6 +389,7 @@ class FakePlex:
             "title": item["title"], "year": item["year"], "addedAt": item["addedAt"], "updatedAt": item["updatedAt"],
             "thumb": self._thumb(item["ratingKey"]), "Guid": item["guids"],
             "guid": f"plex://show/{item['ratingKey']}",
+            "leafCount": sum(1 for e in self.episodes.values() if e["show"] == item["ratingKey"]),
         }
         if details:
             data["Location"] = [{"path": item["location"]}]
@@ -437,18 +453,44 @@ class FakePlex:
                 for key, s in plex.sections.items()
             ])
 
+        def video_filter(params) -> tuple[dict, str | None]:
+            """Plex' own filters on video details; unknown ones are ignored, as Plex does."""
+            wanted, refused = {}, None
+            for param, value in params.items():
+                name = param.removeprefix("episode.")
+                if name not in ("resolution", "hdr", "dovi"):
+                    continue
+                if name not in plex.video_filters:
+                    continue  # this Plex does not know the filter and lists everything
+                if param.startswith("episode.") != plex.episode_prefix and plex.episode_prefix is not None:
+                    refused = param
+                wanted[name] = value if name == "resolution" else value == "1"
+            return wanted, refused
+
+        def matches(video: dict, wanted: dict) -> bool:
+            return all(video[name] == value for name, value in wanted.items())
+
         @app.get("/library/sections/{section}/all")
         async def section_all(section: str, request: Request):
             kind = int(request.query_params.get("type", "0"))
             start = int(request.query_params.get("X-Plex-Container-Start", "0"))
             size = int(request.query_params.get("X-Plex-Container-Size", "50"))
+            wanted, refused = video_filter(request.query_params)
             if kind == 1:
-                rows = [plex._movie_json(i) for i in plex.items.values() if i["section"] == section and i["type"] == "movie"]
+                rows = [plex._movie_json(i) for i in plex.items.values() if i["section"] == section
+                        and i["type"] == "movie" and matches(i["video"], wanted)]
             elif kind == 2:
                 rows = [plex._show_json(i) for i in plex.items.values() if i["section"] == section and i["type"] == "show"]
             elif kind == 3:
                 rows = [plex._season_json(k) for k, s in plex.seasons.items()
                         if s["show"] in plex.items and plex.items[s["show"]]["section"] == section]
+            elif kind == 4:
+                if refused:
+                    return Response(status_code=400)
+                rows = [{"ratingKey": e["ratingKey"], "type": "episode", "grandparentRatingKey": e["show"],
+                         "Media": [{"videoResolution": e["video"]["resolution"]}]}
+                        for e in plex.episodes.values()
+                        if plex.items[e["show"]]["section"] == section and matches(e["video"], wanted)]
             else:
                 rows = []
             return container(size=len(rows[start:start + size]), totalSize=len(rows), Metadata=rows[start:start + size])

@@ -92,12 +92,21 @@ def save_bytes(item: dict, kind: str, season: int | None, data: bytes, ext: str)
 
 
 def save_file(item: dict, slot: dict) -> bool:
-    """A file found in the folder (written by anyone); its hash is known from the scan."""
+    """A file found in the folder (written by anyone); its hash is known from the scan. A poster with
+    overlays is backed up as its clean original, so a restore draws them afresh."""
+    # Late import: overlays write posters through apply, which backs them up here.
+    from ..overlays import store as overlays
+
     folder = title_dir(item)
     path = Path(slot["file"]) if slot.get("file") else None
     if folder is None or path is None or not slot.get("file_sha1"):
         return False
     kind, _, season = parse_slot_id(slot["id"])
+    drawn = overlays.in_place(slot["id"])
+    if drawn:
+        original = Path(drawn["original"])
+        return _store(folder, slot_name(kind, season), drawn["original_sha1"], original.suffix.lower(),
+                      lambda p: shutil.copyfile(original, p))
     return _store(folder, slot_name(kind, season), slot["file_sha1"], path.suffix.lower(),
                   lambda p: shutil.copyfile(path, p))
 

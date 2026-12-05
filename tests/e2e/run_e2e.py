@@ -18,13 +18,14 @@ import tempfile
 import threading
 import time
 from pathlib import Path
+from urllib.parse import parse_qs, urlparse
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
 PORT = 8795
 BASE = f"http://127.0.0.1:{PORT}"
-MAIN_PAGES = ("/", "/library", "/review", "/pending", "/match", "/history", "/lists", "/lists/matches",
+MAIN_PAGES = ("/", "/library", "/review", "/pending", "/match", "/overlays", "/history", "/lists", "/lists/matches",
               "/lists/exclusions", "/flows", "/flows/history", "/collections", "/collections?tab=franchises",
               "/collections?tab=other", "/collections/queue", "/logs", "/settings/plex", "/settings/lists", "/settings/services")
 
@@ -799,6 +800,50 @@ def run_browser(world, keep: bool, shots: Path | None) -> int:
         steps.ok("Collections tab: Science Fiction featured; shown on weekends only", page)
 
         # 37
+        from app import imaging
+        from app.overlays import engine as overlay_engine
+        from app.overlays import store as overlay_store
+
+        def overlay_jobs() -> int:
+            return db.get().scalar("SELECT COUNT(*) FROM jobs WHERE kind='overlays-1' AND status IN ('queued','running')")
+
+        titles = {item["title"]: key for key, item in world.plex.items.items()}
+        dune_file = Path(db.get().scalar("SELECT file FROM slots WHERE id=?", (f"m:{titles['Dune']}",)))
+        goto(page, "/overlays")
+        page.wait_for_selector("[data-overlay-previews] img")
+        assert page.locator("[data-overlay-mode]").get_attribute("data-overlay-mode") == "dry_run"
+        tile = page.locator("[data-overlay-previews] li[data-title='Dune'] img")
+        wait_for(lambda: tile.evaluate("img => img.complete && img.naturalWidth") == 400, what="the Dune preview")
+        page.click("[data-info='Plex posters to save']")
+        page.wait_for_selector("[role=dialog]:has-text('saves the poster shown in Plex')")
+        page.keyboard.press("Escape")
+        page.wait_for_selector("[role=dialog]", state="detached")
+        page.select_option("#overlay-source", "imdb")
+        page.locator("[data-overlay=rating] [data-corner=br]").click()
+        def drawn_with() -> dict:
+            return json.loads(parse_qs(urlparse(tile.get_attribute("src")).query)["o"][0])
+
+        assert drawn_with()["rating"] == {"on": True, "source": "imdb", "corner": "br", "size": "m"}
+        page.locator("[data-overlay-dovi] label").click()
+        wait_for(lambda: drawn_with()["quality"]["dovi"] is False, what="Dolby Vision off in the preview")
+        page.click("[data-action=save-order]")
+        wait_for(lambda: overlay_store.library("1")["config"]["rating"]["source"] == "imdb", what="saved options")
+        assert overlay_store.library("1")["config"]["quality"]["dovi"] is False
+        assert "ov" not in (imaging.read_stamp_file(dune_file) or {})  # dry run: nothing written
+        page.click("[data-action=go-live]")
+        page.click("[role=dialog] button[type=submit]")
+        wait_for(lambda: overlay_store.library("1")["mode"] == "live" and not overlay_jobs(), what="overlays drawn")
+        assert imaging.read_stamp_file(dune_file)["ov"] == "8.0 IMDb, 4K HDR"
+        assert overlay_engine.drawn_count("1") >= 4
+        page.wait_for_selector("[data-overlay-mode=live]")
+        page.click("[data-action=remove-overlays]")
+        page.click("[role=dialog] button[type=submit]")
+        wait_for(lambda: overlay_store.library("1")["mode"] == "dry_run" and not overlay_jobs(), what="overlays removed")
+        assert overlay_engine.drawn_count("1") == 0 and "ov" not in (imaging.read_stamp_file(dune_file) or {})
+        page.wait_for_selector("[data-overlay-mode=dry_run]")
+        steps.ok("Overlays: previews, info, IMDb bottom right, Dolby Vision as HDR, live on the posters, removed again", page)
+
+        # 38
         visited: set[str] = set()
         for path in MAIN_PAGES:
             goto(page, path)

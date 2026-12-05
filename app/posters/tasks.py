@@ -8,6 +8,7 @@ from . import apply, auto, backup, binding, catalog, detect, library, paths, rev
 from .. import cache, config, db, jobs, notify, settings
 from ..collections import franchises
 from ..collections import sync as collection_sync
+from ..overlays import engine as overlays
 from .apply import Assignment
 from ..plex import Plex, PlexError
 from .sources.base import ImageRef, PosterSet, SourceError, parse_slot_id
@@ -138,6 +139,11 @@ async def sync_and_process(full_scan: bool = False) -> dict:
     except Exception as exc:  # noqa: BLE001 - franchise posters wait for the next sync
         log.exception("Franchises")
         event("error", "collections", f"Franchise posters: {exc}")
+    try:
+        summary["overlays"] = await overlays.refresh_live()
+    except Exception as exc:  # noqa: BLE001 - overlays wait for the next sync
+        log.exception("Overlays")
+        event("error", "overlays", f"Overlays: {exc}")
     return summary
 
 

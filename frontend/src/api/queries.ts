@@ -375,3 +375,16 @@ export function useCollectionTpdbPosters(id: number, url: string | null) {
     staleTime: 5 * 60_000,
   });
 }
+
+export function useOverlayLibraries() {
+  return useQuery({ queryKey: ["overlays"], queryFn: () => unwrap(api.GET("/api/overlays")) });
+}
+
+export function useOverlayView(libraryKey: string, seed: number) {
+  return useQuery({
+    queryKey: ["overlays", libraryKey, seed],
+    queryFn: () => unwrap(api.GET("/api/overlays/{library_key}", { params: { path: { library_key: libraryKey }, query: { seed } } })),
+    enabled: !!libraryKey,
+    placeholderData: keepPreviousData,
+  });
+}

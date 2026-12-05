@@ -7,6 +7,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .. import db, imaging, settings
+from ..overlays import engine as overlay_engine
+from ..overlays import store as overlay_store
 from . import backup, library, paths, sources
 from ..jobs import runner
 from ..plex import TYPE_MOVIE, TYPE_SEASON, TYPE_SHOW, Plex, PlexError, locked_fields
@@ -98,15 +100,21 @@ async def _write_one(item: dict, assignment: Assignment, origin: str, mode: str,
             "t": db.now(),
         }
         stamped = imaging.stamp(prepared.data, prepared.ext, {k: v for k, v in info.items() if v is not None})
+        # Movie and show posters of a live library carry overlays; the clean poster is kept as original.
+        overlay = overlay_engine.for_write(item, kind)
+        written = stamped
+        if overlay:
+            written = await asyncio.to_thread(overlay_engine.compose, stamped, prepared.ext, overlay[0], overlay[1],
+                                              hashlib.sha1(stamped).hexdigest())
         archived: list[str] = []
         if target.exists():
-            archived.append(str(paths.archive(target, slot, move=False)))
+            archived.append(str(paths.archive(target, slot, move=False, source=overlay_store.original_in_place(slot))))
         if settings.get("conflicts") == "archive":
             for other in paths.conflicts(place, target):
                 archived.append(str(paths.archive(other, slot, move=True)))
-        paths.write_atomic(target, stamped)
+        paths.write_atomic(target, written)
         stat = target.stat()
-        sha1 = hashlib.sha1(stamped).hexdigest()
+        sha1 = hashlib.sha1(written).hexdigest()
         source = info["src"]
         database.update(
             "slots",
@@ -138,12 +146,18 @@ async def _write_one(item: dict, assignment: Assignment, origin: str, mode: str,
              ref.set_key, info["img"] if local_copy else ref.image_id, ref.designer, origin,
              note or (f"{len(archived) - 1} more file(s) archived" if len(archived) > 1 else None)),
         )
-        backup.save_bytes(item, kind, season, stamped, target.suffix.lower())
+        backup.save_bytes(item, kind, season, stamped, target.suffix.lower())  # the clean poster
         try:
             hashes = await asyncio.to_thread(imaging.hashes, prepared.data)
             database.upsert("hashes", ("key",), {"key": f"file:{sha1}", **hashes, "at": db.now()})
         except imaging.ImageError:
             pass
+        if overlay:
+            original, original_sha1 = overlay_store.keep_original(item, stamped, target.suffix.lower())
+            overlay_store.record(slot, item["key"], original, original_sha1, sha1,
+                                 overlay_engine.inputs_of(original_sha1, overlay[0]), overlay[1])
+        else:
+            overlay_store.forget(slot)  # a clean poster replaced one with overlays
         paths.prune_archive(slot, int(settings.get("archive_keep") or 0))
         return Outcome(slot, True, f"Saved as {target.name}", str(target), prepared.data)
     except (SourceError, imaging.ImageError, paths.PathError) as exc:
@@ -374,8 +388,11 @@ async def remove_file(item_key: str, slot: str) -> str:
         files = paths.existing(place)
         if not files:
             return "No file"
-        archived = [str(paths.archive(path, slot, move=True)) for path in files]
+        clean = overlay_store.original_in_place(slot)
+        archived = [str(paths.archive(path, slot, move=True, source=clean if index == 0 else None))
+                    for index, path in enumerate(files)]
         backup.drop(item, kind, season)  # removed on purpose: the backup must not bring it back
+        overlay_store.forget(slot)
         database.update("slots", "id", slot, {
             "file": None, "file_sha1": None, "file_size": None, "file_mtime": None, "source": None,
             "set_key": None, "image_id": None, "designer": None, "mode": "manual", "written_sha1": None,

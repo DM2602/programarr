@@ -10,7 +10,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Iterable
 
-SCHEMA_VERSION = 8
+SCHEMA_VERSION = 9
 
 SCHEMA_V1 = """
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -310,6 +310,34 @@ ALTER TABLE collections ADD COLUMN active INTEGER NOT NULL DEFAULT 1;  -- the da
 ALTER TABLE collections ADD COLUMN sort_title TEXT;  -- the sort title set in Plex, NULL = Plex' own
 """
 
+SCHEMA_V9 = """
+CREATE TABLE IF NOT EXISTS overlay_libraries (
+  library_key TEXT PRIMARY KEY,
+  mode TEXT NOT NULL DEFAULT 'dry_run' CHECK (mode IN ('dry_run','live')),
+  config TEXT NOT NULL,  -- JSON: the overlays drawn, each with corner and size, the rating with its source
+  changed_at INTEGER, run_at INTEGER, live_at INTEGER,
+  summary TEXT,  -- JSON: counts of the last run
+  error TEXT
+);
+
+CREATE TABLE IF NOT EXISTS overlay_state (
+  slot_id TEXT PRIMARY KEY,  -- poster slot whose file carries overlays (movie and show posters)
+  item_key TEXT NOT NULL,
+  original TEXT NOT NULL,  -- the clean poster, under /data/originals
+  original_sha1 TEXT NOT NULL,
+  drawn_sha1 TEXT,  -- the file written to the folder
+  inputs TEXT,  -- checksum of the original, the values and the options drawn
+  drawn TEXT,  -- JSON: what is on the poster
+  drawn_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS overlay_state_item ON overlay_state (item_key);
+
+ALTER TABLE media_cache ADD COLUMN scores TEXT;  -- JSON: MDBList score and each source's score, 0-100
+ALTER TABLE items ADD COLUMN video TEXT;  -- '4k,hdr,dovi' as far as Plex knows, '' none, NULL not asked yet
+ALTER TABLE items ADD COLUMN video_at INTEGER;
+ALTER TABLE items ADD COLUMN episodes INTEGER;  -- shows: episodes in Plex
+"""
+
 
 class Database:
     def __init__(self, path: Path):
@@ -356,6 +384,8 @@ class Database:
                 script += SCHEMA_V7
             if current < 8:
                 script += SCHEMA_V8
+            if current < 9:
+                script += SCHEMA_V9
             # executescript commits on its own, so the whole migration is one script.
             self.conn.executescript(f"BEGIN;\n{script}\nPRAGMA user_version={SCHEMA_VERSION};\nCOMMIT;")
 

@@ -6,6 +6,7 @@ from pathlib import Path
 
 from . import binding, catalog, reviews, sources, status
 from .. import db, imaging, jobs, notify, settings
+from ..overlays import store as overlays
 from .sources.base import ImageRef, PosterSet, SourceError, slot_id
 from ..util import event
 
@@ -26,8 +27,9 @@ async def _local_hashes(item: dict) -> dict[str, dict]:
         if row:
             result[slot["id"]] = row
             continue
+        drawn = overlays.in_place(slot["id"])  # a poster with overlays: compare its clean original
         try:
-            data = await asyncio.to_thread(Path(slot["file"]).read_bytes)
+            data = await asyncio.to_thread(Path(drawn["original"] if drawn else slot["file"]).read_bytes)
             hashes = await asyncio.to_thread(imaging.hashes, data)
         except (OSError, imaging.ImageError):
             continue

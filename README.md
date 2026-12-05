@@ -4,10 +4,11 @@ Self-hosted companion for Plex: posters, content flows, collections and the home
 Plex stays the source of truth. Posters of titles are written as files next to the media ("Use local
 assets"), nothing is uploaded to or locked in Plex; collections have no folder, their posters are uploaded.
 
-Status: phase 4b. Posters (formerly Litfass), list sources (FlixPatrol, MDBList, TMDB, Trakt, awards) matched
+Status: phase 5a. Posters (formerly Litfass), list sources (FlixPatrol, MDBList, TMDB, Trakt, awards) matched
 to TMDB with a match log, corrections and exclusions, flows that hand list titles to Radarr and Sonarr,
-collections kept by flows (replacing Kometa's list, genre, decade and award collections), and the order
-of the rows on Home, with rotation and dates for collections. Overlays follow in phase 5.
+collections kept by flows (replacing Kometa's list, genre, decade and award collections), the order of
+the rows on Home, with rotation and dates for collections, and poster overlays (a rating badge, 4K, HDR
+and Dolby Vision). Status and countdown overlays follow in phase 5b.
 
 ## Run with Docker
 
@@ -170,6 +171,30 @@ franchise poster at once. On a franchise's page the name (with line breaks), the
 before Apply asks first. A franchise whose poster was chosen or uploaded in Plex keeps it, and so does one
 whose poster is changed in Plex later; Apply sets the poster from here again.
 
+### Overlays
+
+Posters › Overlays draws on the movie and show posters of a library, as files in the folder like every
+other poster (season posters stay as they are):
+
+- Rating: one value in the top left corner, as mdblistarr does it, from MDBList: the MDBList score, IMDb,
+  TMDB, Trakt, Letterboxd or Rotten Tomatoes. It shows on a scale of 10 with one decimal (MDBList's 0-100
+  scores divided by 10, IMDb as IMDb shows it), green from 7.0, amber from 5.0, red below. Needs an
+  MDBList API key; ratings are asked again after the days set under Settings › Lists.
+- 4K, HDR and Dolby Vision (DV), as Plex knows them from its own filters; a show counts when most of its
+  episodes do. Plex Media Server before 1.41.6 has no Dolby Vision filter: then DV is left out. With
+  "Dolby Vision as DV" off, Dolby Vision titles show HDR.
+
+Each sits in a corner, small, medium or large; two in the same corner stack. Plex shows posters at 2:3
+and crops other shapes to the middle, so size and distance to the edges follow that middle part: a wider
+or taller poster shows its badges like every other. A library starts in dry run:
+the previews on real posters and the counts show what would change, nothing is written. Go live writes
+the overlays; the clean posters are kept under `/data/originals` (by TMDB, TVDB or IMDb ID, like the
+backup) and come back with Remove overlays. A title without a poster file first gets the poster Plex
+shows as file, so it can carry overlays. Live, every sync draws new titles and posters whose values
+changed; a poster Programarr writes (a set, a choice in Plex, a restore) gets its overlays right away, a
+file replaced by hand becomes the new original, and a poster removed on purpose stays removed. The
+backup, the archive and Match existing work with the clean posters.
+
 ### Dashboard
 
 To do (Review, pending seasons, posters Plex does not show, unresolved matches, failed flows, franchise
@@ -180,7 +205,8 @@ recent jobs.
 
 ### Data
 
-Database, archive, poster backup and logs live in `/data` (`./data` in the compose file). Back up that folder.
+Database, archive, poster backup, the clean originals of posters with overlays and logs live in `/data`
+(`./data` in the compose file). Back up that folder.
 
 ## Development
 

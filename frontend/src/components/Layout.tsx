@@ -12,6 +12,7 @@ import {
   LinkIcon,
   MagnifyingGlassIcon,
   NoSymbolIcon,
+  PaintBrushIcon,
   QueueListIcon,
   TvIcon,
   RectangleStackIcon,
@@ -65,6 +66,7 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
     { to: "/review", label: "Review", icon: InboxStackIcon, count: counts?.review },
     { to: "/pending", label: "Pending", icon: ClockIcon, count: counts?.pending },
     { to: "/match", label: "Match existing", icon: LinkIcon },
+    { to: "/overlays", label: "Overlays", icon: PaintBrushIcon },
     { to: "/history", label: "History", icon: ArchiveBoxIcon },
   ];
   const lists: NavItem[] = [

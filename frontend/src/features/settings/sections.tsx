@@ -174,7 +174,7 @@ export function ListsSection({ view }: { view: View }) {
   const form = useSettingsForm(view.values);
   return (
     <SettingsForm form={form}>
-      <SettingsSection title="MDBList" description="Ratings for all list titles, and MDBList lists.">
+      <SettingsSection title="MDBList" description="Ratings for list titles and the rating overlay, and MDBList lists.">
         <SecretField form={form} name="mdblist_key" label="API key" hint="mdblist.com › Preferences" />
         <TestButton what="mdblist" label="Check key" body={() => ({ value: typed(form, "mdblist_key") })} />
       </SettingsSection>

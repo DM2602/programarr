@@ -168,7 +168,9 @@ class FakeMdblist:
         self.calls: list[str] = []
         self.lists: dict[str, dict] = {}  # "user/slug" -> {"movies": [...], "shows": [...]}
         self.names: dict[str, str] = {"dominik/netflix-ch": "Netflix CH"}  # list titles
-        self.ratings: dict[str, dict] = {}  # "movie:603" -> {"imdb": (7.5, 1200), "tomatoes": 88, "popcorn": 91}
+        # "movie:603" -> {"imdb": (7.5, 1200), "tomatoes": 88, "popcorn": 91}; optional "score" (MDBList's own)
+        # and "tmdb", "trakt", "letterboxd" (their scores, 0-100)
+        self.ratings: dict[str, dict] = {}
         self.tvdb: dict[int, int] = {}  # TMDB show id -> the TVDB id MDBList knows
         self.app = self._make_app()
 
@@ -184,9 +186,15 @@ class FakeMdblist:
             ratings.append({"source": "tomatoes", "value": values["tomatoes"], "score": values["tomatoes"], "votes": 50})
         if "popcorn" in values:
             ratings.append({"source": "popcorn", "value": values["popcorn"], "score": values["popcorn"], "votes": 900})
+        for source in ("tmdb", "trakt"):
+            if source in values:
+                ratings.append({"source": source, "value": values[source], "score": values[source], "votes": 300})
+        if "letterboxd" in values:  # Letterboxd rates out of 5
+            ratings.append({"source": "letterboxd", "value": round(values["letterboxd"] / 20, 1),
+                            "score": values["letterboxd"], "votes": 2000})
         ratings.append({"source": "metacritic", "value": None, "score": None, "votes": None})
         ids = {"tmdb": tmdb_id, "imdb": None, "tvdb": self.tvdb.get(tmdb_id) if kind == "show" else None}
-        return {"title": "x", "type": kind, "ids": ids, "ratings": ratings}
+        return {"title": "x", "type": kind, "ids": ids, "ratings": ratings, "score": values.get("score", 0)}
 
     def _make_app(self) -> FastAPI:
         app = FastAPI()

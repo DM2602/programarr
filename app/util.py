@@ -61,6 +61,11 @@ def season_from_label(text: str | None) -> int | None:
     return None
 
 
+def plural(count: int, one: str, many: str) -> str:
+    """'1 poster', '3 posters', with thousands separated (1,204)."""
+    return f"{count:,} {one if count == 1 else many}"
+
+
 def safe_name(text: str, limit: int = 80) -> str:
     text = fold(text)
     text = re.sub(r"[^a-z0-9._-]+", "-", text).strip("-")

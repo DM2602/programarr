@@ -108,6 +108,39 @@ async def build(world) -> None:
     await build_collections(world)
     build_awards(world)
     await build_home(world)
+    await build_overlays(world)
+
+
+async def build_overlays(world) -> None:
+    """Ratings on MDBList and video details in Plex for the overlays; both libraries in dry run."""
+    from app import db
+    from app.overlays import engine
+
+    world.mdblist.ratings.update({
+        "movie:438631": {"imdb": (8.0, 950000), "score": 79, "tomatoes": 83, "popcorn": 90, "tmdb": 78, "trakt": 81,
+                         "letterboxd": 78},
+        "movie:693134": {"imdb": (8.5, 600000), "score": 86, "tomatoes": 92, "tmdb": 82, "letterboxd": 88},
+        "movie:329865": {"imdb": (7.9, 800000), "score": 75, "tomatoes": 94, "tmdb": 76, "letterboxd": 80},
+        "movie:120": {"imdb": (8.9, 2000000), "score": 88, "tomatoes": 92, "tmdb": 84, "letterboxd": 86},
+        "movie:872585": {"imdb": (8.3, 850000), "score": 84, "tomatoes": 93, "tmdb": 81, "letterboxd": 84},
+        "show:95396": {"imdb": (8.7, 300000), "score": 85, "tomatoes": 97, "tmdb": 84},
+        "show:83867": {"imdb": (8.5, 250000), "score": 83, "tomatoes": 95, "tmdb": 82},
+        "show:136315": {"imdb": (8.5, 270000), "score": 74, "tomatoes": 99, "tmdb": 80},
+        "show:95480": {"imdb": (8.2, 120000), "score": 80, "tomatoes": 97, "tmdb": 79},
+        "show:655": {"imdb": (8.7, 160000), "score": 80, "tmdb": 83},
+        "show:126308": {"imdb": (8.6, 210000), "score": 82, "tomatoes": 99, "tmdb": 85},
+    })
+    world.mdblist.ratings["movie:360920"]["score"] = 58  # The Grinch, from the lists
+    db.get().execute("UPDATE media_cache SET ratings_at=NULL")  # asked before these were on MDBList
+    titles = {item["title"]: key for key, item in world.plex.items.items()}
+    world.plex.set_video(titles["Dune"], resolution="4k", hdr=True, dovi=True)
+    world.plex.set_video(titles["Dune: Part Two"], resolution="4k", hdr=True)
+    world.plex.set_video(titles["Oppenheimer"], resolution="4k")
+    world.plex.set_video(titles["Der Herr der Ringe: Die Gefährten"], resolution="4k", hdr=True)
+    world.plex.set_video(titles["Severance"], resolution="4k", hdr=True, dovi=True)
+    world.plex.set_video(titles["Shōgun"], resolution="4k", hdr=True)
+    await engine.run("1")
+    await engine.run("2")
 
 
 TOP10_FLOW = {
