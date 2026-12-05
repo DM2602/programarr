@@ -4945,7 +4945,7 @@
           "overlays"
         ],
         "summary": "Overlay Save",
-        "description": "New options; live, the posters are drawn again where they change.",
+        "description": "New options, then a run with them: the values they need, the counts, and live the posters.",
         "operationId": "overlay_save_api_overlays__library_key__put",
         "parameters": [
           {
@@ -12620,6 +12620,20 @@
           },
           "quality": {
             "$ref": "#/components/schemas/QualityOverlay"
+          },
+          "status": {
+            "$ref": "#/components/schemas/StatusOverlay",
+            "default": {
+              "on": false,
+              "new": true,
+              "finale": true,
+              "countdown": true,
+              "new_days": 7,
+              "countdown_days": 30,
+              "language": "en",
+              "dates": "full",
+              "size": "m"
+            }
           }
         },
         "type": "object",
@@ -12695,6 +12709,29 @@
         ],
         "title": "OverlayLibrary"
       },
+      "OverlayLoaded": {
+        "properties": {
+          "rating": {
+            "type": "boolean",
+            "title": "Rating"
+          },
+          "quality": {
+            "type": "boolean",
+            "title": "Quality"
+          },
+          "status": {
+            "type": "boolean",
+            "title": "Status"
+          }
+        },
+        "type": "object",
+        "required": [
+          "rating",
+          "quality",
+          "status"
+        ],
+        "title": "OverlayLoaded"
+      },
       "OverlaySample": {
         "properties": {
           "item_key": {
@@ -12742,6 +12779,17 @@
             ],
             "title": "Quality"
           },
+          "status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          },
           "has_file": {
             "type": "boolean",
             "title": "Has File"
@@ -12766,6 +12814,7 @@
           "type",
           "rating",
           "quality",
+          "status",
           "has_file",
           "drawn"
         ],
@@ -12958,6 +13007,24 @@
           "mdblist": {
             "type": "boolean",
             "title": "Mdblist"
+          },
+          "arr": {
+            "type": "boolean",
+            "title": "Arr"
+          },
+          "arr_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Arr Error"
+          },
+          "loaded": {
+            "$ref": "#/components/schemas/OverlayLoaded"
           }
         },
         "type": "object",
@@ -12975,7 +13042,10 @@
           "running",
           "samples",
           "unsupported",
-          "mdblist"
+          "mdblist",
+          "arr",
+          "arr_error",
+          "loaded"
         ],
         "title": "OverlayView"
       },
@@ -15616,6 +15686,82 @@
           "jobs"
         ],
         "title": "Status"
+      },
+      "StatusOverlay": {
+        "properties": {
+          "on": {
+            "type": "boolean",
+            "title": "On",
+            "default": false
+          },
+          "new": {
+            "type": "boolean",
+            "title": "New",
+            "default": true
+          },
+          "finale": {
+            "type": "boolean",
+            "title": "Finale",
+            "default": true
+          },
+          "countdown": {
+            "type": "boolean",
+            "title": "Countdown",
+            "default": true
+          },
+          "new_days": {
+            "type": "integer",
+            "enum": [
+              3,
+              7,
+              14,
+              30
+            ],
+            "title": "New Days",
+            "default": 7
+          },
+          "countdown_days": {
+            "type": "integer",
+            "enum": [
+              14,
+              30,
+              60
+            ],
+            "title": "Countdown Days",
+            "default": 30
+          },
+          "language": {
+            "type": "string",
+            "enum": [
+              "en",
+              "de"
+            ],
+            "title": "Language",
+            "default": "en"
+          },
+          "dates": {
+            "type": "string",
+            "enum": [
+              "full",
+              "short",
+              "numeric"
+            ],
+            "title": "Dates",
+            "default": "full"
+          },
+          "size": {
+            "type": "string",
+            "enum": [
+              "s",
+              "m",
+              "l"
+            ],
+            "title": "Size",
+            "default": "m"
+          }
+        },
+        "type": "object",
+        "title": "StatusOverlay"
       },
       "TestBody": {
         "properties": {

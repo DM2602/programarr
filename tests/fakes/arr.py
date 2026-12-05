@@ -1,5 +1,8 @@
-"""Radarr and Sonarr stand-ins: status, lookups, profiles, root folders, tags, exclusions, adding titles."""
+"""Radarr and Sonarr stand-ins: status, lookups, profiles, root folders, tags, exclusions, adding titles,
+release dates (Radarr) and the calendar of episodes (Sonarr)."""
 from __future__ import annotations
+
+import datetime as dt
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
@@ -23,6 +26,8 @@ class FakeArr:
         self.edits: list[dict] = []  # PUT .../editor bodies
         self.writes = 0
         self.fail_add: str | None = None
+        self.episodes: list[dict] = []  # Sonarr's calendar
+        self.calendar_asks: list[dict] = []  # query parameters of each calendar request
         self.app = self._make_app()
 
     def exclude(self, external: int, title: str = "", year: int | None = None) -> None:
@@ -35,10 +40,26 @@ class FakeArr:
         return [row["external"] for row in self.exclusions]
 
     def add_movie(self, tmdb: int, title: str, slug: str, has_file: bool = True, monitored: bool = True,
-                  tags: list[int] = ()) -> None:
-        self.titles.append({"id": len(self.titles) + 1, "tmdbId": tmdb, "title": title, "titleSlug": slug,
-                            "hasFile": has_file, "monitored": monitored, "tags": list(tags),
-                            "qualityProfileId": 1})
+                  tags: list[int] = (), digital: str | None = None, physical: str | None = None) -> None:
+        row = {"id": len(self.titles) + 1, "tmdbId": tmdb, "title": title, "titleSlug": slug, "hasFile": has_file,
+               "monitored": monitored, "tags": list(tags), "qualityProfileId": 1}
+        if digital:
+            row["digitalRelease"] = f"{digital}T00:00:00Z"
+        if physical:
+            row["physicalRelease"] = f"{physical}T00:00:00Z"
+        self.titles.append(row)
+
+    def add_episode(self, tvdb: int, season: int, episode: int, aired: dt.datetime, has_file: bool = True,
+                    monitored: bool = True, finale: str | None = None) -> None:
+        """An episode in Sonarr's calendar; aired is a moment (UTC when naive)."""
+        series = next(row for row in self.titles if row.get("tvdbId") == tvdb)
+        moment = aired if aired.tzinfo else aired.replace(tzinfo=dt.UTC)
+        row = {"id": len(self.episodes) + 1, "seriesId": series["id"], "seasonNumber": season, "episodeNumber": episode,
+               "airDateUtc": moment.astimezone(dt.UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
+               "hasFile": has_file, "monitored": monitored}
+        if finale:
+            row["finaleType"] = finale
+        self.episodes.append(row)
 
     def add_series(self, tvdb: int, title: str, slug: str, episodes: int = 10, files: int = 10,
                    seasons: list[dict] = (), tags: list[int] = ()) -> None:
@@ -216,5 +237,20 @@ class FakeArr:
             @app.put("/api/v3/series/editor")
             async def edit_series(request: Request):
                 return edit(await request.json(), "seriesIds")
+
+            @app.get("/api/v3/calendar")
+            async def calendar(request: Request):
+                if fake.down:
+                    return JSONResponse({"message": "Unavailable"}, status_code=503)
+                query = dict(request.query_params)
+                fake.calendar_asks.append(query)
+
+                def moment(value: str) -> dt.datetime:
+                    return dt.datetime.fromisoformat(value)
+
+                start, end = moment(query["start"]), moment(query["end"])
+                everything = query.get("unmonitored") == "true"
+                return [row for row in fake.episodes if start <= moment(row["airDateUtc"]) <= end
+                        and (everything or row["monitored"])]
 
         return app

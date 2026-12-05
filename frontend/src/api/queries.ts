@@ -386,5 +386,6 @@ export function useOverlayView(libraryKey: string, seed: number) {
     queryFn: () => unwrap(api.GET("/api/overlays/{library_key}", { params: { path: { library_key: libraryKey }, query: { seed } } })),
     enabled: !!libraryKey,
     placeholderData: keepPreviousData,
+    refetchInterval: (query) => (query.state.data?.running ? 2500 : false), // a run after saving: counts and previews follow
   });
 }

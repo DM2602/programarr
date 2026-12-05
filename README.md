@@ -4,11 +4,12 @@ Self-hosted companion for Plex: posters, content flows, collections and the home
 Plex stays the source of truth. Posters of titles are written as files next to the media ("Use local
 assets"), nothing is uploaded to or locked in Plex; collections have no folder, their posters are uploaded.
 
-Status: phase 5a. Posters (formerly Litfass), list sources (FlixPatrol, MDBList, TMDB, Trakt, awards) matched
+Status: phase 5b. Posters (formerly Litfass), list sources (FlixPatrol, MDBList, TMDB, Trakt, awards) matched
 to TMDB with a match log, corrections and exclusions, flows that hand list titles to Radarr and Sonarr,
 collections kept by flows (replacing Kometa's list, genre, decade and award collections), the order of
 the rows on Home, with rotation and dates for collections, and poster overlays (a rating badge, 4K, HDR
-and Dolby Vision). Status and countdown overlays follow in phase 5b.
+and Dolby Vision, a status band with new episodes, finales and countdowns from Sonarr and new releases
+from Radarr).
 
 ## Run with Docker
 
@@ -183,10 +184,22 @@ other poster (season posters stay as they are):
 - 4K, HDR and Dolby Vision (DV), as Plex knows them from its own filters; a show counts when most of its
   episodes do. Plex Media Server before 1.41.6 has no Dolby Vision filter: then DV is left out. With
   "Dolby Vision as DV" off, Dolby Vision titles show HDR.
+- Status band, across the bottom, in English or German. Shows, from Sonarr's calendar: NEW SEASON or
+  NEW SHOW when a season's first episode aired within the days set (3, 7, 14 or 30), SEASON FINALE or
+  SERIES FINALE for a finale, NEW EPISODE (NEW EPISODES for more than one) for other episodes in those
+  days (only episodes Sonarr has a file for), else the next monitored episode within the countdown (14,
+  30 or 60 days): NEXT EPISODE or RETURNS with TODAY, TOMORROW, the weekday or the date, in full, short
+  or as numbers (December 9, Dec 9, 12/9; 9. Dezember, 9. Dez., 9.12.). Movies: NEW RELEASE for the days
+  after Radarr's digital or physical release. Red for new, violet for a finale, dark for a countdown.
+  Each run asks Sonarr and Radarr again; the dates stay with the titles when they are down. The text
+  follows the day, and live libraries are drawn again once a day.
 
-Each sits in a corner, small, medium or large; two in the same corner stack. Plex shows posters at 2:3
-and crops other shapes to the middle, so size and distance to the edges follow that middle part: a wider
-or taller poster shows its badges like every other. A library starts in dry run:
+All three are off until switched on. Saving the options starts a run (a dry run until the library is
+live), which loads the values the badges need and counts again; Run and Go live wait for saved options.
+
+Badges sit in a corner, small, medium or large; two in the same corner stack, above the band. Plex shows
+posters at 2:3 and crops other shapes to the middle, so size and distance to the edges follow that middle
+part: a wider or taller poster shows its badges like every other. A library starts in dry run:
 the previews on real posters and the counts show what would change, nothing is written. Go live writes
 the overlays; the clean posters are kept under `/data/originals` (by TMDB, TVDB or IMDb ID, like the
 backup) and come back with Remove overlays. A title without a poster file first gets the poster Plex

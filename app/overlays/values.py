@@ -1,4 +1,5 @@
-"""The values overlays show: a rating from MDBList and what Plex knows about the video (4K, HDR, DV).
+"""The values overlays show: a rating from MDBList, what Plex knows about the video (4K, HDR, DV), and the
+dates from Sonarr and Radarr for the status band (see status.py).
 
 Ratings live in the media cache with the list titles: each title of the library gets a row by its TMDB ID
 (without TMDB details, those come when a list needs them), and MDBList is asked as often as the ratings
@@ -13,6 +14,7 @@ from .. import cache, db
 from ..media import mdblist
 from ..plex import TYPE_EPISODE, TYPE_MOVIE, TYPE_SHOW, Plex, PlexError
 from ..util import event
+from . import status
 
 log = logging.getLogger("programarr.overlays")
 
@@ -37,6 +39,19 @@ def rating(item: dict, source: str) -> float | None:
     scores = db.loads(row["scores"], {}) or {}
     value = scores.get(source)
     return round(float(value) / 10, 1) if value else None
+
+
+def loaded(library_key: str) -> dict[str, bool]:
+    """Which values the library has had at least once; previews show no badge for the others yet."""
+    database = db.get()
+    rated = database.scalar(
+        "SELECT 1 FROM items i JOIN media_cache m ON m.kind=i.type AND m.tmdb_id=CAST(i.tmdb_id AS INTEGER) "
+        "WHERE i.library_key=? AND i.gone=0 AND m.scores IS NOT NULL LIMIT 1", (library_key,), None)
+    video = database.scalar("SELECT 1 FROM items WHERE library_key=? AND video_at IS NOT NULL LIMIT 1",
+                            (library_key,), None)
+    dates = database.scalar("SELECT 1 FROM items WHERE library_key=? AND dates_at IS NOT NULL LIMIT 1",
+                            (library_key,), None)
+    return {"rating": bool(rated), "quality": bool(video), "status": bool(dates)}
 
 
 def _int(value) -> int | None:
@@ -167,8 +182,12 @@ def unsupported(library_key: str) -> list[str]:
 
 
 async def refresh(library_key: str, options: dict, force_video: bool = False) -> dict:
-    """The values the library's overlays need, as far as they are due."""
+    """The values the library's overlays need, as far as they are due; dates are asked every run."""
     result: dict = {}
+    if options["status"]["on"]:
+        kind = db.get().scalar("SELECT type FROM libraries WHERE key=?", (library_key,), "")
+        if kind in ("movie", "show"):
+            result["dates"] = await status.refresh(library_key, kind)
     if options["rating"]["on"]:
         result["ratings"] = await refresh_ratings(library_key)
     if options["quality"]["on"]:

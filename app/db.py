@@ -10,7 +10,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Iterable
 
-SCHEMA_VERSION = 9
+SCHEMA_VERSION = 10
 
 SCHEMA_V1 = """
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -338,6 +338,11 @@ ALTER TABLE items ADD COLUMN video_at INTEGER;
 ALTER TABLE items ADD COLUMN episodes INTEGER;  -- shows: episodes in Plex
 """
 
+SCHEMA_V10 = """
+ALTER TABLE items ADD COLUMN dates TEXT;  -- JSON from Sonarr (episodes around today) or Radarr (release)
+ALTER TABLE items ADD COLUMN dates_at INTEGER;
+"""
+
 
 class Database:
     def __init__(self, path: Path):
@@ -386,6 +391,8 @@ class Database:
                 script += SCHEMA_V8
             if current < 9:
                 script += SCHEMA_V9
+            if current < 10:
+                script += SCHEMA_V10
             # executescript commits on its own, so the whole migration is one script.
             self.conn.executescript(f"BEGIN;\n{script}\nPRAGMA user_version={SCHEMA_VERSION};\nCOMMIT;")
 

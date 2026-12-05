@@ -2012,7 +2012,7 @@ export interface paths {
         get: operations["overlay_view_api_overlays__library_key__get"];
         /**
          * Overlay Save
-         * @description New options; live, the posters are drawn again where they change.
+         * @description New options, then a run with them: the values they need, the counts, and live the posters.
          */
         put: operations["overlay_save_api_overlays__library_key__put"];
         post?: never;
@@ -4438,6 +4438,20 @@ export interface components {
         OverlayConfig: {
             rating: components["schemas"]["RatingOverlay"];
             quality: components["schemas"]["QualityOverlay"];
+            /**
+             * @default {
+             *       "on": false,
+             *       "new": true,
+             *       "finale": true,
+             *       "countdown": true,
+             *       "new_days": 7,
+             *       "countdown_days": 30,
+             *       "language": "en",
+             *       "dates": "full",
+             *       "size": "m"
+             *     }
+             */
+            status?: components["schemas"]["StatusOverlay"];
         };
         /** OverlayLibraries */
         OverlayLibraries: {
@@ -4464,6 +4478,15 @@ export interface components {
             /** Drawn */
             drawn: number;
         };
+        /** OverlayLoaded */
+        OverlayLoaded: {
+            /** Rating */
+            rating: boolean;
+            /** Quality */
+            quality: boolean;
+            /** Status */
+            status: boolean;
+        };
         /** OverlaySample */
         OverlaySample: {
             /** Item Key */
@@ -4478,6 +4501,8 @@ export interface components {
             rating: number | null;
             /** Quality */
             quality: string | null;
+            /** Status */
+            status: string | null;
             /** Has File */
             has_file: boolean;
             /** Drawn */
@@ -4577,6 +4602,11 @@ export interface components {
             unsupported: string[];
             /** Mdblist */
             mdblist: boolean;
+            /** Arr */
+            arr: boolean;
+            /** Arr Error */
+            arr_error: string | null;
+            loaded: components["schemas"]["OverlayLoaded"];
         };
         /** OverrideView */
         OverrideView: {
@@ -5446,6 +5476,59 @@ export interface components {
             counts: components["schemas"]["Counts"];
             /** Jobs */
             jobs: components["schemas"]["JobBrief"][];
+        };
+        /** StatusOverlay */
+        StatusOverlay: {
+            /**
+             * On
+             * @default false
+             */
+            on?: boolean;
+            /**
+             * New
+             * @default true
+             */
+            new?: boolean;
+            /**
+             * Finale
+             * @default true
+             */
+            finale?: boolean;
+            /**
+             * Countdown
+             * @default true
+             */
+            countdown?: boolean;
+            /**
+             * New Days
+             * @default 7
+             * @enum {integer}
+             */
+            new_days?: 3 | 7 | 14 | 30;
+            /**
+             * Countdown Days
+             * @default 30
+             * @enum {integer}
+             */
+            countdown_days?: 14 | 30 | 60;
+            /**
+             * Language
+             * @default en
+             * @enum {string}
+             */
+            language?: "en" | "de";
+            /**
+             * Dates
+             * @default full
+             * @enum {string}
+             */
+            dates?: "full" | "short" | "numeric";
+            /**
+             * Size
+             * @default m
+             * @enum {string}
+             */
+            size?: "s" | "m" | "l";
         };
         /** TestBody */
         TestBody: {

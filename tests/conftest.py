@@ -1,6 +1,7 @@
 import pytest
 
 from app import config, db, http, settings
+from app.arr import library as arr_library
 from tests.fakes.world import World
 
 
@@ -10,6 +11,7 @@ def world(tmp_path):
     config.ensure_dirs()
     db.init(tmp_path / "data" / "programarr.db")
     settings.reset_cache()
+    arr_library.reset()  # Radarr's and Sonarr's lists belong to the test that read them
     w = World(tmp_path)
     http.set_transport(w.router)
     w.configure()
