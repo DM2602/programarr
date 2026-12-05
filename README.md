@@ -184,7 +184,7 @@ You can delete them in bulk after a flow replaces them.
 The **Franchises** tab shows Plex's automatic TMDB movie collections, such as Dune or Harry Potter. Enable
 these in Plex with **Minimum automatic collection size**. Programarr can draw a 1000 × 1500 poster using a
 textless TMDB image, a dark gradient, the franchise name in up to three lines of Hanken Grotesk Bold, and
-a red divider above a label such as *Filmreihe*.
+a red line dividing the title from a label, for example *Collection*.
 
 Preview changes to the name, line breaks, type size, and background. Set the label under **Settings ›
 Services**. The default follows the suffix Plex uses for the library. Choose a different TMDB image, a
@@ -293,9 +293,6 @@ After changing the API, regenerate the OpenAPI document and TypeScript declarati
 python -m app.openapi > frontend/openapi.json
 npm --prefix frontend run types
 ```
-
-Programarr grew out of Litfass, the original poster tool. **Match existing** can read the provenance
-stamps embedded in artwork by either app.
 
 ## License
 
