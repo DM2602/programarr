@@ -144,23 +144,25 @@ async def flow(flow_id: int):
 
 @router.put("/flows/{flow_id}", response_model=FlowView)
 async def update(flow_id: int, body: FlowUpdate):
-    _flow_or_404(flow_id)
+    current = _flow_or_404(flow_id)
     sent = body.model_fields_set
+    graph = body.graph.model_dump() if body.graph is not None else None
+    if graph is not None and engine.busy(flow_id) and graphs.normalise(graph) != current["graph"]:
+        raise HTTPException(409, "Wait for the run to finish before changing its graph")
     if "dry_run" in sent and body.dry_run is False:
         # Going live needs a flow that passes its checks.
-        current = store.get(flow_id)
-        graph = body.graph.model_dump() if body.graph else current["graph"]
-        checked = graphs.check(graph)
+        live_graph = graph if graph is not None else current["graph"]
+        checked = graphs.check(live_graph)
         if not checked.ok:
             raise HTTPException(400, f"Fix the flow first: {checked.problems[0].message}")
-        clashes = collection_store.conflicts(flow_id, graph)
+        clashes = collection_store.conflicts(flow_id, live_graph)
         if clashes:
             raise HTTPException(400, clashes[0])
     try:
         updated = store.update(
             flow_id,
             name=body.name if "name" in sent and body.name is not None else None,
-            graph=body.graph.model_dump() if body.graph is not None else None,
+            graph=graph,
             schedule_text=body.schedule if "schedule" in sent else store.UNSET,
             enabled=body.enabled if "enabled" in sent else None,
             dry_run=body.dry_run if "dry_run" in sent else None,

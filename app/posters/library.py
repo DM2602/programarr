@@ -31,6 +31,7 @@ class SyncResult:
     vanished: list[str] = field(default_factory=list)
     appeared: list[str] = field(default_factory=list)
     errors: list[str] = field(default_factory=list)  # libraries Plex did not list this time
+    synced_libraries: list[str] = field(default_factory=list)
 
 
 def mapper() -> paths.PathMapper:
@@ -109,6 +110,8 @@ async def sync(plex: Plex | None = None, full_scan: bool = False, also_scan: set
         except PlexError as exc:
             failure = failure or exc
             result.errors.append(f"{lib['title']}: {exc}")
+        else:
+            result.synced_libraries.append(lib["key"])
     if failure is not None and len(result.errors) == len(enabled):
         raise failure
     settings.set("last_sync", now)

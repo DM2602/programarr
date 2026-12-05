@@ -53,7 +53,8 @@ async def send(node: ArrOutput, config: dict, titles: list[Title], dry_run: bool
         sent.notes.append(message)
         return sent
     in_plex = media_store.in_plex([title.media_id for title in titles])
-    known: dict[int, dict] | None = None  # what Radarr or Sonarr has: one request, with the first title it decides
+    known: set[int] | None = None  # what Radarr or Sonarr has, loaded once at the first eligible title
+    index_error: str | None = None
     tag_ids: list[int] | None = None  # looked up (and created) with the first title added
     added = 0
     ordered = by_rank(titles)
@@ -72,16 +73,21 @@ async def send(node: ArrOutput, config: dict, titles: list[Title], dry_run: bool
         if not external:
             sent.put(title, "skipped", "No TVDB ID" if service == "sonarr" else "No TMDB ID")
             continue
-        if int(external) in excluded:
+        external_id = int(external)
+        if external_id in excluded:
             sent.put(title, "skipped", f"On the {name} exclusion list")
             continue
         if known is None:
             try:
-                known = await library.index(service, fresh=True)
+                known = set(await library.index(service, fresh=True))
             except arr.ArrError as exc:
-                sent.put(title, "failed", str(exc))
-                continue
-        if int(external) in known:  # tags only go on with a new title
+                known = set()
+                index_error = str(exc)
+                sent.notes.append(index_error)
+        if index_error is not None:
+            sent.put(title, "failed", index_error)
+            continue
+        if external_id in known:  # tags only go on with a new title
             sent.put(title, "present", "")
             continue
         if added >= config["limit"]:
@@ -90,6 +96,7 @@ async def send(node: ArrOutput, config: dict, titles: list[Title], dry_run: bool
             continue
         detail = f"{profile}, {config['root_folder']}"
         if dry_run:
+            known.add(external_id)
             added += 1
             sent.put(title, "added", detail)
             continue
@@ -103,6 +110,7 @@ async def send(node: ArrOutput, config: dict, titles: list[Title], dry_run: bool
         except arr.ArrError as exc:
             sent.put(title, "failed", str(exc))
             continue
+        known.add(external_id)
         added += 1
         sent.put(title, "added", detail)
     if sent.limited:

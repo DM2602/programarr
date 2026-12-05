@@ -19,7 +19,6 @@ from .sources.base import ImageRef, parse_slot_id
 from ..util import event, safe_name
 
 HASH_CHARS = 12
-BATCH = 50  # files per trip off the event loop
 
 
 def root() -> Path:
@@ -157,31 +156,43 @@ def drop(item: dict, kind: str, season: int | None) -> int:
 
 
 async def run() -> dict:
-    """Copy every poster file that has no current copy (maintenance, every six hours). The database is
-    read here; the files are copied off the event loop, a batch at a time."""
+    """Copy current posters off the event loop, serialized with writes and removal of each title."""
+    from .apply import item_lock
+
     if not enabled():
         return {"saved": 0, "checked": 0}
     database = db.get()
-    rows = database.query(
-        "SELECT s.*, i.type, i.library_key, i.tmdb_id, i.tvdb_id, i.imdb_id, i.title FROM slots s "
-        "JOIN items i ON i.key=s.item_key WHERE s.file IS NOT NULL AND s.file_sha1 IS NOT NULL AND i.gone=0"
+    titles = database.query(
+        "SELECT DISTINCT s.item_key FROM slots s JOIN items i ON i.key=s.item_key "
+        "WHERE s.file IS NOT NULL AND s.file_sha1 IS NOT NULL AND i.gone=0 ORDER BY s.item_key"
     )
-    plans = []
-    for row in rows:
-        item = {key: row[key] for key in ("type", "library_key", "tmdb_id", "tvdb_id", "imdb_id", "title")}
-        item["key"] = row["item_key"]
-        plan = _plan(item, row)
-        if plan:
-            plans.append(plan)
-    saved = failed = 0
-    for start in range(0, len(plans), BATCH):
-        jobs.progress(start, len(plans), "Backing up posters…")
-        done, broken = await asyncio.to_thread(_copy_all, plans[start:start + BATCH])
-        saved += done
-        failed += broken
+    saved = failed = checked = 0
+    for index, title in enumerate(titles):
+        if index % 50 == 0:
+            jobs.progress(index, len(titles), "Backing up posters…")
+        item_key = title["item_key"]
+        async with item_lock(item_key):
+            item = database.one("SELECT * FROM items WHERE key=? AND gone=0", (item_key,))
+            if item is None:
+                continue
+            slots = database.query("SELECT * FROM slots WHERE item_key=? AND file IS NOT NULL AND file_sha1 IS NOT NULL",
+                                   (item_key,))
+            checked += len(slots)
+            plans = [plan for slot in slots if (plan := _plan(item, slot)) is not None]
+            if not plans:
+                continue
+            copy = asyncio.create_task(asyncio.to_thread(_copy_all, plans))
+            try:
+                done, broken = await asyncio.shield(copy)
+            except asyncio.CancelledError:
+                # Cancelling the coroutine cannot stop its thread. Keep the title locked until the copy ends.
+                await asyncio.gather(copy, return_exceptions=True)
+                raise
+            saved += done
+            failed += broken
     if saved or failed:
         event("info", "backup", f"Poster backup: {saved} new copies" + (f", {failed} failed" if failed else ""))
-    return {"saved": saved, "checked": len(rows), "failed": failed}
+    return {"saved": saved, "checked": checked, "failed": failed}
 
 
 _stats: dict = {"at": 0.0, "value": None}

@@ -1,4 +1,6 @@
 """Posters picked in Plex, files changed in the folder, the backup and Plex posters kept as files."""
+import asyncio
+import threading
 import time
 
 from app import db, imaging, jobs, settings
@@ -234,6 +236,35 @@ async def test_backup_copies_files_that_are_still_as_scanned(world):
     assert (await backup.run())["saved"] == 1
     copy = backup.find(item(arrival), "movie", None)
     assert copy is not None and copy.read_bytes() == poster_for("Changed", "Y")
+
+
+async def test_backup_copy_finishes_before_poster_removal(world, monkeypatch):
+    movie = world.plex.add_movie("Dune", 2021, "438631")
+    await world.enable_libraries()
+    poster = world.media / "movies" / "Dune (2021)" / "poster.jpg"
+    poster.write_bytes(poster_for("Original"))
+    await library.sync()
+    loop = asyncio.get_running_loop()
+    copying = asyncio.Event()
+    release = threading.Event()
+    copy_all = backup._copy_all
+
+    def paused_copy(plans):
+        loop.call_soon_threadsafe(copying.set)
+        assert release.wait(timeout=5)
+        return copy_all(plans)
+
+    monkeypatch.setattr(backup, "_copy_all", paused_copy)
+    saving = asyncio.create_task(backup.run())
+    await asyncio.wait_for(copying.wait(), timeout=5)
+    removing = asyncio.create_task(apply.remove_file(movie, f"m:{movie}"))
+    try:
+        await asyncio.sleep(0)
+        assert poster.exists()
+    finally:
+        release.set()
+        await asyncio.gather(saving, removing)
+    assert not poster.exists() and backup.find(item(movie), "movie", None) is None
 
 
 async def test_title_added_again_gets_posters_and_set_back(world):

@@ -169,3 +169,14 @@ async def test_plex_lists_are_read_to_their_end_or_not_at_all(monkeypatch):
     full = [{"ratingKey": n} for n in range(500)]
     pages = {0: {"Metadata": full}, 500: {"Metadata": [{"ratingKey": 500}]}}
     assert len(await plex.section_items("1", 1)) == 501
+    pages = {0: {"Metadata": full}, 500: {"Metadata": full}}
+    with pytest.raises(PlexError, match="repeated entries"):
+        await plex.section_items("1", 1)
+    pages = {0: {"totalSize": "unknown", "Metadata": []}}
+    with pytest.raises(PlexError, match="Unexpected total"):
+        await plex.section_items("1", 1)
+    pages = {0: {}}
+    with pytest.raises(PlexError, match="Unexpected response"):
+        await plex.section_items("1", 1)
+    pages = {0: {"size": 0}}
+    assert await plex.section_items("1", 1) == []

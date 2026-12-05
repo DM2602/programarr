@@ -388,6 +388,33 @@ async def test_new_titles_wait_until_handled(world):
     assert db.get().scalar("SELECT auto_pending FROM items WHERE title='Andor'") == 0
 
 
+async def test_pending_automation_waits_for_a_successful_library_sync_and_retries(world, monkeypatch):
+    await world.enable_libraries()
+    await library.sync()
+    show = world.plex.add_show("Andor", 2022, "83867", seasons=[1])
+    await library.sync()
+    database = db.get()
+    library_key = database.scalar("SELECT library_key FROM items WHERE key=?", (show,))
+    attempts = []
+
+    async def handle(key):
+        attempts.append(key)
+        if len(attempts) == 1:
+            raise OSError("File temporarily unavailable")
+        return "applied"
+
+    monkeypatch.setattr(tasks.auto, "handle_new_item", handle)
+    world.plex.broken[f"GET /library/sections/{library_key}/all"] = 500
+    await tasks.sync_and_process()
+    assert not attempts and database.scalar("SELECT auto_pending FROM items WHERE key=?", (show,)) == 1
+
+    world.plex.broken.clear()
+    assert (await tasks.sync_and_process())["auto"] == {"error": 1}
+    assert database.scalar("SELECT auto_pending FROM items WHERE key=?", (show,)) == 1
+    assert (await tasks.sync_and_process())["auto"] == {"applied": 1}
+    assert attempts == [show, show] and database.scalar("SELECT auto_pending FROM items WHERE key=?", (show,)) == 0
+
+
 async def test_a_library_plex_cannot_list_does_not_stop_the_others(world):
     await world.enable_libraries()
     await library.sync()

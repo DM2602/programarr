@@ -77,11 +77,13 @@ async def preview(source: str, params: dict, flow_run_id: int | None = None) -> 
             rows,
         )
     media_ids = sorted({row[10] for row in rows if row[10]})
+    ratings_error = None
     try:
         jobs.progress(len(rows), len(rows), "Loading ratings")
         await mdblist.refresh_ratings(media_ids)
     except mdblist.MdblistError as exc:
-        notes.append(f"Ratings: {exc}")
+        ratings_error = str(exc)
+        notes.append(f"Ratings: {ratings_error}")
     except BaseException as exc:
         _finish(run_id, "error", error="Cancelled" if isinstance(exc, jobs.Cancelled) else f"Error: {exc}")
         raise
@@ -98,7 +100,8 @@ async def preview(source: str, params: dict, flow_run_id: int | None = None) -> 
     message = f"{label}: {counts['matched']} of {len(rows)} matched"
     if open_count:
         message += f", {open_count} unresolved"
-    return {"run": run_id, "outcome": status, "message": message, "incomplete": "; ".join(gaps) or None}
+    return {"run": run_id, "outcome": status, "message": message, "incomplete": "; ".join(gaps) or None,
+            "ratings_error": ratings_error}
 
 
 def _finish(run_id: int, status: str, error: str | None = None, notes: list[str] | None = None) -> None:

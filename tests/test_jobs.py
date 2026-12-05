@@ -1,6 +1,7 @@
 """The job runner: cancelling and stopping; locks per title or collection."""
 import asyncio
 import contextlib
+import sqlite3
 
 import pytest
 
@@ -69,6 +70,34 @@ async def test_an_error_around_a_job_ends_only_that_job(world, monkeypatch):
     assert db.get().scalar("SELECT status FROM jobs WHERE id=?", (failed,)) == "failed"
     assert db.get().scalar("SELECT status FROM jobs WHERE id=?", (done,)) == "done"
     await runner.stop()
+
+
+async def test_failed_job_claim_releases_deduplication(world, monkeypatch):
+    runner = jobs.Runner()
+    database = db.get()
+    read = database.one
+
+    def fail_once(sql, params=()):
+        if sql == "SELECT status FROM jobs WHERE id=?":
+            monkeypatch.setattr(database, "one", read)
+            raise sqlite3.OperationalError("database is locked")
+        return read(sql, params)
+
+    async def works():
+        return {"ok": True}
+
+    monkeypatch.setattr(database, "one", fail_once)
+    runner.start(scheduler=False)
+    try:
+        failed = runner.submit("sync", "Sync", works, dedupe=True)
+        await runner.drain(timeout=1)
+        assert database.scalar("SELECT status FROM jobs WHERE id=?", (failed,)) == "failed"
+        retry = runner.submit("sync", "Sync", works, dedupe=True)
+        assert retry != failed
+        await runner.drain(timeout=1)
+        assert database.scalar("SELECT status FROM jobs WHERE id=?", (retry,)) == "done"
+    finally:
+        await runner.stop()
 
 
 async def test_locks_per_key_take_turns_and_are_dropped():

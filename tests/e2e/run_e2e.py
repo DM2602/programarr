@@ -232,7 +232,8 @@ def run_browser(world, keep: bool, shots: Path | None) -> int:
         # 8
         shogun = key_of("Shōgun")
         goto(page, "/review?kind=new_item")
-        page.locator("[data-action=review-bind]").first.click()
+        shogun_card = page.locator(".review-card").filter(has=page.locator(f'h2 a[href="/item/{shogun}"]'))
+        shogun_card.locator("[data-action=review-bind]").first.click()
         wait_for(lambda: (world.media / "tv" / "Shōgun (2024)" / "show.jpg").exists(), what="Shōgun poster")
         wait_for(lambda: binding_of(shogun), what="Shōgun linked")
         steps.ok("New title applied from Review", page)
@@ -240,11 +241,12 @@ def run_browser(world, keep: bool, shots: Path | None) -> int:
         # 11b
         oppenheimer = key_of("Oppenheimer")
         goto(page, "/review?kind=new_item")
-        tiles = page.locator(".review-card .candidate")
+        movie_card = page.locator(".review-card").filter(has=page.locator(f'h2 a[href="/item/{oppenheimer}"]'))
+        tiles = movie_card.locator(".candidate")
         tiles.first.wait_for()
         assert tiles.count() >= 4, "movie posters side by side"
         assert tiles.first.locator("[data-action=review-keep-plex]").count() == 1, "Plex poster first"
-        page.click(".review-card [data-action=review-pick]")
+        movie_card.locator("[data-action=review-pick]").click()
         page.wait_for_selector(".picker[data-open] .set-tile")
         page.keyboard.press("Escape")
         page.wait_for_selector(".picker", state="detached")

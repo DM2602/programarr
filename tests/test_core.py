@@ -268,7 +268,7 @@ def test_scheduler_due(world):
 
 def test_fresh_database_and_backup_before_upgrade(tmp_path, monkeypatch):
     database = db.Database(tmp_path / "programarr.db")
-    assert database.scalar("PRAGMA user_version") == db.SCHEMA_VERSION == 11
+    assert database.scalar("PRAGMA user_version") == db.SCHEMA_VERSION == 12
     database.close()
     # A file from version 1: copied before the migration, data kept, the list and flow tables added.
     path = tmp_path / "old.db"
@@ -278,7 +278,7 @@ def test_fresh_database_and_backup_before_upgrade(tmp_path, monkeypatch):
     conn.commit()
     conn.close()
     database = db.Database(path)
-    assert database.scalar("PRAGMA user_version") == 11
+    assert database.scalar("PRAGMA user_version") == db.SCHEMA_VERSION
     assert database.one("SELECT title, show_status FROM items WHERE key='1'") == {"title": "Old", "show_status": "ended"}
     assert (tmp_path / "programarr-pre-v1.db").exists()
     tables = {row["name"] for row in database.query("SELECT name FROM sqlite_master WHERE type='table'")}
@@ -294,7 +294,7 @@ def test_fresh_database_and_backup_before_upgrade(tmp_path, monkeypatch):
     conn.commit()
     conn.close()
     database = db.Database(path)
-    assert database.scalar("PRAGMA user_version") == 11
+    assert database.scalar("PRAGMA user_version") == db.SCHEMA_VERSION
     assert database.scalar("SELECT COUNT(*) FROM parser_runs") == 1
     assert (tmp_path / "programarr-pre-v2.db").exists()
     database.close()
@@ -307,7 +307,7 @@ def test_fresh_database_and_backup_before_upgrade(tmp_path, monkeypatch):
     conn.commit()
     conn.close()
     database = db.Database(path)
-    assert database.scalar("PRAGMA user_version") == 11
+    assert database.scalar("PRAGMA user_version") == db.SCHEMA_VERSION
     assert database.scalar("SELECT name_template FROM collections") == "Trending"
     assert database.scalar("SELECT COUNT(*) FROM franchises") == 0
     assert (tmp_path / "programarr-pre-v5.db").exists()
@@ -321,7 +321,7 @@ def test_fresh_database_and_backup_before_upgrade(tmp_path, monkeypatch):
     conn.commit()
     conn.close()
     database = db.Database(path)
-    assert database.scalar("PRAGMA user_version") == 11
+    assert database.scalar("PRAGMA user_version") == db.SCHEMA_VERSION
     assert database.one("SELECT title, existing FROM franchises") == {"title": "Dune Filmreihe", "existing": 0}
     database.close()
     # A file from version 7 (collections in use): shown as before, all year, Plex' sort titles, no saved order.
@@ -333,7 +333,7 @@ def test_fresh_database_and_backup_before_upgrade(tmp_path, monkeypatch):
     conn.commit()
     conn.close()
     database = db.Database(path)
-    assert database.scalar("PRAGMA user_version") == 11
+    assert database.scalar("PRAGMA user_version") == db.SCHEMA_VERSION
     assert database.one("SELECT show_home, active, active_dates, active_days, sort_title FROM collections") == {
         "show_home": 1, "active": 1, "active_dates": None, "active_days": None, "sort_title": None}
     assert database.scalar("SELECT COUNT(*) FROM hub_order") == 0
@@ -349,7 +349,7 @@ def test_fresh_database_and_backup_before_upgrade(tmp_path, monkeypatch):
     conn.commit()
     conn.close()
     database = db.Database(path)
-    assert database.scalar("PRAGMA user_version") == 11
+    assert database.scalar("PRAGMA user_version") == db.SCHEMA_VERSION
     assert database.scalar("SELECT rotation FROM hub_libraries") == "every:1d"
     assert database.one("SELECT video, video_at, episodes FROM items") == {"video": None, "video_at": None,
                                                                           "episodes": None}
@@ -366,7 +366,7 @@ def test_fresh_database_and_backup_before_upgrade(tmp_path, monkeypatch):
     conn.commit()
     conn.close()
     database = db.Database(path)
-    assert database.scalar("PRAGMA user_version") == 11
+    assert database.scalar("PRAGMA user_version") == db.SCHEMA_VERSION
     assert database.scalar("SELECT mode FROM overlay_libraries") == "live"
     assert database.one("SELECT video, dates, dates_at FROM items") == {"video": "4k", "dates": None, "dates_at": None}
     assert (tmp_path / "programarr-pre-v9.db").exists()
@@ -378,11 +378,14 @@ def test_fresh_database_and_backup_before_upgrade(tmp_path, monkeypatch):
                        + db.SCHEMA_V7 + db.SCHEMA_V8 + db.SCHEMA_V9 + db.SCHEMA_V10 + "\nPRAGMA user_version=10;")
     conn.execute("INSERT INTO items (key, type, title, is_new) VALUES ('5', 'movie', 'Dune', 1)")
     conn.execute("INSERT INTO seasons (key, show_key, number) VALUES ('7', '6', 1)")
+    conn.execute("INSERT INTO collections (library_key, name_template, error) VALUES ('1', 'Trending', 'Plex down')")
     conn.commit()
     conn.close()
     database = db.Database(path)
-    assert database.scalar("PRAGMA user_version") == 11
+    assert database.scalar("PRAGMA user_version") == db.SCHEMA_VERSION
     assert database.scalar("SELECT auto_pending FROM items") == 0 and database.scalar("SELECT auto_pending FROM seasons") == 0
+    assert database.one("SELECT membership_library, mirror_complete, push_pending FROM collections") == {
+        "membership_library": "1", "mirror_complete": 0, "push_pending": 1}
     assert (tmp_path / "programarr-pre-v10.db").exists()
     database.close()
     monkeypatch.setattr(db, "SCHEMA_VERSION", 1)

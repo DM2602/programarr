@@ -10,7 +10,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Iterable
 
-SCHEMA_VERSION = 11
+SCHEMA_VERSION = 12
 IN_CHUNK = 500  # values per IN (...) in query_in; SQLite allows 32766 variables (999 before 3.32)
 
 SCHEMA_V1 = """
@@ -350,6 +350,15 @@ ALTER TABLE items ADD COLUMN auto_pending INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE seasons ADD COLUMN auto_pending INTEGER NOT NULL DEFAULT 0;
 """
 
+SCHEMA_V12 = """
+-- A push can be retried after a restart. Only a complete mirror snapshot can remove Plex members.
+ALTER TABLE collections ADD COLUMN membership_library TEXT;
+ALTER TABLE collections ADD COLUMN mirror_complete INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE collections ADD COLUMN push_pending INTEGER NOT NULL DEFAULT 0;
+UPDATE collections SET membership_library = library_key, push_pending = error IS NOT NULL
+WHERE plex_library IS NULL OR plex_library = library_key;
+"""
+
 
 class Database:
     def __init__(self, path: Path):
@@ -415,6 +424,8 @@ class Database:
                 script += SCHEMA_V10
             if current < 11:
                 script += SCHEMA_V11
+            if current < 12:
+                script += SCHEMA_V12
             # executescript commits on its own, so the whole migration is one script.
             self.conn.executescript(f"BEGIN;\n{script}\nPRAGMA user_version={SCHEMA_VERSION};\nCOMMIT;")
 

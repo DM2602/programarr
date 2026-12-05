@@ -5,7 +5,6 @@ import asyncio
 import contextvars
 import logging
 import time
-import traceback
 from typing import Any, Awaitable, Callable
 
 from . import db, settings
@@ -110,15 +109,27 @@ class Runner:
         that job, never the lane."""
         queue = self.queues[lane]
         while True:
-            entry = await queue.get()
+            job_id, func, args, kwargs = await queue.get()
             try:
-                await self._run(queue, *entry)
+                await self._run(job_id, func, args, kwargs)
             except asyncio.CancelledError:
                 raise
-            except Exception:  # logged, the lane goes on
-                log.exception("Job runner (%s)", lane)
+            except Exception as exc:
+                log.exception("Job %s failed (%s)", job_id, lane)
+                try:
+                    db.get().execute(
+                        "UPDATE jobs SET status='failed', message=?, finished_at=? "
+                        "WHERE id=? AND status IN ('queued','running')",
+                        (str(exc)[:500], db.now(), job_id),
+                    )
+                    event("error", "job", f"Job failed: {exc}")
+                except Exception:
+                    log.exception("Could not record failure of job %s", job_id)
+            finally:
+                self.cancel_requested.discard(job_id)
+                queue.task_done()
 
-    async def _run(self, queue: asyncio.Queue, job_id: int, func, args, kwargs) -> None:
+    async def _run(self, job_id: int, func, args, kwargs) -> None:
         database = db.get()
         token = _current_job.set(job_id)
         try:
@@ -138,19 +149,8 @@ class Runner:
                     "UPDATE jobs SET status='cancelled', message='Cancelled', finished_at=? WHERE id=?",
                     (db.now(), job_id),
                 )
-            except asyncio.CancelledError:
-                raise
-            except Exception as exc:  # noqa: BLE001
-                log.error("Job %s failed: %s\n%s", job_id, exc, traceback.format_exc())
-                database.execute(
-                    "UPDATE jobs SET status='failed', message=?, finished_at=? WHERE id=?",
-                    (str(exc)[:500], db.now(), job_id),
-                )
-                event("error", "job", f"Job failed: {exc}")
         finally:
             _current_job.reset(token)
-            self.cancel_requested.discard(job_id)
-            queue.task_done()
 
     async def drain(self, timeout: float = 30.0) -> None:
         """Wait until all queued jobs are done (tests and the demo)."""

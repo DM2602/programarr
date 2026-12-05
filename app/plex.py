@@ -97,20 +97,35 @@ class Plex:
         """A listing page by page, to its end: a page that breaks off before Plex' total is an error,
         so a sync never takes part of a library for all of it."""
         start = 0
+        seen: set[str] = set()
         while True:
             data = await self._get(path, {**params, "X-Plex-Container-Start": start, "X-Plex-Container-Size": size},
                                    timeout=120.0)
-            batch = data.get("Metadata") or []
-            if not isinstance(batch, list):
+            batch = data.get("Metadata")
+            total = data.get("totalSize")
+            if batch is None and (total is not None or data.get("size") in (0, "0")):
+                batch = []
+            if not isinstance(batch, list) or any(
+                not isinstance(row, dict) or row.get("ratingKey") in (None, "") for row in batch
+            ):
                 raise PlexError(f"Unexpected response from Plex for {path}")
+            keys = {str(row["ratingKey"]) for row in batch}
+            if len(keys) != len(batch) or seen.intersection(keys):
+                raise PlexError(f"Plex repeated entries while listing {path}")
+            seen.update(keys)
             yield batch
             start += len(batch)
-            total = data.get("totalSize")
             if total is None:  # no total: a short page is the last one
                 if len(batch) < size:
                     return
                 continue
-            if start >= int(total):
+            try:
+                total = int(total)
+            except (TypeError, ValueError, OverflowError) as exc:
+                raise PlexError(f"Unexpected total from Plex for {path}") from exc
+            if total < 0:
+                raise PlexError(f"Unexpected total from Plex for {path}")
+            if start >= total:
                 return
             if not batch:
                 raise PlexError(f"Plex listed {start} of {total} entries of {path}")
