@@ -158,6 +158,14 @@ def test_settings_keep_secrets_and_clean_lists(world, client):
     assert settings.get("tmdb_key") == ""
     assert client.post("/api/settings", json={"naming_show": "elsewhere"}).status_code == 400
     assert client.post("/api/settings", json={"archive_keep": "many"}).status_code == 400
+    # Checked as a whole: one wrong value saves nothing.
+    for wrong in ({"automation": "false"}, {"poll_minutes": 0}, {"poll_minutes": 2.5}, {"tpdb_delay": "nan"},
+                  {"designers": {"name": "x"}}, {"discord_events": ["auto"]}, {"archive_keep": True}):
+        response = client.post("/api/settings", json={"poll_minutes": 45, **wrong})
+        assert response.status_code == 400, wrong
+    assert settings.get("poll_minutes") == 30 and settings.get("automation") is False
+    assert client.post("/api/settings", json={"poll_minutes": 2000}).json()["detail"] == \
+        "poll_minutes must be between 1 and 1440"
     view = client.get("/api/settings")
     assert world.mediux.token not in view.text and world.plex.token not in view.text
     values = view.json()["values"]
@@ -200,6 +208,14 @@ def test_webhooks_need_token(world, client):
     response = client.post(f"/api/hooks/plex?token={token}",
                            data={"payload": '{"event": "library.new", "Metadata": {"title": "X"}}'})
     assert response.status_code == 200
+    # What is no payload gets a 400; an event without work says so.
+    hook = f"/api/hooks/sonarr?token={token}"
+    assert client.post(hook, content=b"{broken", headers={"Content-Type": "application/json"}).status_code == 400
+    assert client.post(hook, json=["Download"]).status_code == 400
+    assert client.post(hook, json={"eventType": "Download", "series": ["Andor"]}).status_code == 200
+    assert client.post(hook, json={"eventType": "Grab"}).json()["message"] == "Nothing to do for this event"
+    assert client.post(f"/api/hooks/plex?token={token}", data={"payload": "[1]"}).status_code == 400
+    assert client.post(f"/api/hooks/plex?token={token}", data={}).status_code == 400
 
 
 def test_password_protects_data_but_not_the_shell_or_hooks(world, client):
@@ -218,6 +234,10 @@ def test_password_protects_data_but_not_the_shell_or_hooks(world, client):
     good = client.post("/api/auth/login", json={"password": "secret"})
     assert good.status_code == 200 and good.json()["signed_in"] is True
     assert client.get("/api/status").status_code == 200
+    assert "secret" not in client.cookies.get("programarr_session", "")
+    config.APP_PASSWORD = "new secret"  # a new password signs every browser out
+    assert client.get("/api/status").status_code == 401
+    assert client.post("/api/auth/login", json={"password": "new secret"}).json()["signed_in"] is True
     assert client.post("/api/auth/logout").json()["signed_in"] is False
     assert client.get("/api/status").status_code == 401
 

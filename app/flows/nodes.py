@@ -40,6 +40,11 @@ class Title:
     in_plex: bool | None = None
 
 
+def by_rank(titles: list[Title]) -> list[Title]:
+    """Best list position first, so a limit keeps the top titles; titles without one (a Plex library) by name."""
+    return sorted(titles, key=lambda title: (title.rank is None, title.rank or 0, (title.media.get("title") or "").lower()))
+
+
 @dataclass
 class Verdict:
     port: str

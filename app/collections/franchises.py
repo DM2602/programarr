@@ -27,7 +27,7 @@ from ..media import tmdb
 from ..plex import TYPE_COLLECTION, Plex, PlexError, locked_fields, parse_guids
 from ..posters import sources
 from ..posters.sources.base import ImageRef, SourceError
-from ..util import event
+from ..util import KeyedLocks, event
 from . import franchise_poster as art
 
 log = logging.getLogger("programarr.franchises")
@@ -39,8 +39,8 @@ BACKDROPS = 12
 RETRY_SECONDS = 86400  # a franchise that failed is tried again by a sync after a day
 TMDB_TTL = 7 * 86400
 STATES = ("review", "applied", "plex", "failed")
-_locks: dict[int, asyncio.Lock] = {}  # one change at a time per franchise
-_draw_locks: dict[int, asyncio.Lock] = {}  # one drawing at a time per franchise (also for the pages)
+_locks = KeyedLocks()  # one change at a time per franchise
+_draw_locks = KeyedLocks()  # one drawing at a time per franchise (also for the pages)
 _prepared: OrderedDict[str, Image.Image] = OrderedDict()  # backgrounds for previews, newest last
 
 
@@ -52,8 +52,8 @@ def enabled() -> bool:
     return bool(settings.get("franchise_posters"))
 
 
-def _lock(franchise_id: int) -> asyncio.Lock:
-    return _locks.setdefault(franchise_id, asyncio.Lock())
+def _lock(franchise_id: int):
+    return _locks.hold(franchise_id)
 
 
 # -- files ------------------------------------------------------------------------------------------
@@ -372,9 +372,7 @@ async def _fetch_background(ref: ImageRef) -> bytes:
 
 
 def _image(data: bytes) -> Image.Image:
-    image = Image.open(io.BytesIO(data))
-    image.load()
-    return image.convert("RGB")
+    return imaging.open_image(data).convert("RGB")
 
 
 async def background_image(ref: ImageRef) -> Image.Image:
@@ -426,7 +424,7 @@ def _draw(row: dict, label: str) -> bytes:
 
 async def render(row: dict) -> bytes:
     """The poster from the stored background, drawn again when something changed."""
-    async with _draw_locks.setdefault(row["id"], asyncio.Lock()):
+    async with _draw_locks.hold(row["id"]):
         row = get(row["id"]) or row  # the settings as they are now
         label = label_for(row["library_key"])
         key = render_key(row, label)

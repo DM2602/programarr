@@ -158,8 +158,12 @@ async def _read(run_id: int, node_id: str, source: str, config: dict, info: dict
                    "summary": adapter.describe(config), "values": adapter.values(config)}
     if outcome["outcome"] == "error":
         notes.append(f"{info['label']}: {outcome['message']}")
-        stats["error"] = outcome["message"]
+        stats["error"] = stats["incomplete"] = outcome["message"]
         return {}, stats
+    if outcome.get("incomplete"):
+        stats["incomplete"] = outcome["incomplete"]
+    if outcome.get("ratings_error"):
+        stats["ratings_error"] = outcome["ratings_error"]
     entries = db.get().query(
         "SELECT position, extra, media_id, status FROM parser_entries WHERE run_id=? ORDER BY position, id",
         (outcome["run"],))
@@ -216,40 +220,52 @@ async def _read_plex(node_id: str, config: dict, notes: list[str], trace: dict[t
                      ratings: bool) -> tuple[dict[int, Title], dict]:
     """Every title of one Plex library, with TMDB's details (cached for a month) for the filters."""
     database = db.get()
-    lib = database.one("SELECT key, title FROM libraries WHERE key=?", (config["library"],))
+    lib = database.one("SELECT title, baseline_at FROM libraries WHERE key=?", (config["library"],))
     name = lib["title"] if lib else "Plex library"
     rows = database.query("SELECT key, type, title, tmdb_id, tvdb_id, imdb_id FROM items "
                           "WHERE library_key=? AND gone=0 AND type IN ('movie','show') ORDER BY sort_title, title",
                           (config["library"],))
     stats: dict = {"run": None, "in": len(rows), "out": {"out": 0}, "name": name, "summary": name}
     jobs.progress(0, len(rows), f"Reading {name}")
-    gate = asyncio.Semaphore(6)
     done = 0
     errors: list[str] = []
+    pending = iter(enumerate(rows))
+    found: list[int | None] = [None] * len(rows)
 
-    async def resolve(row: dict) -> int | None:
+    async def resolve() -> None:
         nonlocal done
-        async with gate:
+        for index, row in pending:
             try:
-                return await _media_for_item(row)
+                found[index] = await _media_for_item(row)
             except TmdbError as exc:
                 errors.append(str(exc))
-                return None
-            finally:
-                done += 1
-                if done % 25 == 0:
-                    jobs.progress(done, len(rows), f"Reading {name}")
+            done += 1
+            if done % 25 == 0:
+                jobs.progress(done, len(rows), f"Reading {name}")
 
-    found = await asyncio.gather(*(resolve(row) for row in rows))
+    tasks = [asyncio.create_task(resolve()) for _ in range(min(6, len(rows)))]
+    try:
+        await asyncio.gather(*tasks)
+    except BaseException:
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        raise
     media_ids = list(dict.fromkeys(media_id for media_id in found if media_id))
     if errors:
         notes.append(f"{name}: {len(errors)} titles without TMDB details ({errors[0]})")
+        stats["incomplete"] = f"{len(errors)} titles without TMDB details"
+    if lib is None:
+        stats["incomplete"] = "library not found"
+    elif lib["baseline_at"] is None:
+        stats["incomplete"] = "library has not been synced"
     if ratings and media_ids:
         jobs.progress(len(rows), len(rows), "Loading ratings")
         try:
             await mdblist.refresh_ratings(media_ids)
         except mdblist.MdblistError as exc:
             notes.append(f"Ratings: {exc}")
+            stats["ratings_error"] = str(exc)
     media = {row["id"]: row for row in database.query_in("SELECT * FROM media_cache WHERE id IN ({marks})", media_ids)}
     titles: dict[int, Title] = {}
     for media_id in media_ids:
@@ -261,9 +277,8 @@ async def _read_plex(node_id: str, config: dict, notes: list[str], trace: dict[t
     return titles, stats
 
 
-def _source_of(checked: graphs.Checked, nodes: dict[str, dict], node_id: str) -> str | None:
-    """The source behind {list} of an output: the first one (in the flow's order) whose titles can reach it.
-    A flow with several chains (one per collection) names each collection after its own source."""
+def _upstream(checked: graphs.Checked, node_id: str) -> set[str]:
+    """Every node whose titles can reach this one."""
     reaching: set[str] = set()
     todo = [node_id]
     while todo:
@@ -272,6 +287,13 @@ def _source_of(checked: graphs.Checked, nodes: dict[str, dict], node_id: str) ->
             if upstream not in reaching:
                 reaching.add(upstream)
                 todo.append(upstream)
+    return reaching
+
+
+def _source_of(checked: graphs.Checked, nodes: dict[str, dict], node_id: str) -> str | None:
+    """The source behind {list} of an output: the first one (in the flow's order) whose titles can reach it.
+    A flow with several chains (one per collection) names each collection after its own source."""
+    reaching = _upstream(checked, node_id)
     return next((upstream for upstream in checked.order
                  if upstream in reaching and nodes.get(upstream, {}).get("category") == "source"
                  and nodes[upstream].get("name")), None)
@@ -302,7 +324,12 @@ async def _collections(flow_id: int, checked: graphs.Checked, nodes: dict[str, d
         source = _source_of(checked, nodes, node_id) or first
         list_name = nodes[source]["name"] if source else None
         values = dict(nodes[source].get("values") or {}) if source else {}
-        outcome = await collection_sync.run_output(collection["id"], titles, arr_titles, list_name, dry, values)
+        # A source that failed or answered only in part must not empty the collection.
+        gaps = [f"{nodes[upstream]['label']}: {nodes[upstream]['incomplete']}"
+                for upstream in checked.order
+                if upstream in _upstream(checked, node_id) and nodes[upstream].get("incomplete")]
+        outcome = await collection_sync.run_output(collection["id"], titles, arr_titles, list_name, dry, values,
+                                                   incomplete="; ".join(gaps) or None)
         for media_id, verdict in outcome.verdicts.items():
             trace[(media_id, node_id)] = (verdict.port, verdict.detail)
         notes.extend(outcome.notes)
@@ -356,6 +383,10 @@ async def _execute(run_id: int, flow_id: int, checked: graphs.Checked, infos: di
         incoming = _merge(checked, node_id, sent)
         info["in"] = len(incoming)
         if isinstance(node_type, Filter):
+            if isinstance(node_type, RatingFilter):
+                upstream = _upstream(checked, node_id)
+                if any(nodes[source].get("ratings_error") for source in upstream):
+                    info["incomplete"] = "ratings could not be refreshed"
             if isinstance(node_type, PlexFilter):
                 plex = media_store.in_plex(list(incoming))
                 incoming = {media_id: replace(title, in_plex=media_id in plex) for media_id, title in incoming.items()}

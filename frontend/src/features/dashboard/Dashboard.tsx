@@ -13,7 +13,7 @@ import type { ComponentType, ReactNode } from "react";
 import { Link } from "react-router";
 import { siRadarr, siSonarr } from "simple-icons";
 import { api, unwrap, type Schemas } from "../../api/client";
-import { jobRunning, useRunJob } from "../../api/jobs";
+import { jobMessage, jobOk, jobRunning, useRunJob } from "../../api/jobs";
 import { useOverview } from "../../api/queries";
 import { BrandIcon } from "../../components/BrandIcon";
 import { Button, ButtonLink } from "../../components/Button";
@@ -25,13 +25,14 @@ import { POSTER_FALLBACK } from "../lists/common";
 
 type Overview = Schemas["Overview"];
 
-const JOB_STATES: Record<string, { label: string; tone: "gray" | "indigo" | "green" | "red" }> = {
+const JOB_STATES: Record<string, { label: string; tone: "gray" | "indigo" | "green" | "yellow" | "red" }> = {
   queued: { label: "Queued", tone: "gray" },
   running: { label: "Running", tone: "indigo" },
   done: { label: "Done", tone: "green" },
   failed: { label: "Failed", tone: "red" },
   cancelled: { label: "Cancelled", tone: "gray" },
 };
+const DONE_WITH_ERRORS = { label: "Done with errors", tone: "yellow" } as const;
 
 const SERVICE_ICONS: Record<string, { path: string; hex: string }> = { Radarr: siRadarr, Sonarr: siSonarr, radarr: siRadarr, sonarr: siSonarr };
 
@@ -379,12 +380,14 @@ function Jobs({ jobs }: { jobs: Schemas["Job"][] }) {
   return (
     <Card className="divide-y divide-gray-700">
       {jobs.map((job) => {
-        const state = JOB_STATES[job.status];
+        const partly = job.status === "done" && !jobOk(job);
+        const state = partly ? DONE_WITH_ERRORS : JOB_STATES[job.status];
         return (
-          <div key={job.id} className="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center">
+          <div key={job.id} className="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center" data-job-state={partly ? "partly" : job.status}>
             <div className="min-w-0 flex-1">
               <p className="truncate text-sm text-gray-100">{job.title}</p>
               {job.message && (job.status === "failed" || job.status === "running") && <p className="truncate text-xs text-gray-400">{job.message}</p>}
+              {partly && <p className="truncate text-xs text-gray-400" title={jobMessage(job)}>{jobMessage(job)}</p>}
               {jobRunning(job) && job.total > 0 && (
                 <div className="mt-2 max-w-sm">
                   <ProgressBar done={job.done} total={job.total} />

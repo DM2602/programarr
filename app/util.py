@@ -1,10 +1,13 @@
 """Small helpers shared across modules."""
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import logging
 import re
 import time
 import unicodedata
+from collections.abc import AsyncIterator, Hashable
 from datetime import datetime
 from typing import Any
 
@@ -121,3 +124,26 @@ def season_label(number: int | None) -> str:
     if number == 0:
         return "Specials"
     return f"Season {number}"
+
+
+class KeyedLocks:
+    """One asyncio lock per key (a title, a collection), dropped again once nobody holds or waits for it."""
+
+    def __init__(self) -> None:
+        self._locks: dict[Hashable, asyncio.Lock] = {}
+        self._users: dict[Hashable, int] = {}
+
+    @contextlib.asynccontextmanager
+    async def hold(self, key: Hashable) -> AsyncIterator[None]:
+        lock = self._locks.setdefault(key, asyncio.Lock())
+        self._users[key] = self._users.get(key, 0) + 1
+        try:
+            async with lock:
+                yield
+        finally:
+            self._users[key] -= 1
+            if not self._users[key]:
+                del self._users[key], self._locks[key]
+
+    def __len__(self) -> int:
+        return len(self._locks)

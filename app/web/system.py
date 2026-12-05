@@ -1,6 +1,9 @@
 """App-wide API: status, dashboard, jobs, logs, settings, setup and connection tests."""
 from __future__ import annotations
 
+import math
+import secrets
+
 from fastapi import APIRouter, HTTPException, Request
 
 from .. import arr, config, db, http, jobs, notify, settings
@@ -157,19 +160,39 @@ CHOICES = {
 }
 
 
+# Number settings: the smallest and largest value the app takes (0 where it means "off" or "keep all").
+RANGES: dict[str, tuple[float, float]] = {
+    "archive_keep": (0, 1000), "tpdb_pages": (1, 20), "ratings_days": (1, 365), "runs_keep_days": (1, 3650),
+    "queue_days": (0, 3650), "poll_minutes": (1, 1440), "folder_check_hours": (0, 720),
+    "set_check_hours": (0, 720), "wait_max_days": (0, 3650), "tpdb_delay": (0, 60), "flixpatrol_delay": (0, 60),
+}
+
+
 def _hook_base(request: Request) -> str:
     return (settings.get("base_url") or str(request.base_url)).rstrip("/")
 
 
-@router.get("/settings", response_model=SettingsView)
-async def get_settings(request: Request):
+def _hooks(request: Request) -> dict[str, str]:
     base = _hook_base(request)
     token = settings.get("hook_token")
+    return {name: f"{base}/api/hooks/{name}?token={token}" for name in ("sonarr", "radarr", "plex")}
+
+
+@router.post("/settings/hook-token", response_model=dict[str, str])
+async def new_hook_token(request: Request):
+    """A new webhook token, e.g. when a webhook address landed in a log: the old addresses stop working."""
+    settings.set("hook_token", secrets.token_urlsafe(24))
+    event("info", "settings", "New webhook token")
+    return _hooks(request)
+
+
+@router.get("/settings", response_model=SettingsView)
+async def get_settings(request: Request):
     follows = settings.get("mediux_follows") or {}
     return {
         "values": settings.public_view(),
         "libraries": library.libraries(),
-        "hooks": {name: f"{base}/api/hooks/{name}?token={token}" for name in ("sonarr", "radarr", "plex")},
+        "hooks": _hooks(request),
         "discord_events": [{"key": key, "label": label} for key, label in settings.DISCORD_EVENTS.items()],
         "naming_detected": settings.get("naming_detected") or {},
         "follows": {"follow": follows.get("follow", []), "hide": follows.get("hide", [])},
@@ -205,9 +228,26 @@ def _clean_path_maps(value) -> list[dict]:
     return result
 
 
+def _number(key: str, value, kind: type) -> int | float:
+    """A number setting as its kind, within its range; "1e400", "nan", 2.5 for a count and true are no numbers."""
+    if isinstance(value, bool):
+        raise HTTPException(400, f"Invalid value for {key}")
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        raise HTTPException(400, f"Invalid value for {key}") from None
+    if not math.isfinite(number) or (kind is int and not number.is_integer()):
+        raise HTTPException(400, f"Invalid value for {key}")
+    low, high = RANGES.get(key, (0, 10**6))
+    if not low <= number <= high:
+        raise HTTPException(400, f"{key} must be between {low} and {high}")
+    return kind(number)
+
+
 @router.post("/settings", response_model=Saved)
 async def save_settings(body: dict):
-    """Partial update. Secrets: empty or true keeps the stored value, false clears it."""
+    """Partial update, checked as a whole before anything is saved. Secrets: empty or true keeps the
+    stored value, false clears it."""
     changes = {}
     for key, value in body.items():
         if key not in EDITABLE:
@@ -218,22 +258,20 @@ async def save_settings(body: dict):
             value = ""
         default = settings.DEFAULTS[key]
         if isinstance(default, bool):
+            if value not in (True, False, 0, 1) or isinstance(value, float):
+                raise HTTPException(400, f"Invalid value for {key}")
             value = bool(value)
         elif isinstance(default, int):
-            try:
-                value = int(value)
-            except (TypeError, ValueError):
-                raise HTTPException(400, f"Invalid value for {key}") from None
+            value = _number(key, value, int)
         elif isinstance(default, float):
-            try:
-                value = float(value)
-            except (TypeError, ValueError):
-                raise HTTPException(400, f"Invalid value for {key}") from None
+            value = _number(key, value, float)
         elif isinstance(default, str):
             if value is None:
                 value = ""
             if not isinstance(value, str) or (key in CHOICES and value not in CHOICES[key]):
                 raise HTTPException(400, f"Invalid value for {key}")
+        elif not isinstance(value, type(default)) and value is not None:  # lists and objects
+            raise HTTPException(400, f"Invalid value for {key}")
         if key == "designers":
             value = _clean_designers(value)
         elif key == "path_maps":

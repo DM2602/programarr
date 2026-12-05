@@ -157,6 +157,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/settings/hook-token": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * New Hook Token
+         * @description A new webhook token, e.g. when a webhook address landed in a log: the old addresses stop working.
+         */
+        post: operations["new_hook_token_api_settings_hook_token_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/settings": {
         parameters: {
             query?: never;
@@ -169,7 +189,8 @@ export interface paths {
         put?: never;
         /**
          * Save Settings
-         * @description Partial update. Secrets: empty or true keeps the stored value, false clears it.
+         * @description Partial update, checked as a whole before anything is saved. Secrets: empty or true keeps the
+         *     stored value, false clears it.
          */
         post: operations["save_settings_api_settings_post"];
         delete?: never;
@@ -3998,6 +4019,8 @@ export interface components {
          * @description Result fields of the different job kinds; each kind fills a few of them.
          */
         JobResult: {
+            /** Ok */
+            ok: boolean | null;
             /** Message */
             message: string | null;
             /** Outcomes */
@@ -5884,6 +5907,28 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    new_hook_token_api_settings_hook_token_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: string;
+                    };
                 };
             };
         };

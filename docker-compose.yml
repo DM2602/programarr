@@ -5,6 +5,8 @@ services:
     container_name: programarr
     restart: unless-stopped
     ports:
+      # With APP_AUTH=off, only the proxy may reach the port: "127.0.0.1:8796:8000" when it runs on this
+      # machine, or no ports at all when it shares a Docker network with Programarr.
       - "${PROGRAMARR_PORT:-8796}:8000"
     environment:
       - PUID=${PUID:-1000}

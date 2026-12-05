@@ -27,6 +27,21 @@ def _check(token: str | None) -> None:
         raise HTTPException(403, "Missing or invalid token")
 
 
+def _object(value) -> dict:
+    """A part of the payload that should be an object; anything else counts as empty."""
+    return value if isinstance(value, dict) else {}
+
+
+async def _json(request: Request) -> dict:
+    try:
+        body = await request.json()
+    except ValueError:
+        raise HTTPException(400, "Invalid JSON") from None
+    if not isinstance(body, dict):
+        raise HTTPException(400, "Expected a JSON object")
+    return body
+
+
 def _schedule(reason: str) -> bool:
     global _pending_until
     now = time.time()
@@ -45,49 +60,51 @@ def _schedule(reason: str) -> bool:
 @router.post("/sonarr")
 async def sonarr(request: Request, token: str | None = None):
     _check(token)
-    try:
-        body = await request.json()
-    except ValueError:
-        body = {}
+    body = await _json(request)
     kind = body.get("eventType", "")
     if kind == "Test":
         return {"ok": True, "message": "Programarr received the test"}
     if kind in ("Download", "SeriesAdd", "Rename", "ImportComplete"):
-        series = body.get("series") or {}
+        series = _object(body.get("series"))
         if kind != "SeriesAdd":
             tasks.name_title("show", {"tvdb_id": series.get("tvdbId"), "tmdb_id": series.get("tmdbId"),
                                       "imdb_id": series.get("imdbId")})
         _schedule(f"Sonarr {kind} ({series.get('title', 'Show')})")
-    return {"ok": True}
+        return {"ok": True}
+    return {"ok": True, "message": "Nothing to do for this event"}
 
 
 @router.post("/radarr")
 async def radarr(request: Request, token: str | None = None):
     _check(token)
-    try:
-        body = await request.json()
-    except ValueError:
-        body = {}
+    body = await _json(request)
     kind = body.get("eventType", "")
     if kind == "Test":
         return {"ok": True, "message": "Programarr received the test"}
     if kind in ("Download", "MovieAdded", "Rename"):
-        movie = body.get("movie") or {}
+        movie = _object(body.get("movie"))
         if kind != "MovieAdded":
             tasks.name_title("movie", {"tmdb_id": movie.get("tmdbId"), "imdb_id": movie.get("imdbId")})
         _schedule(f"Radarr {kind} ({movie.get('title', 'Movie')})")
-    return {"ok": True}
+        return {"ok": True}
+    return {"ok": True, "message": "Nothing to do for this event"}
 
 
 @router.post("/plex")
 async def plex(request: Request, token: str | None = None):
     _check(token)
     form = await request.form()
+    raw = form.get("payload")
+    if not isinstance(raw, str):
+        raise HTTPException(400, "Missing payload")
     try:
-        payload = json.loads(form.get("payload") or "{}")
+        payload = json.loads(raw)
     except ValueError:
-        payload = {}
+        raise HTTPException(400, "Invalid JSON") from None
+    if not isinstance(payload, dict):
+        raise HTTPException(400, "Expected a JSON object")
     if payload.get("event") == "library.new":
-        title = (payload.get("Metadata") or {}).get("grandparentTitle") or (payload.get("Metadata") or {}).get("title", "")
-        _schedule(f"Plex: new in library ({title})")
-    return {"ok": True}
+        meta = _object(payload.get("Metadata"))
+        _schedule(f"Plex: new in library ({meta.get('grandparentTitle') or meta.get('title', '')})")
+        return {"ok": True}
+    return {"ok": True, "message": "Nothing to do for this event"}

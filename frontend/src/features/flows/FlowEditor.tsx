@@ -1,4 +1,4 @@
-import { CheckCircleIcon, ChevronDownIcon, ChevronUpIcon, Cog6ToothIcon, DocumentDuplicateIcon, ExclamationTriangleIcon, PlayIcon, PlusIcon, TrashIcon, XMarkIcon } from "@heroicons/react/24/outline";
+import { ArrowPathIcon, CheckCircleIcon, ChevronDownIcon, ChevronUpIcon, Cog6ToothIcon, DocumentDuplicateIcon, ExclamationTriangleIcon, PlayIcon, PlusIcon, TrashIcon, XMarkIcon } from "@heroicons/react/24/outline";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   addEdge,
@@ -48,6 +48,8 @@ type Check = {
   facts?: Record<string, NodeFact[]>;
   ports: Record<string, PortInfo[]>;
 };
+/** current: the check fits the graph; checking: a newer one is on its way; failed: it could not be checked. */
+type CheckState = "current" | "checking" | "failed";
 type Decor = {
   summaries: Record<string, string>;
   facts: Record<string, NodeFact[]>;
@@ -81,6 +83,12 @@ function toGraph(nodes: StepNode[], edges: Edge[]): FlowGraph {
     nodes: nodes.map((node) => ({ id: node.id, type: node.data.type, config: node.data.config, position: { x: round(node.position.x), y: round(node.position.y) } })),
     edges: edges.filter((edge) => edge.sourceHandle).map((edge) => ({ source: edge.source, port: edge.sourceHandle as string, target: edge.target })),
   };
+}
+
+/** What a check depends on: the steps, their settings and connections, not where they sit. */
+function checkKeyOf(graph: FlowGraph | null | undefined): string {
+  const { nodes, edges } = graph ?? { nodes: [], edges: [] };
+  return JSON.stringify({ nodes: nodes.map((node) => ({ id: node.id, type: node.type, config: node.config ?? {} })), edges });
 }
 
 function settingsLink(message: string): string | null {
@@ -411,10 +419,37 @@ function FlowSettings({ flow, settings, onSettings, onDryRunMode, onClone, onDel
   );
 }
 
-function Checks({ problems, labels, onSelect }: { problems: Check["problems"]; labels: Record<string, string>; onSelect: (nodeId: string) => void }) {
+const PILL = "inline-flex items-center gap-1.5 rounded-md bg-gray-800/90 px-2.5 py-1.5 text-xs font-medium shadow-md ring-1 ring-gray-700";
+
+function Checks({ problems, state, onRetry, labels, onSelect }: {
+  problems: Check["problems"];
+  state: CheckState;
+  onRetry: () => void;
+  labels: Record<string, string>;
+  onSelect: (nodeId: string) => void;
+}) {
+  if (state === "checking") {
+    return (
+      <span className={`${PILL} text-gray-300`} data-checks="pending">
+        <ArrowPathIcon className="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />
+        Checking…
+      </span>
+    );
+  }
+  if (state === "failed") {
+    return (
+      <span className={`${PILL} text-amber-200`} data-checks="failed">
+        <ExclamationTriangleIcon className="h-4 w-4" aria-hidden="true" />
+        Check failed
+        <button type="button" className="ml-1 font-semibold underline hover:text-white" onClick={onRetry} data-action="check-again">
+          Retry
+        </button>
+      </span>
+    );
+  }
   if (!problems.length) {
     return (
-      <span className="inline-flex items-center gap-1.5 rounded-md bg-gray-800/90 px-2.5 py-1.5 text-xs font-medium text-green-300 shadow-md ring-1 ring-gray-700" data-checks="ok">
+      <span className={`${PILL} text-green-300`} data-checks="ok">
         <CheckCircleIcon className="h-4 w-4" aria-hidden="true" />
         Ready to run
       </span>
@@ -476,6 +511,9 @@ function Editor({ flow, types }: { flow: FlowView; types: NodeType[] }) {
   const [settings, setSettings] = useState<Settings>({ name: flow.name, schedule: flow.schedule ?? null, enabled: flow.enabled });
   const [saved, setSaved] = useState(() => JSON.stringify({ graph: flow.graph, name: flow.name, schedule: flow.schedule ?? null, enabled: flow.enabled }));
   const [check, setCheck] = useState<Check>({ problems: flow.problems, summaries: flow.summaries, facts: flow.facts, ports: flow.ports });
+  const [checked, setChecked] = useState(() => ({ key: checkKeyOf(flow.graph), failed: false }));  // what `check` belongs to
+  const [recheck, setRecheck] = useState(0);
+  const checkRevision = useRef(0);
   const [busy, setBusy] = useState(false);
   const wrapper = useRef<HTMLDivElement>(null);
 
@@ -484,16 +522,28 @@ function Editor({ flow, types }: { flow: FlowView; types: NodeType[] }) {
   const current = JSON.stringify({ graph, name: settings.name, schedule: settings.schedule, enabled: settings.enabled });
   const dirty = current !== saved;
   const graphDirty = graphKey !== JSON.stringify(JSON.parse(saved).graph);
+  const checkKey = checkKeyOf(graph);
+  const latestCheckKey = useRef(checkKey);
+  latestCheckKey.current = checkKey;
+  const checkState: CheckState = checked.key !== checkKey ? "checking" : checked.failed ? "failed" : "current";
 
-  // Checks and one-line summaries follow every change, a moment after typing stops.
+  // Checks and one-line summaries follow every change, a moment after typing stops. Only the answer
+  // for the latest change counts: an earlier one that arrives late is dropped.
   useEffect(() => {
+    const revision = ++checkRevision.current;
     const timer = window.setTimeout(() => {
       unwrap(api.POST("/api/flows/check", { body: { graph } }))
-        .then((result) => setCheck(result))
-        .catch(() => undefined);
+        .then((result) => {
+          if (revision !== checkRevision.current) return;
+          setCheck(result);
+          setChecked({ key: checkKey, failed: false });
+        })
+        .catch(() => {
+          if (revision === checkRevision.current) setChecked({ key: checkKey, failed: true });
+        });
     }, 400);
     return () => window.clearTimeout(timer);
-  }, [graphKey]); // graphKey stands for graph
+  }, [checkKey, recheck]); // checkKey stands for graph
 
   const allowLeave = useLeaveGuard(dirty && !busy);
 
@@ -617,7 +667,12 @@ function Editor({ flow, types }: { flow: FlowView; types: NodeType[] }) {
       queryClient.invalidateQueries({ queryKey: ["flows"] });
       setSaved(JSON.stringify({ graph: updated.graph, name: updated.name, schedule: updated.schedule ?? null, enabled: updated.enabled }));
       setSettings({ name: updated.name, schedule: updated.schedule ?? null, enabled: updated.enabled });
-      setCheck({ problems: updated.problems, summaries: updated.summaries, facts: updated.facts, ports: updated.ports });
+      if (latestCheckKey.current === checkKey) {
+        // Nothing changed while saving: the saved flow's check is the latest one.
+        checkRevision.current += 1;
+        setCheck({ problems: updated.problems, summaries: updated.summaries, facts: updated.facts, ports: updated.ports });
+        setChecked({ key: checkKeyOf(updated.graph), failed: false });
+      }
       if (JSON.stringify(updated.graph) !== graphKey) {
         // The server dropped broken connections: show what it kept.
         const kept = toFlow(updated.graph ?? { nodes: [], edges: [] });
@@ -818,7 +873,16 @@ function Editor({ flow, types }: { flow: FlowView; types: NodeType[] }) {
               ))}
               {!selectedNode && (
                 <span className="pointer-events-auto ml-auto">
-                  <Checks problems={check.problems} labels={labels} onSelect={select} />
+                  <Checks
+                    problems={check.problems}
+                    state={checkState}
+                    onRetry={() => {
+                      setChecked((last) => ({ ...last, failed: false, key: "" }));
+                      setRecheck((count) => count + 1);
+                    }}
+                    labels={labels}
+                    onSelect={select}
+                  />
                 </span>
               )}
             </Panel>

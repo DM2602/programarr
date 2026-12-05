@@ -24,10 +24,11 @@ import {
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type ComponentType, type FormEvent, type SVGProps } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate, useSearchParams } from "react-router";
-import { api, unwrap } from "../api/client";
+import { api, errorText, unwrap } from "../api/client";
 import { jobProgress } from "../api/jobs";
 import { useAuthState, useStatus } from "../api/queries";
 import { Logo } from "./Logo";
+import { useToast } from "./Toasts";
 import { Spinner } from "./ui";
 import { useFocusTrap } from "./useFocusTrap";
 
@@ -188,9 +189,15 @@ function SearchBox() {
 function SignOut() {
   const { data: auth } = useAuthState();
   const queryClient = useQueryClient();
+  const toast = useToast();
   if (!auth?.password_required) return null;
   const signOut = async () => {
-    await unwrap(api.POST("/api/auth/logout")).catch(() => null);
+    try {
+      await unwrap(api.POST("/api/auth/logout"));
+    } catch (error) {
+      toast.show(`Not signed out: ${errorText(error)}`, { kind: "error", timeout: 8000 });
+      return;
+    }
     queryClient.clear();
     window.location.assign("/login");
   };

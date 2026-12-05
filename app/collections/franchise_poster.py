@@ -164,8 +164,7 @@ def layout(title: str, size: int | None = None) -> Layout:
 def background(data: bytes) -> Image.Image:
     """The background filled into 1000 × 1500 (cropped in the middle if it is not 2:3)."""
     try:
-        image = Image.open(io.BytesIO(data))
-        image = ImageOps.exif_transpose(image)
+        image = ImageOps.exif_transpose(imaging.open_image(data))
     except (OSError, SyntaxError, ValueError) as exc:
         raise imaging.ImageError("Not a readable image") from exc
     if image.mode != "RGB":

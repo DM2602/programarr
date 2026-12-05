@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import AsyncIterator
 from urllib.parse import urlsplit
 
 import httpx
@@ -47,6 +48,7 @@ class Plex:
     def _client(self, timeout: float = 60.0) -> httpx.AsyncClient:
         return http.client(
             timeout=timeout,
+            origin=self.url,  # the token goes nowhere else, not even by redirect
             headers={
                 "Accept": "application/json",
                 "X-Plex-Token": self.token,
@@ -69,6 +71,8 @@ class Plex:
             raise PlexError(f"Plex is not responding ({self.url})") from exc
         except httpx.HTTPError as exc:
             raise PlexError(f"Cannot reach Plex ({self.url}): {exc.__class__.__name__}") from exc
+        except http.RedirectRefused as exc:
+            raise PlexError(f"Plex {exc}: use that address under Settings › Plex") from exc
         if response.status_code == 401:
             raise PlexError("Plex rejects the token (401)")
         if response.status_code == 404:
@@ -80,9 +84,51 @@ class Plex:
     async def _get(self, path: str, params: dict | None = None, timeout: float = 60.0) -> dict:
         response = await self._request("GET", path, params, timeout)
         try:
-            return response.json().get("MediaContainer", {})
+            data = response.json()
         except ValueError as exc:
             raise PlexError(f"Unexpected response from Plex for {path}") from exc
+        # Plex wraps every answer in a MediaContainer: anything else (a proxy's page) is no empty library.
+        container = data.get("MediaContainer") if isinstance(data, dict) else None
+        if not isinstance(container, dict):
+            raise PlexError(f"Unexpected response from Plex for {path}")
+        return container
+
+    async def _pages(self, path: str, params: dict, size: int) -> AsyncIterator[list[dict]]:
+        """A listing page by page, to its end: a page that breaks off before Plex' total is an error,
+        so a sync never takes part of a library for all of it."""
+        start = 0
+        seen: set[str] = set()
+        while True:
+            data = await self._get(path, {**params, "X-Plex-Container-Start": start, "X-Plex-Container-Size": size},
+                                   timeout=120.0)
+            batch = data.get("Metadata")
+            total = data.get("totalSize")
+            if batch is None and (total is not None or data.get("size") in (0, "0")):
+                batch = []
+            if not isinstance(batch, list) or any(
+                not isinstance(row, dict) or row.get("ratingKey") in (None, "") for row in batch
+            ):
+                raise PlexError(f"Unexpected response from Plex for {path}")
+            keys = {str(row["ratingKey"]) for row in batch}
+            if len(keys) != len(batch) or seen.intersection(keys):
+                raise PlexError(f"Plex repeated entries while listing {path}")
+            seen.update(keys)
+            yield batch
+            start += len(batch)
+            if total is None:  # no total: a short page is the last one
+                if len(batch) < size:
+                    return
+                continue
+            try:
+                total = int(total)
+            except (TypeError, ValueError, OverflowError) as exc:
+                raise PlexError(f"Unexpected total from Plex for {path}") from exc
+            if total < 0:
+                raise PlexError(f"Unexpected total from Plex for {path}")
+            if start >= total:
+                return
+            if not batch:
+                raise PlexError(f"Plex listed {start} of {total} entries of {path}")
 
     # -- reading ---------------------------------------------------------
     async def identity(self) -> dict:
@@ -112,45 +158,19 @@ class Plex:
 
     async def section_items(self, section_key: str, plex_type: int) -> list[dict]:
         items: list[dict] = []
-        start, size = 0, 500
-        while True:
-            data = await self._get(
-                f"/library/sections/{section_key}/all",
-                {
-                    "type": plex_type,
-                    "includeGuids": 1,
-                    "X-Plex-Container-Start": start,
-                    "X-Plex-Container-Size": size,
-                },
-                timeout=120.0,
-            )
-            batch = data.get("Metadata", [])
+        async for batch in self._pages(f"/library/sections/{section_key}/all",
+                                       {"type": plex_type, "includeGuids": 1}, 500):
             items.extend(batch)
-            total = int(data.get("totalSize", data.get("size", len(items))) or 0)
-            start += len(batch)
-            if not batch or start >= total:
-                break
         return items
 
     async def filtered(self, section_key: str, plex_type: int, filters: dict) -> list[dict]:
         """What Plex lists with its own filters (resolution=4k, hdr=1, dovi=1): rating keys, for
         episodes with their show's key."""
         rows: list[dict] = []
-        start, size = 0, 1000
-        while True:
-            data = await self._get(
-                f"/library/sections/{section_key}/all",
-                {"type": plex_type, **filters, "X-Plex-Container-Start": start, "X-Plex-Container-Size": size},
-                timeout=120.0,
-            )
-            batch = data.get("Metadata", []) or []
+        async for batch in self._pages(f"/library/sections/{section_key}/all", {"type": plex_type, **filters}, 1000):
             rows.extend({"key": str(meta.get("ratingKey")),
                          "show": str(meta["grandparentRatingKey"]) if meta.get("grandparentRatingKey") else None}
                         for meta in batch)
-            total = int(data.get("totalSize", data.get("size", len(rows))) or 0)
-            start += len(batch)
-            if not batch or start >= total:
-                break
         return rows
 
     async def count(self, section_key: str, plex_type: int, filters: dict | None = None) -> int:
@@ -192,8 +212,20 @@ class Plex:
     async def image(self, path: str) -> tuple[bytes, str]:
         """Download an image Plex refers to (server path or remote agent URL)."""
         if path.startswith("/"):
-            response = await self._request("GET", path, timeout=60.0)
-            return response.content, response.headers.get("content-type", "")
+            if not self.configured:
+                raise PlexError("Plex is not set up yet (Settings › Plex)")
+            try:
+                async with self._client(60.0) as client:
+                    status, headers, data = await http.download(client, f"{self.url}{path}")
+            except httpx.HTTPError as exc:
+                raise PlexError(f"Cannot reach Plex ({self.url}): {exc.__class__.__name__}") from exc
+            except (http.RedirectRefused, http.FetchError) as exc:
+                raise PlexError(f"Plex image: {exc}") from exc
+            if status == 401:
+                raise PlexError("Plex rejects the token (401)")
+            if status >= 400:
+                raise PlexError(f"Plex returned {status} for {path}", status)
+            return data, headers.get("content-type", "")
         parts = urlsplit(path)
         if parts.scheme not in ("http", "https"):
             raise PlexError("Unknown image address from Plex")

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import time
+import uuid
 from pathlib import Path
 from typing import Any
 
@@ -34,10 +35,13 @@ def prune() -> None:
 
 
 def prune_images() -> None:
-    """Cached images older than 14 days. Walks the whole folder, so it runs in a worker thread."""
-    folder = config.DATA_DIR / "cache" / "images"
-    if folder.exists():
-        limit = time.time() - 14 * 86400
+    """Cached images and thumbnails older than 14 days (thumbnails are made again on demand). Walks
+    whole folders, so it runs in a worker thread."""
+    limit = time.time() - 14 * 86400
+    for name in ("images", "thumbs"):
+        folder = config.DATA_DIR / "cache" / name
+        if not folder.exists():
+            continue
         for path in folder.iterdir():
             try:
                 if path.stat().st_mtime < limit:
@@ -62,6 +66,14 @@ def image_get(key: str) -> bytes | None:
 def image_put(key: str, data: bytes) -> None:
     path = _image_path(key)
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".tmp")
-    tmp.write_bytes(data)
-    tmp.replace(path)
+    write_file(path, data)
+
+
+def write_file(path: Path, data: bytes) -> None:
+    """Whole or not at all: written beside, then renamed over."""
+    tmp = path.with_name(f".{path.name}.{uuid.uuid4().hex[:8]}.tmp")
+    try:
+        tmp.write_bytes(data)
+        tmp.replace(path)
+    finally:
+        tmp.unlink(missing_ok=True)

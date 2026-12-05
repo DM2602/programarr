@@ -13,12 +13,12 @@ from dataclasses import dataclass, field
 
 from .. import arr, db, jobs, notify
 from ..arr import library as arr_library
-from ..flows.nodes import Title, Verdict
+from ..flows.nodes import Title, Verdict, by_rank
 from ..media import store as media_store
 from ..plex import COLLECTION_SORT, TYPE_MOVIE, TYPE_SHOW, Plex, PlexError
 from ..posters import sources
 from ..posters.sources.base import ImageRef
-from ..util import event
+from ..util import KeyedLocks, event
 from . import posters, store
 
 log = logging.getLogger("programarr.collections")
@@ -26,12 +26,12 @@ log = logging.getLogger("programarr.collections")
 PORTS = ("added", "present", "queued", "missing", "removed", "skipped", "failed")
 CREATE_BATCH = 100  # titles in the request that creates a collection; the rest are added after
 AUTOMATIC_GUID = "plex://collection/"
-_locks: dict[int, asyncio.Lock] = {}
+_locks = KeyedLocks()
 
 
-def _lock(collection_id: int) -> asyncio.Lock:
+def _lock(collection_id: int):
     """One change at a time per collection: a flow run, the queue after a sync, a poster, visibility."""
-    return _locks.setdefault(collection_id, asyncio.Lock())
+    return _locks.hold(collection_id)
 
 
 @dataclass
@@ -47,12 +47,6 @@ class Outcome:
             self.counts[self.verdicts[media_id].port] -= 1
         self.verdicts[media_id] = Verdict(port, detail)
         self.counts[port] += 1
-
-
-def _ordered(titles: list[Title]) -> list[Title]:
-    """Best list position first; titles without one (a Plex library) by name."""
-    return sorted(titles, key=lambda title: (title.rank if title.rank is not None else 10**6,
-                                             (title.media.get("title") or "").lower()))
 
 
 async def requested(titles: list[Title], also: dict[int, str] | None = None) -> tuple[dict[int, str], list[str]]:
@@ -90,15 +84,16 @@ async def _members(plex: Plex, collection: dict) -> list[str] | None:
 
 
 async def run_output(collection_id: int, titles: list[Title], arr_titles: dict[int, str], list_name: str | None,
-                     dry_run: bool, values: dict | None = None) -> Outcome:
+                     dry_run: bool, values: dict | None = None, incomplete: str | None = None) -> Outcome:
     """One collection output in a flow run: the titles' states, and in a live run Plex brought in line.
-    `values` are the source's own placeholders (an award source: {year} of its ceremony)."""
+    `values` are the source's own placeholders (an award source: {year} of its ceremony). `incomplete`
+    names a source that failed or answered only in part: then nothing leaves the collection, as in Append."""
     async with _lock(collection_id):
-        return await _run_output(collection_id, titles, arr_titles, list_name, dry_run, values)
+        return await _run_output(collection_id, titles, arr_titles, list_name, dry_run, values, incomplete)
 
 
 async def _run_output(collection_id: int, titles: list[Title], arr_titles: dict[int, str], list_name: str | None,
-                      dry_run: bool, values: dict | None = None) -> Outcome:
+                      dry_run: bool, values: dict | None = None, incomplete: str | None = None) -> Outcome:
     outcome = Outcome()
     collection = store.get(collection_id)
     lib = store.library(collection["library_key"]) if collection else None
@@ -109,8 +104,14 @@ async def _run_output(collection_id: int, titles: list[Title], arr_titles: dict[
         return outcome
     kind = "movie" if lib["type"] == "movie" else "show"
     outcome.title = store.resolve(collection["name_template"], list_name, values=values)
+    mirror = collection["sync_mode"] == "mirror"
+    incomplete_mirror = mirror and bool(incomplete)
+    if incomplete_mirror:
+        outcome.notes.append(f"{outcome.title}: nothing taken out, {incomplete}")
+        if collection["plex_library"] not in (None, lib["key"]):
+            return outcome  # a move would delete the collection from its current library
     candidates: list[Title] = []
-    for title in _ordered(titles):
+    for title in by_rank(titles):
         if title.media.get("kind") != kind:
             outcome.put(title.media_id, "skipped", "Not a movie" if kind == "movie" else "Not a show")
         else:
@@ -133,7 +134,8 @@ async def _run_output(collection_id: int, titles: list[Title], arr_titles: dict[
     asked, notes = await requested([title for title in target if title.media_id not in in_library], arr_titles)
     outcome.notes.extend(notes)
     plex = Plex.from_settings()
-    current = {row["media_id"]: row for row in store.items(collection_id)}
+    current = ({row["media_id"]: row for row in store.items(collection_id)}
+               if collection["membership_library"] == lib["key"] else {})
     try:
         members = await _members(plex, collection)
     except PlexError as exc:
@@ -168,13 +170,12 @@ async def _run_output(collection_id: int, titles: list[Title], arr_titles: dict[
             row["state"] = "missing"
             outcome.put(title.media_id, "missing", "Not in Plex")
         rows[title.media_id] = row
-    mirror = collection["sync_mode"] == "mirror"
     next_position = len(target) + 1
     for media_id, old in sorted(current.items(), key=lambda pair: (pair[1]["position"] or 0, pair[0])):
         if media_id in rows:
             continue
-        keep = not mirror and media_id not in elsewhere and (
-            old["state"] == "in_plex" or old["state"] == "queued" and (not old["expires_at"] or old["expires_at"] >= now))
+        keep = incomplete_mirror or (not mirror and media_id not in elsewhere and (
+            old["state"] == "in_plex" or old["state"] == "queued" and (not old["expires_at"] or old["expires_at"] >= now)))
         if keep:
             rows[media_id] = {**{key: old[key] for key in ("first_at", "item_key", "service", "queued_at",
                                                             "expires_at", "state")}, "position": next_position}
@@ -194,7 +195,8 @@ async def _run_output(collection_id: int, titles: list[Title], arr_titles: dict[
             "expires_at, first_at) VALUES (?,?,?,?,?,?,?,?,?)",
             [(collection_id, media_id, row["position"], row["state"], row["item_key"], row["service"],
               row["queued_at"], row["expires_at"], row["first_at"]) for media_id, row in rows.items()])
-        conn.execute("UPDATE collections SET title=? WHERE id=?", (outcome.title, collection_id))
+        conn.execute("UPDATE collections SET title=?, membership_library=?, mirror_complete=?, push_pending=1 WHERE id=?",
+                     (outcome.title, lib["key"], int(mirror and not incomplete_mirror), collection_id))
     try:
         await _push(collection_id)
     except PlexError as exc:
@@ -261,7 +263,7 @@ async def push(collection_id: int) -> dict:
 async def _push(collection_id: int) -> dict:
     collection = store.get(collection_id)
     lib = store.library(collection["library_key"]) if collection else None
-    if collection is None or lib is None:
+    if collection is None or lib is None or collection["membership_library"] != lib["key"]:
         return {"ok": False}
     plex = Plex.from_settings()
     rows = store.items(collection_id)
@@ -275,11 +277,12 @@ async def _push(collection_id: int) -> dict:
             if exc.status != 404:
                 raise
         plex_key = None
+        store.update(collection_id, {"plex_key": None, "plex_library": None})
     meta = await plex.collection(plex_key) if plex_key else None
     if plex_key and meta is None:
         plex_key = None  # deleted in Plex
-    mirror = collection["sync_mode"] == "mirror"
-    values: dict = {"synced_at": db.now(), "error": None}
+    mirror = collection["sync_mode"] == "mirror" and collection["mirror_complete"]
+    values: dict = {"synced_at": db.now(), "error": None, "push_pending": 0}
     if not wanted:
         if plex_key and mirror:
             await plex.delete_collection(plex_key)  # Plex keeps no empty collections
@@ -291,12 +294,14 @@ async def _push(collection_id: int) -> dict:
     if not plex_key:
         plex_key = await plex.create_collection(lib["key"], TYPE_MOVIE if lib["type"] == "movie" else TYPE_SHOW,
                                                 title, wanted[:CREATE_BATCH])
+        # Kept right away: should a later step fail, the next try finds this collection instead of making another.
+        fresh = {"sort_applied": None, "visibility_applied": None, "poster_applied": None, "sort_title": None}
+        store.update(collection_id, {"plex_key": plex_key, "plex_library": lib["key"], **fresh})
+        collection.update(fresh)
+        created = True
+        event("info", "collections", f"Collection created in Plex: {title}")
         if len(wanted) > CREATE_BATCH:
             await plex.add_to_collection(plex_key, wanted[CREATE_BATCH:])
-        created = True
-        values.update(sort_applied=None, visibility_applied=None, poster_applied=None, sort_title=None)
-        collection.update(sort_applied=None, visibility_applied=None, poster_applied=None, sort_title=None)
-        event("info", "collections", f"Collection created in Plex: {title}")
     else:
         members = [str(item.get("ratingKey")) for item in await plex.collection_items(plex_key)]
         missing = [key for key in wanted if key not in members]
@@ -433,24 +438,36 @@ async def process_queue() -> dict:
     for row in gone:
         database.execute("UPDATE collection_items SET state='missing', item_key=NULL WHERE collection_id=? AND media_id=?",
                          (row["collection_id"], row["media_id"]))
-    waiting = [row["collection_id"] for row in database.query(
-        "SELECT DISTINCT collection_id FROM collection_items WHERE state IN ('queued','missing') ORDER BY collection_id")]
-    for collection_id in waiting:
+    waiting = {row["collection_id"] for row in database.query(
+        "SELECT DISTINCT collection_id FROM collection_items WHERE state IN ('queued','missing')")}
+    # A pending push is retried with or without new arrivals, including after a restart.
+    waiting |= {row["id"] for row in database.query("SELECT id FROM collections WHERE push_pending=1 AND in_flow=1")}
+    for collection_id in sorted(waiting):
         async with _lock(collection_id):
             collection = store.get(collection_id)
-            if collection is None:
+            if collection is None or collection["membership_library"] != collection["library_key"]:
                 continue
-            arrived, expired = _arrivals(collection_id, collection["library_key"], collection["sync_mode"] == "mirror", now)
+            with database.transaction():
+                arrived, expired = _arrivals(collection_id, collection["library_key"],
+                                             collection["sync_mode"] == "mirror", now)
+                if arrived:
+                    store.update(collection_id, {"push_pending": 1})
             result["expired"] += expired
-            if not arrived or not _live(collection):
+            if not (arrived or collection["push_pending"]) or not _live(collection):
                 continue
             title = collection["title"] or store.resolve(collection["name_template"], None)
             try:
                 await _push(collection_id)
             except PlexError as exc:
+                if collection["error"] != str(exc):  # the same error again stays quiet
+                    event("error", "collections", f"{title}: {exc}")
                 store.update(collection_id, {"error": str(exc)})
-                event("error", "collections", f"{title}: {exc}")
                 continue
+            if collection["push_pending"]:
+                result["retried"] = result.get("retried", 0) + 1
+                event("info", "collections", f"{title}: brought up to date in Plex")
+        if not arrived:
+            continue
         result["arrived"] += len(arrived)
         names = [f"{row['media_title']} ({row['media_year']})" if row["media_year"] else row["media_title"]
                  for row in arrived]
@@ -551,5 +568,4 @@ async def delete(collection_id: int, keep_in_plex: bool = False) -> bool:
                     raise
         posters.remove(collection)
         db.get().execute("DELETE FROM collections WHERE id=?", (collection_id,))
-    _locks.pop(collection_id, None)
     return True

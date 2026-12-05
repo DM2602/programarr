@@ -13,7 +13,7 @@ from ..media import mdblist
 from ..media import store as media_store
 from ..lists import runs
 from ..lists.base import SourceError
-from .nodes import ArrOutput, Title, Verdict
+from .nodes import ArrOutput, Title, Verdict, by_rank
 
 
 @dataclass
@@ -27,12 +27,6 @@ class Sent:
     def put(self, title: Title, port: str, detail: str) -> None:
         self.verdicts[title.media_id] = Verdict(port, detail)
         self.counts[port] += 1
-
-
-def _order(titles: list[Title]) -> list[Title]:
-    """Best list position first, so the limit keeps the top titles."""
-    return sorted(titles, key=lambda title: (title.rank if title.rank is not None else 10**6,
-                                             title.media.get("title") or ""))
 
 
 async def send(node: ArrOutput, config: dict, titles: list[Title], dry_run: bool) -> Sent:
@@ -59,9 +53,11 @@ async def send(node: ArrOutput, config: dict, titles: list[Title], dry_run: bool
         sent.notes.append(message)
         return sent
     in_plex = media_store.in_plex([title.media_id for title in titles])
+    known: set[int] | None = None  # what Radarr or Sonarr has, loaded once at the first eligible title
+    index_error: str | None = None
     tag_ids: list[int] | None = None  # looked up (and created) with the first title added
     added = 0
-    ordered = _order(titles)
+    ordered = by_rank(titles)
     for index, title in enumerate(ordered):
         jobs.progress(index, len(ordered), f"{name}: {title.media.get('title')}")
         media = title.media
@@ -77,15 +73,21 @@ async def send(node: ArrOutput, config: dict, titles: list[Title], dry_run: bool
         if not external:
             sent.put(title, "skipped", "No TVDB ID" if service == "sonarr" else "No TMDB ID")
             continue
-        if int(external) in excluded:
+        external_id = int(external)
+        if external_id in excluded:
             sent.put(title, "skipped", f"On the {name} exclusion list")
             continue
-        try:
-            found = await library.find(service, media)
-        except arr.ArrError as exc:
-            sent.put(title, "failed", str(exc))
+        if known is None:
+            try:
+                known = set(await library.index(service, fresh=True))
+            except arr.ArrError as exc:
+                known = set()
+                index_error = str(exc)
+                sent.notes.append(index_error)
+        if index_error is not None:
+            sent.put(title, "failed", index_error)
             continue
-        if found:  # tags only go on with a new title
+        if external_id in known:  # tags only go on with a new title
             sent.put(title, "present", "")
             continue
         if added >= config["limit"]:
@@ -94,6 +96,7 @@ async def send(node: ArrOutput, config: dict, titles: list[Title], dry_run: bool
             continue
         detail = f"{profile}, {config['root_folder']}"
         if dry_run:
+            known.add(external_id)
             added += 1
             sent.put(title, "added", detail)
             continue
@@ -107,6 +110,7 @@ async def send(node: ArrOutput, config: dict, titles: list[Title], dry_run: bool
         except arr.ArrError as exc:
             sent.put(title, "failed", str(exc))
             continue
+        known.add(external_id)
         added += 1
         sent.put(title, "added", detail)
     if sent.limited:

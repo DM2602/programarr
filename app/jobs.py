@@ -5,10 +5,9 @@ import asyncio
 import contextvars
 import logging
 import time
-import traceback
 from typing import Any, Awaitable, Callable
 
-from . import config, db, settings
+from . import db, settings
 from .util import event
 
 log = logging.getLogger("programarr.jobs")
@@ -66,6 +65,9 @@ class Runner:
     # -- submitting --------------------------------------------------------
     def submit(self, kind: str, title: str, func: Callable[..., Awaitable[Any]], *args, lane: str = "bg",
                dedupe: bool = False, **kwargs) -> int:
+        if not self.started:  # before the row: a job no worker takes must not wait as queued
+            raise RuntimeError("Jobs are not running yet")
+        queue = self.queues[lane]
         database = db.get()
         if dedupe:
             existing = database.one(
@@ -77,9 +79,7 @@ class Runner:
             "INSERT INTO jobs (kind, title, status, created_at) VALUES (?,?, 'queued', ?)", (kind, title, db.now())
         )
         job_id = cursor.lastrowid
-        if not self.started:
-            raise RuntimeError("Jobs are not running yet")
-        self.queues[lane].put_nowait((job_id, func, args, kwargs))
+        queue.put_nowait((job_id, func, args, kwargs))
         return job_id
 
     def later(self, seconds: float, func: Callable[..., Awaitable[Any]], *args) -> None:
@@ -105,17 +105,38 @@ class Runner:
 
     # -- worker --------------------------------------------------------------
     async def _worker(self, lane: str) -> None:
+        """Takes the lane's jobs one after the other; an error around a job (the database) ends only
+        that job, never the lane."""
         queue = self.queues[lane]
-        database = db.get()
         while True:
             job_id, func, args, kwargs = await queue.get()
-            row = database.one("SELECT status FROM jobs WHERE id=?", (job_id,))
-            if not row or row["status"] == "cancelled":
+            try:
+                await self._run(job_id, func, args, kwargs)
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                log.exception("Job %s failed (%s)", job_id, lane)
+                try:
+                    db.get().execute(
+                        "UPDATE jobs SET status='failed', message=?, finished_at=? "
+                        "WHERE id=? AND status IN ('queued','running')",
+                        (str(exc)[:500], db.now(), job_id),
+                    )
+                    event("error", "job", f"Job failed: {exc}")
+                except Exception:
+                    log.exception("Could not record failure of job %s", job_id)
+            finally:
                 self.cancel_requested.discard(job_id)
                 queue.task_done()
-                continue
+
+    async def _run(self, job_id: int, func, args, kwargs) -> None:
+        database = db.get()
+        token = _current_job.set(job_id)
+        try:
+            row = database.one("SELECT status FROM jobs WHERE id=?", (job_id,))
+            if not row or row["status"] == "cancelled":
+                return
             database.execute("UPDATE jobs SET status='running', started_at=? WHERE id=?", (db.now(), job_id))
-            token = _current_job.set(job_id)
             try:
                 result = await func(*args, **kwargs)
                 status = "cancelled" if job_id in self.cancel_requested else "done"
@@ -128,19 +149,8 @@ class Runner:
                     "UPDATE jobs SET status='cancelled', message='Cancelled', finished_at=? WHERE id=?",
                     (db.now(), job_id),
                 )
-            except asyncio.CancelledError:
-                raise
-            except Exception as exc:  # noqa: BLE001
-                log.error("Job %s failed: %s\n%s", job_id, exc, traceback.format_exc())
-                database.execute(
-                    "UPDATE jobs SET status='failed', message=?, finished_at=? WHERE id=?",
-                    (str(exc)[:500], db.now(), job_id),
-                )
-                event("error", "job", f"Job failed: {exc}")
-            finally:
-                _current_job.reset(token)
-                self.cancel_requested.discard(job_id)
-                queue.task_done()
+        finally:
+            _current_job.reset(token)
 
     async def drain(self, timeout: float = 30.0) -> None:
         """Wait until all queued jobs are done (tests and the demo)."""
@@ -260,11 +270,3 @@ def progress(done: int | None = None, total: int | None = None, message: str | N
     db.get().update("jobs", "id", job_id, values)
     if job_id in runner.cancel_requested:
         raise Cancelled()
-
-
-def current_job() -> int | None:
-    return _current_job.get()
-
-
-def scheduler_enabled() -> bool:
-    return config.SCHEDULER

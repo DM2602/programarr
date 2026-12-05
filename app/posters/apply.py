@@ -12,17 +12,15 @@ from ..overlays import store as overlay_store
 from . import backup, library, paths, sources
 from ..jobs import runner
 from ..plex import TYPE_MOVIE, TYPE_SEASON, TYPE_SHOW, Plex, PlexError, locked_fields
-from .sources.base import ImageRef, SourceError, parse_slot_id, slot_id
-from ..util import event, season_label
+from .sources.base import ImageRef, SourceError, parse_slot_id
+from ..util import KeyedLocks, event, season_label
 
-_locks: dict[str, asyncio.Lock] = {}
+_locks = KeyedLocks()
 
 
-def item_lock(item_key: str) -> asyncio.Lock:
-    lock = _locks.get(item_key)
-    if lock is None:
-        lock = _locks[item_key] = asyncio.Lock()
-    return lock
+def item_lock(item_key: str):
+    """One change at a time per title."""
+    return _locks.hold(item_key)
 
 
 @dataclass
@@ -109,43 +107,48 @@ async def _write_one(item: dict, assignment: Assignment, origin: str, mode: str,
         archived: list[str] = []
         if target.exists():
             archived.append(str(paths.archive(target, slot, move=False, source=overlay_store.original_in_place(slot))))
+        # The new poster first, then other files of the slot leave: a failed write keeps what was there.
+        paths.write_atomic(target, written)
         if settings.get("conflicts") == "archive":
             for other in paths.conflicts(place, target):
-                archived.append(str(paths.archive(other, slot, move=True)))
-        paths.write_atomic(target, written)
+                try:
+                    archived.append(str(paths.archive(other, slot, move=True)))
+                except paths.PathError as exc:  # the new poster is in place; the old file stays beside it
+                    event("warning", "write", f"{slot_label(item, slot)}: {exc}", item["key"])
         stat = target.stat()
         sha1 = hashlib.sha1(written).hexdigest()
         source = info["src"]
-        database.update(
-            "slots",
-            "id",
-            slot,
-            {
-                "file": str(target),
-                "file_sha1": sha1,
-                "file_size": stat.st_size,
-                "file_mtime": stat.st_mtime,
-                "source": source,
-                "set_key": ref.set_key,
-                "image_id": info["img"] if local_copy else ref.image_id,
-                "image_modified": ref.modified,
-                "designer": ref.designer,
-                "source_url": ref.url if ref.source not in ("upload", "archive", "backup") else None,
-                "mode": mode,
-                "applied_at": db.now(),
-                "written_sha1": sha1,
-                "plex_state": "pending",
-                "waiting": 0,
-                "wait_given_up": 0,
-            },
-        )
-        database.execute(
-            "INSERT INTO history (at, item_key, slot_id, action, path, archived, source, set_key, image_id, designer,"
-            " origin, note) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
-            (db.now(), item["key"], slot, "write", str(target), archived[0] if archived else None, source,
-             ref.set_key, info["img"] if local_copy else ref.image_id, ref.designer, origin,
-             note or (f"{len(archived) - 1} more file(s) archived" if len(archived) > 1 else None)),
-        )
+        with database.transaction():  # slot and history together
+            database.update(
+                "slots",
+                "id",
+                slot,
+                {
+                    "file": str(target),
+                    "file_sha1": sha1,
+                    "file_size": stat.st_size,
+                    "file_mtime": stat.st_mtime,
+                    "source": source,
+                    "set_key": ref.set_key,
+                    "image_id": info["img"] if local_copy else ref.image_id,
+                    "image_modified": ref.modified,
+                    "designer": ref.designer,
+                    "source_url": ref.url if ref.source not in ("upload", "archive", "backup") else None,
+                    "mode": mode,
+                    "applied_at": db.now(),
+                    "written_sha1": sha1,
+                    "plex_state": "pending",
+                    "waiting": 0,
+                    "wait_given_up": 0,
+                },
+            )
+            database.execute(
+                "INSERT INTO history (at, item_key, slot_id, action, path, archived, source, set_key, image_id, designer,"
+                " origin, note) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                (db.now(), item["key"], slot, "write", str(target), archived[0] if archived else None, source,
+                 ref.set_key, info["img"] if local_copy else ref.image_id, ref.designer, origin,
+                 note or (f"{len(archived) - 1} more file(s) archived" if len(archived) > 1 else None)),
+            )
         backup.save_bytes(item, kind, season, stamped, target.suffix.lower())  # the clean poster
         try:
             hashes = await asyncio.to_thread(imaging.hashes, prepared.data)
@@ -428,7 +431,3 @@ async def restore(history_id: int) -> list[Outcome]:
     )
     return await apply(entry["item_key"], [Assignment(entry["slot_id"], ref)], "restore", "manual",
                        note=f"Restored: {paths.original_name(archived)}")
-
-
-def slot_for(item_key: str, kind: str, season: int | None) -> str:
-    return slot_id(kind, item_key, season)

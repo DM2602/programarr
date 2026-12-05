@@ -48,23 +48,51 @@ def set_transport(transport: httpx.AsyncBaseTransport | None) -> None:
     _transport = transport
 
 
+class RedirectRefused(Exception):
+    """A server holding one of our keys sent the request to another address; the message names it."""
+
+
+def _origin(url: httpx.URL) -> tuple[str, str, int | None]:
+    return url.scheme, url.host, url.port or {"http": 80, "https": 443}.get(url.scheme)
+
+
 def client(
     timeout: float = 30.0,
     headers: dict | None = None,
     follow_redirects: bool = True,
     cookies: httpx.Cookies | dict | None = None,
     transport: httpx.AsyncBaseTransport | None = None,
+    origin: str | None = None,
 ) -> httpx.AsyncClient:
+    """With origin (the address of a service whose key travels in the headers), requests and redirects
+    stay there: httpx drops only Authorization on the way to another address, not X-Api-Key and the like."""
     base_headers = {"User-Agent": USER_AGENT}
     if headers:
         base_headers.update(headers)
+    hooks = None
+    if origin:
+        allowed = _origin(httpx.URL(origin))
+
+        async def stay(request: httpx.Request) -> None:
+            if _origin(request.url) != allowed:
+                raise RedirectRefused(f"redirects to {request.url.scheme}://{request.url.netloc.decode()}")
+
+        hooks = {"request": [stay]}
     return httpx.AsyncClient(
         transport=_transport or transport,
         timeout=httpx.Timeout(timeout, connect=min(timeout, 15.0)),
         headers=base_headers,
         follow_redirects=follow_redirects,
         cookies=cookies,
+        event_hooks=hooks,
     )
+
+
+async def download(client: httpx.AsyncClient, url: str, limit: int = MAX_IMAGE_BYTES,
+                   **kwargs) -> tuple[int, httpx.Headers, bytes]:
+    """GET with at most `limit` bytes of body (FetchError beyond): status, headers and body."""
+    async with client.stream("GET", url, **kwargs) as response:
+        return response.status_code, response.headers, await read_limited(response, limit)
 
 
 async def read_limited(response: httpx.Response, limit: int = MAX_IMAGE_BYTES) -> bytes:

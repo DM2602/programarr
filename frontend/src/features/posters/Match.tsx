@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { api, errorText, unwrap } from "../../api/client";
-import { jobMessage, jobRunning, useRunJob } from "../../api/jobs";
+import { jobMessage, jobOk, jobRunning, useRunJob } from "../../api/jobs";
 import { useDetectStats, useReviews } from "../../api/queries";
 import { Button } from "../../components/Button";
 import { useToast } from "../../components/Toasts";
@@ -24,7 +24,12 @@ export function Match() {
 
   const cancel = async () => {
     if (!job) return;
-    await unwrap(api.POST("/api/jobs/{job_id}/cancel", { params: { path: { job_id: job.id } } })).catch(() => null);
+    try {
+      await unwrap(api.POST("/api/jobs/{job_id}/cancel", { params: { path: { job_id: job.id } } }));
+    } catch (problem) {
+      toast.show(errorText(problem), { kind: "error" });
+      return;
+    }
     toast.show("Cancelling…", { timeout: 2000 });
     void queryClient.invalidateQueries({ queryKey: ["detect-stats"] });
   };
@@ -81,8 +86,10 @@ export function Match() {
                   {job.title}
                   {running && job.message ? <span className="text-gray-400">: {job.message}</span> : null}
                 </p>
-                <Badge tone={running ? "indigo" : job.status === "done" ? "green" : job.status === "failed" ? "red" : "gray"}>
-                  {running ? (job.total ? `${job.done} of ${job.total}` : "Running") : job.status === "done" ? "Done" : job.status === "failed" ? "Failed" : "Cancelled"}
+                <Badge tone={running ? "indigo" : job.status === "done" ? (jobOk(job) ? "green" : "yellow") : job.status === "failed" ? "red" : "gray"}>
+                  {running
+                    ? job.total ? `${job.done} of ${job.total}` : "Running"
+                    : job.status === "done" ? (jobOk(job) ? "Done" : "Done with errors") : job.status === "failed" ? "Failed" : "Cancelled"}
                 </Badge>
               </div>
               {running && job.total > 0 && (

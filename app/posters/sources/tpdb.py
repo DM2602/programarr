@@ -60,6 +60,16 @@ def _base() -> str:
     return settings.get("tpdb_base").rstrip("/")
 
 
+def title_page(url: str) -> str | None:
+    """The title page (…/posters/12345) a pasted link points to, on the address in the settings."""
+    match = _POSTERS_HREF.search(url or "")
+    return f"{_base()}/posters/{match.group(1)}" if match else None
+
+
+def is_set_link(url: str) -> bool:
+    return bool(_SET_HREF.search(url or ""))
+
+
 def _cookies() -> httpx.Cookies:
     jar = httpx.Cookies()
     host = urlsplit(_base()).hostname or "theposterdb.com"
@@ -432,9 +442,9 @@ async def get_set(set_key: str, item: dict, fresh: bool = False) -> PosterSet | 
 
 
 # -- downloads ---------------------------------------------------------------
-def _looks_like_image(response: httpx.Response) -> bool:
-    kind = response.headers.get("content-type", "").lower()
-    return kind.startswith("image/") or response.content[:3] == b"\xff\xd8\xff" or response.content[:4] == b"\x89PNG"
+def _looks_like_image(headers: httpx.Headers, data: bytes) -> bool:
+    kind = headers.get("content-type", "").lower()
+    return kind.startswith("image/") or data[:3] == b"\xff\xd8\xff" or data[:4] == b"\x89PNG"
 
 
 async def login() -> str:
@@ -474,11 +484,13 @@ async def fetch(ref: ImageRef, thumb: bool = False) -> tuple[bytes, str]:
     if thumb and ref.thumb_url:
         async with http.client(timeout=40.0, headers={"User-Agent": _ua(), "Referer": _base() + "/"}) as client:
             try:
-                response = await client.get(ref.thumb_url)
+                status, headers, data = await http.download(client, ref.thumb_url)
             except httpx.HTTPError as exc:
                 raise SourceError(f"Cannot load ThePosterDB preview: {exc.__class__.__name__}") from exc
-            if response.status_code < 400 and _looks_like_image(response):
-                return response.content, response.headers.get("content-type", "")
+            except http.FetchError as exc:
+                raise SourceError(f"ThePosterDB preview: {exc}") from exc
+            if status < 400 and _looks_like_image(headers, data):
+                return data, headers.get("content-type", "")
     urls = [f"{_base()}/api/assets/{ref.image_id}", f"{_base()}/api/assets/{ref.image_id}/download"]
     logged_in = False
     for attempt in range(2):
@@ -489,13 +501,15 @@ async def fetch(ref: ImageRef, thumb: bool = False) -> tuple[bytes, str]:
                                                               "Accept": "image/jpeg,image/png,image/*;q=0.8"},
                                        cookies=_cookies()) as client:
                     try:
-                        response = await client.get(url)
+                        status, headers, data = await http.download(client, url)
                     except httpx.HTTPError as exc:
                         raise SourceError(f"Cannot load ThePosterDB image: {exc.__class__.__name__}") from exc
-                    if response.status_code < 400 and _looks_like_image(response):
+                    except http.FetchError as exc:
+                        raise SourceError(f"ThePosterDB image: {exc}") from exc
+                    if status < 400 and _looks_like_image(headers, data):
                         _save_cookies(client.cookies)
-                        return response.content, response.headers.get("content-type", "")
-                    if is_challenge(response.status_code, response.text):
+                        return data, headers.get("content-type", "")
+                    if is_challenge(status, data[:200_000].decode("utf-8", "replace")):
                         raise SourceError("ThePosterDB shows a Cloudflare check when downloading")
         if logged_in or attempt:
             break

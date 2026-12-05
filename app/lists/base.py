@@ -27,6 +27,7 @@ class RawEntry:
 class Fetched:
     entries: list[RawEntry]
     notes: list[str] = field(default_factory=list)  # shown with the run, e.g. a missing section
+    complete: bool = True  # False: part of what was asked for could not be read (the notes say which)
 
 
 @dataclass
