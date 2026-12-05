@@ -32,7 +32,7 @@ Edit `.env` before starting the service.
 | `PUID` and `PGID` | The user and group IDs that should own written posters. Choose IDs compatible with Plex, Radarr, and Sonarr and give them write access to the mount. The example uses `1000` for both and `UMASK=002`. |
 | `APP_PASSWORD` | A password for the web app. The app stays locked until a password is set or you explicitly configure proxy authentication. |
 | `PROGRAMARR_PORT` | The host port for the web app. The default is `8796`. |
-| `PROGRAMARR_IMAGE_TAG` | The published image version. The example pins `0.1.0`. |
+| `PROGRAMARR_IMAGE_TAG` | The image tag. The example pins `0.1.0`. Use `latest` to follow the newest stable release when you pull. |
 | `TZ` | The time zone for schedules, visibility dates, and status labels. The example uses `Europe/Zurich`. |
 
 See the complete settings in [`.env.example`](.env.example) and
@@ -254,9 +254,10 @@ Back up `./data`, mounted as `/data`. It contains SQLite, integration credential
 backups, and clean overlay originals. Keep the backup private and back up the media folders too if you
 want to preserve the poster files Plex reads.
 
-To upgrade a Compose install, back up your data, set `PROGRAMARR_IMAGE_TAG` in `.env` to the new release,
-then run `docker compose pull programarr` followed by `docker compose up -d`. Programarr applies SQLite
-migrations at startup and keeps a pre-upgrade copy when it upgrades an existing database schema.
+To upgrade a Compose install, back up your data and set `PROGRAMARR_IMAGE_TAG` in `.env` to the new
+version or to `latest`. Run `docker compose pull programarr` followed by `docker compose up -d`.
+Programarr applies SQLite migrations at startup and keeps a pre-upgrade copy when it upgrades an
+existing database schema.
 
 ## Development
 
@@ -305,8 +306,10 @@ python -m app.openapi > frontend/openapi.json
 npm --prefix frontend run types
 ```
 
-GitHub Actions publishes a container when a stable release tag is pushed. Use **Publish container**
-in the repository's Actions tab to build an existing release tag.
+GitHub Actions publishes a versioned image when a stable Git tag such as `v0.2.0` is pushed. It then
+points `latest` at the highest stable version published to GHCR. Use **Publish container** in the
+repository's Actions tab to build an existing stable Git tag or select **Refresh the latest container
+tag from published images** to update the alias without rebuilding.
 
 ## License
 

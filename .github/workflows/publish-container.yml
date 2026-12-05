@@ -8,9 +8,12 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Existing stable release tag to publish
-        required: true
+        description: Existing stable Git tag to build (required unless promoting only)
         type: string
+      promote_only:
+        description: Refresh the latest container tag from published images
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -22,6 +25,7 @@ concurrency:
 
 jobs:
   publish:
+    if: ${{ !inputs.promote_only }}
     runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:
@@ -112,3 +116,60 @@ jobs:
             --label "org.opencontainers.image.revision=$(git rev-parse HEAD)" \
             --label "org.opencontainers.image.version=$VERSION" \
             --label "org.opencontainers.image.licenses=GPL-3.0-only" .
+
+  promote-latest:
+    needs: publish
+    if: ${{ !cancelled() && (needs.publish.result == 'success' || (inputs.promote_only && needs.publish.result == 'skipped')) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    concurrency:
+      group: publish-container-latest-alias
+      cancel-in-progress: false
+    steps:
+      - name: Find the highest published stable version
+        id: stable
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import re
+          from urllib.parse import urlencode
+          from urllib.request import Request, urlopen
+
+          repository = os.environ["GITHUB_REPOSITORY"].lower()
+          registry = "ghcr.io"
+          token_query = urlencode({"service": registry, "scope": f"repository:{repository}:pull"})
+          with urlopen(f"https://{registry}/token?{token_query}", timeout=15) as response:
+              token = json.load(response)["token"]
+
+          versions = []
+          query = {"n": 100}
+          while True:
+              tags_url = f"https://{registry}/v2/{repository}/tags/list?{urlencode(query)}"
+              request = Request(tags_url, headers={"Authorization": f"Bearer {token}"})
+              with urlopen(request, timeout=15) as response:
+                  tags = json.load(response).get("tags") or []
+                  has_next_page = bool(response.headers.get("Link"))
+              versions.extend(tag for tag in tags if re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", tag))
+              if not has_next_page or not tags:
+                  break
+              query["last"] = tags[-1]
+
+          if not versions:
+              raise SystemExit("No stable version tags were found in GHCR")
+          version = max(versions, key=lambda tag: tuple(map(int, tag.split("."))))
+          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+              print(f"image={registry}/{repository}", f"version={version}", sep="\n", file=output)
+          PY
+
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Promote the published image to latest
+        env:
+          IMAGE: ${{ steps.stable.outputs.image }}
+          VERSION: ${{ steps.stable.outputs.version }}
+        run: docker buildx imagetools create --tag "$IMAGE:latest" "$IMAGE:$VERSION"
