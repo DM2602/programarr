@@ -14,10 +14,14 @@ flows and overlay libraries start in dry run.
 You need Docker with Compose, a reachable Plex Media Server and Plex token, and a media directory that
 Programarr can write to. Radarr, Sonarr, Discord, and external poster and list providers are optional.
 
+Download the Compose and environment files into a new directory. The example uses the Programarr
+0.1.0 image from GitHub Container Registry for Linux on AMD64 and ARM64.
+
 ```sh
-git clone https://github.com/DM2602/programarr.git
+mkdir programarr
 cd programarr
-cp .env.example .env
+curl -fsSLO https://raw.githubusercontent.com/DM2602/programarr/main/docker-compose.yml
+curl -fsSL https://raw.githubusercontent.com/DM2602/programarr/main/.env.example -o .env
 ```
 
 Edit `.env` before starting the service.
@@ -28,13 +32,14 @@ Edit `.env` before starting the service.
 | `PUID` and `PGID` | The user and group IDs that should own written posters. Choose IDs compatible with Plex, Radarr, and Sonarr and give them write access to the mount. The example uses `1000` for both and `UMASK=002`. |
 | `APP_PASSWORD` | A password for the web app. The app stays locked until a password is set or you explicitly configure proxy authentication. |
 | `PROGRAMARR_PORT` | The host port for the web app. The default is `8796`. |
+| `PROGRAMARR_IMAGE_TAG` | The published image version. The example pins `0.1.0`. |
 | `TZ` | The time zone for schedules, visibility dates, and status labels. The example uses `Europe/Zurich`. |
 
 See the complete settings in [`.env.example`](.env.example) and
 [`docker-compose.yml`](docker-compose.yml).
 
 ```sh
-docker compose up -d --build
+docker compose up -d
 ```
 
 1. Open `http://<host>:8796` or your configured port and sign in. Under **Settings › Plex**, enter the
@@ -249,9 +254,9 @@ Back up `./data`, mounted as `/data`. It contains SQLite, integration credential
 backups, and clean overlay originals. Keep the backup private and back up the media folders too if you
 want to preserve the poster files Plex reads.
 
-To upgrade a source-built Compose install, back up your data, update your checkout, and run `docker
-compose up -d --build` again. Programarr applies SQLite migrations at startup and keeps a pre-upgrade copy
-when it upgrades an existing database schema.
+To upgrade a Compose install, back up your data, set `PROGRAMARR_IMAGE_TAG` in `.env` to the new release,
+then run `docker compose pull programarr` followed by `docker compose up -d`. Programarr applies SQLite
+migrations at startup and keeps a pre-upgrade copy when it upgrades an existing database schema.
 
 ## Development
 
@@ -261,6 +266,12 @@ dependencies and run the test suite.
 ```sh
 python -m pip install -r requirements-dev.txt
 python -m pytest
+```
+
+To run a container built from your checkout, use the Compose build override with your local `.env`.
+
+```sh
+docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build
 ```
 
 Use the local demo for a simulated Plex library and providers on `http://127.0.0.1:8796`. It recreates the
@@ -293,6 +304,9 @@ After changing the API, regenerate the OpenAPI document and TypeScript declarati
 python -m app.openapi > frontend/openapi.json
 npm --prefix frontend run types
 ```
+
+GitHub Actions publishes a container when a stable release tag is pushed. Use **Publish container**
+in the repository's Actions tab to build an existing release tag.
 
 ## License
 

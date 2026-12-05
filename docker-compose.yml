@@ -1,7 +1,6 @@
 services:
   programarr:
-    build: .
-    image: programarr:local
+    image: "ghcr.io/dm2602/programarr:${PROGRAMARR_IMAGE_TAG:-0.1.0}"
     container_name: programarr
     restart: unless-stopped
     ports:

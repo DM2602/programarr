@@ -1,0 +1,4 @@
+services:
+  programarr:
+    build: .
+    image: programarr:local
