@@ -83,7 +83,7 @@ DEFAULTS: dict[str, Any] = {
     "franchise_posters": True,  # posters drawn here for Plex' franchises (with automation on, right away)
     "franchise_label": "",  # the word below the divider; empty: the one Plex appends to the names (Filmreihe)
     "awards_url": "https://raw.githubusercontent.com/Kometa-Team/IMDb-Awards/master",  # Kometa's IMDb award data
-    # Automation. Off until switched on: Litfass keeps writing posters during the parallel run.
+    # Poster automation is opt-in.
     "automation": False,
     "designers": [],
     "use_mediux_follows": True,

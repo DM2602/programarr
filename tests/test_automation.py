@@ -347,7 +347,7 @@ async def test_running_or_incomplete_show_is_not_done(world):
 
 
 async def test_automation_off_leaves_new_titles_and_seasons_alone(world):
-    """While Litfass still runs, Programarr must not write posters on its own."""
+    """Automatic poster writes are opt-in for new titles and seasons."""
     import time
 
     from app import jobs

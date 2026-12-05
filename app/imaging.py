@@ -21,9 +21,7 @@ warnings.filterwarnings("ignore", category=Image.DecompressionBombWarning)
 
 MIN_SIDE = 150
 STAMP_PREFIX = b"PROGRAMARR "
-# Files written by Litfass, the poster app Programarr grew out of, carry this prefix.
-STAMP_PREFIXES = (STAMP_PREFIX, b"LITFASS ")
-PNG_KEYWORDS = (b"programarr\x00", b"litfass\x00")
+PNG_KEYWORD = b"programarr\x00"
 
 
 class ImageError(ValueError):
@@ -116,7 +114,7 @@ def stamp(data: bytes, ext: str, info: dict) -> bytes:
 
 
 def strip_stamp(data: bytes) -> bytes:
-    """Remove earlier stamps so restored files do not collect them."""
+    """Remove earlier Programarr stamps so restored files do not collect them."""
     try:
         if data[:2] == b"\xff\xd8":
             segments, scan = _jpeg_header(data)
@@ -124,7 +122,7 @@ def strip_stamp(data: bytes) -> bytes:
                 return data
             out = bytearray(data[:2])
             for start, body, end, marker in segments:
-                if not (marker == 0xFE and data[body:end].startswith(STAMP_PREFIXES)):
+                if not (marker == 0xFE and data[body:end].startswith(STAMP_PREFIX)):
                     out += data[start:end]
             return bytes(out + data[scan:])
         if data[:8] == b"\x89PNG\r\n\x1a\n":
@@ -132,7 +130,7 @@ def strip_stamp(data: bytes) -> bytes:
             while pos + 8 <= len(data):
                 length = struct.unpack(">I", data[pos : pos + 4])[0]
                 chunk = data[pos : pos + 12 + length]
-                if not (chunk[4:8] == b"iTXt" and chunk[8:].startswith(PNG_KEYWORDS)):
+                if not (chunk[4:8] == b"iTXt" and chunk[8:].startswith(PNG_KEYWORD)):
                     out += chunk
                 pos += 12 + length
             return bytes(out)
@@ -164,7 +162,7 @@ def _stamp_png(data: bytes, payload: bytes) -> bytes:
         return data
     ihdr_len = struct.unpack(">I", data[8:12])[0]
     insert_at = 8 + 12 + ihdr_len
-    body = b"programarr\x00\x00\x00\x00\x00" + payload
+    body = PNG_KEYWORD + b"\x00\x00\x00\x00" + payload
     return data[:insert_at] + _png_chunk(b"iTXt", body) + data[insert_at:]
 
 
@@ -180,11 +178,10 @@ def read_stamp(data: bytes) -> dict | None:
 
 
 def _decode(payload: bytes) -> dict | None:
-    prefix = next((p for p in STAMP_PREFIXES if payload.startswith(p)), None)
-    if prefix is None:
+    if not payload.startswith(STAMP_PREFIX):
         return None
     try:
-        value = json.loads(payload[len(prefix) :].decode("utf-8"))
+        value = json.loads(payload[len(STAMP_PREFIX) :].decode("utf-8"))
     except ValueError:
         return None
     return value if isinstance(value, dict) else None
@@ -237,10 +234,9 @@ def _read_png_stamp(data: bytes) -> dict | None:
             return None
         if kind == b"iTXt":
             body = data[pos + 8 : pos + 8 + length]
-            keyword = next((k for k in PNG_KEYWORDS if body.startswith(k)), None)
-            if keyword:
+            if body.startswith(PNG_KEYWORD):
                 # keyword \0, compression flag, method, language \0, translated keyword \0
-                rest = body[len(keyword) + 2 :]
+                rest = body[len(PNG_KEYWORD) + 2 :]
                 rest = rest.split(b"\x00", 2)
                 if len(rest) == 3:
                     return _decode(rest[2])

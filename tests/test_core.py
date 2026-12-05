@@ -488,3 +488,20 @@ def test_jpeg_stamp_leaves_broken_headers_intact():
     assert imaging.strip_stamp(truncated) == truncated
     assert imaging.read_stamp(truncated) is None
     assert imaging.stamp(truncated, ".jpg", {"src": "x"}).endswith(truncated[len(head):])
+
+
+def test_png_stamp_replacement_preserves_other_metadata():
+    from PIL import Image, PngImagePlugin
+
+    metadata = PngImagePlugin.PngInfo()
+    metadata.add_itxt("Description", 'PROGRAMARR {"src":"unrelated"}')
+    original = io.BytesIO()
+    Image.new("RGB", (20, 30)).save(original, format="PNG", pnginfo=metadata)
+    data = original.getvalue()
+    assert imaging.read_stamp(data) is None
+
+    stamped = imaging.stamp(data, ".png", {"src": "upload"})
+    assert imaging.read_stamp(stamped) == {"src": "upload"}
+    restamped = imaging.stamp(stamped, ".png", {"src": "tmdb"})
+    assert imaging.read_stamp(restamped) == {"src": "tmdb"}
+    assert imaging.strip_stamp(restamped) == data

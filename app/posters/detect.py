@@ -54,7 +54,7 @@ async def remote_hashes(ref: ImageRef) -> dict | None:
 
 
 def _stamp_proposal(item: dict) -> dict | None:
-    """Files Litfass wrote carry their origin; no image comparison needed."""
+    """Use the source and set recorded in Programarr poster stamps."""
     database = db.get()
     rows = database.query(
         "SELECT * FROM slots WHERE item_key=? AND file IS NOT NULL AND set_key IS NOT NULL AND source IN ('mediux','tpdb')",
