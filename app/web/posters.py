@@ -264,13 +264,10 @@ async def item_retry(key: str):
 async def item_tpdb(key: str, body: UrlBody):
     item_or_404(key)
     url = body.url.strip()
-    base = settings.get("tpdb_base").rstrip("/")
-    match = tpdb._POSTERS_HREF.search(url)  # noqa: SLF001 - same pattern as the parser
-    if match:
-        page = f"{base}/posters/{match.group(1)}"
-    elif tpdb._SET_HREF.search(url):  # noqa: SLF001
+    page = tpdb.title_page(url)
+    if page is None and tpdb.is_set_link(url):
         raise HTTPException(400, "That's a set link. Paste the link of the title page (…/posters/12345).")
-    else:
+    if page is None:
         raise HTTPException(400, "Not a ThePosterDB title page link (…/posters/12345)")
     db.get().update("items", "key", key, {"tpdb_url": page, "tpdb_sure": 1})
     return {"message": "ThePosterDB page saved", "url": page}
@@ -288,9 +285,9 @@ async def dismiss_pending(key: str, body: SlotBody):
 # -- uploads and links ------------------------------------------------------------------------
 @router.post("/upload", response_model=ImageView)
 async def upload(file: UploadFile = File(...), kind: str = "movie", season: int | None = None):
-    data = await file.read()
+    data = await file.read(http.MAX_IMAGE_BYTES + 1)  # never more than the limit in memory
     if len(data) > http.MAX_IMAGE_BYTES:
-        raise HTTPException(413, "File too large")
+        raise HTTPException(413, "File larger than 40 MB")
     try:
         info = await asyncio.to_thread(imaging.prepare, data)
     except imaging.ImageError as exc:

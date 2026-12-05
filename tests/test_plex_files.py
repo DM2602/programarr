@@ -217,6 +217,25 @@ async def test_deleted_poster_comes_back_from_the_backup(world):
     assert world.plex.selected_is_local(movie)
 
 
+async def test_backup_copies_files_that_are_still_as_scanned(world):
+    dune = world.plex.add_movie("Dune", 2021, "438631")
+    arrival = world.plex.add_movie("Arrival", 2016, "329865")
+    await world.enable_libraries()
+    await library.sync()
+    for folder in ("Dune (2021)", "Arrival (2016)"):
+        (world.media / "movies" / folder / "poster.jpg").write_bytes(poster_for(folder, "X"))
+    library.scan_files(None)
+    (world.media / "movies" / "Arrival (2016)" / "poster.jpg").write_bytes(poster_for("Changed", "Y"))
+    result = await backup.run()
+    assert result["saved"] == 1 and result["failed"] == 0
+    assert backup.find(item(dune), "movie", None) is not None
+    assert backup.find(item(arrival), "movie", None) is None  # changed since the scan: copied after the next one
+    library.scan_files(None)
+    assert (await backup.run())["saved"] == 1
+    copy = backup.find(item(arrival), "movie", None)
+    assert copy is not None and copy.read_bytes() == poster_for("Changed", "Y")
+
+
 async def test_title_added_again_gets_posters_and_set_back(world):
     show, raw = await bound_show(world)
     old_set = binding.get(show)["set_key"]

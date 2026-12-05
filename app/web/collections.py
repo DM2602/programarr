@@ -6,7 +6,7 @@ from datetime import date
 
 from fastapi import APIRouter, HTTPException
 
-from .. import db, settings
+from .. import db
 from ..collections import home, posters
 from ..collections import store
 from ..collections import sync
@@ -205,10 +205,9 @@ async def tpdb_search(collection_id: int, q: str = ""):
 @router.get("/collections/{collection_id}/tpdb/posters", response_model=CollectionImages)
 async def tpdb_posters(collection_id: int, url: str):
     _collection_or_404(collection_id)
-    match = tpdb._POSTERS_HREF.search(url or "")  # noqa: SLF001 - same pattern as the parser
-    if not match:
+    page = tpdb.title_page(url)
+    if page is None:
         raise HTTPException(400, "Not a ThePosterDB page link (…/posters/12345)")
-    page = f"{settings.get('tpdb_base').rstrip('/')}/posters/{match.group(1)}"
     try:
         refs = await posters.tpdb_posters(page)
     except SourceError as exc:

@@ -167,18 +167,6 @@ async def remove_exclusion(service: str, arr_id: int) -> None:
     await request(service, "DELETE", f"{EXCLUSIONS[service]}/{arr_id}", timeout=8.0)
 
 
-async def find(service: str, media: dict) -> dict | None:
-    """The movie or series as Radarr or Sonarr has it, or None."""
-    if service == "radarr":
-        rows = await get(service, "/movie", {"tmdbId": media["tmdb_id"]})
-    else:
-        rows = await get(service, "/series", {"tvdbId": media["tvdb_id"]})
-    for row in rows or []:
-        if isinstance(row, dict) and row.get("id"):
-            return row
-    return None
-
-
 async def add_movie(media: dict, config: dict, tag_ids: list[int]) -> dict:
     found = await get("radarr", "/movie/lookup/tmdb", {"tmdbId": media["tmdb_id"]})
     body = dict(found) if isinstance(found, dict) else {}

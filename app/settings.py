@@ -176,8 +176,17 @@ def set(key: str, value: Any) -> None:  # noqa: A001 - mirrors get()
 
 
 def update(values: dict[str, Any]) -> None:
+    """Several settings at once: all of them or none."""
+    for key in values:
+        if key not in DEFAULTS:
+            raise KeyError(key)
+    database = db.get()
+    with database.transaction():
+        for key, value in values.items():
+            database.upsert("settings", ("key",), {"key": key, "value": db.dumps(value)})
+    cached = _load()
     for key, value in values.items():
-        set(key, value)
+        cached[key] = copy.deepcopy(value)
 
 
 def public_view() -> dict[str, Any]:

@@ -57,6 +57,7 @@ class FakePlex:
         self.hub_calls: list[str] = []  # e.g. "move custom.collection.1.1005 after movie.recentlyadded"
         self.transcode_composites = True  # False: the photo transcoder fails for composites
         self.up = True
+        self.broken: dict[str, int] = {}  # "GET /library/sections/2" -> status for requests starting so
         self.read_local_on_refresh = True
         self.video_filters = {"resolution", "hdr", "dovi"}  # without "dovi": a Plex before 1.41.6
         self.episode_prefix: bool | None = None  # True/False: episodes filtered only with/without "episode."
@@ -433,6 +434,10 @@ class FakePlex:
         async def auth(request: Request, call_next):
             if not plex.up:
                 return Response(status_code=503)
+            for rule, status in plex.broken.items():
+                method, prefix = rule.split(" ", 1)
+                if request.method == method and request.url.path.startswith(prefix):
+                    return Response(status_code=status)
             token = request.headers.get("x-plex-token") or request.query_params.get("X-Plex-Token")
             if token != plex.token:
                 return Response(status_code=401)

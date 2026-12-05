@@ -33,11 +33,13 @@ async def get(path: str, params: dict | None = None, client_id: str | None = Non
         raise SourceError("No Trakt client ID set (Settings › Lists)")
     base = (settings.get("trakt_api") or "https://api.trakt.tv").rstrip("/")
     headers = {"trakt-api-key": client_id, "trakt-api-version": "2", "Content-Type": "application/json"}
-    async with http.client(timeout=30.0, headers=headers) as client:
+    async with http.client(timeout=30.0, headers=headers, origin=base) as client:
         try:
             response = await client.get(f"{base}{path}", params=params or {})
         except httpx.HTTPError as exc:
             raise SourceError(f"Cannot reach Trakt: {exc.__class__.__name__}") from exc
+        except http.RedirectRefused as exc:
+            raise SourceError(f"Trakt {exc}") from exc
     if response.status_code in (401, 403):
         raise SourceError("Trakt rejects the client ID")
     if response.status_code == 404:

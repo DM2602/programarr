@@ -60,7 +60,10 @@ a sync every few hours is enough.
   came over https.
 - Not set: the web app stays locked and asks for `APP_PASSWORD`.
 - `APP_AUTH=off`: no sign-in at all. Only behind a proxy with its own sign-in (e.g. Pangolin SSO), as
-  anyone who reaches the port can then add titles to Radarr and Sonarr or delete collections.
+  anyone who reaches the port can then add titles to Radarr and Sonarr or delete collections. Then let
+  only the proxy reach it: publish the port on `127.0.0.1` (`"127.0.0.1:8796:8000"` in
+  `docker-compose.yml`) when the proxy runs on the same machine, or publish no port and put the proxy
+  in the same Docker network.
 - Webhooks (`/api/hooks/…`) are protected by their token and need an exception in the proxy.
 - `X-Forwarded-Proto` and `X-Forwarded-For` count from the own machine and private networks (a proxy at
   home, Docker, Pangolin's Newt). `FORWARDED_ALLOW_IPS` sets other addresses or networks.

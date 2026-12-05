@@ -7,9 +7,9 @@ content hash, so an unchanged poster is not copied twice.
 """
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import os
-import shutil
 import time
 import uuid
 from pathlib import Path
@@ -19,6 +19,7 @@ from .sources.base import ImageRef, parse_slot_id
 from ..util import event, safe_name
 
 HASH_CHARS = 12
+BATCH = 50  # files per trip off the event loop
 
 
 def root() -> Path:
@@ -91,24 +92,55 @@ def save_bytes(item: dict, kind: str, season: int | None, data: bytes, ext: str)
         return False
 
 
-def save_file(item: dict, slot: dict) -> bool:
-    """A file found in the folder (written by anyone); its hash is known from the scan. A poster with
-    overlays is backed up as its clean original, so a restore draws them afresh."""
+class _Changed(Exception):
+    """The file is no longer what the scan saw: it is copied after the next scan."""
+
+
+def _plan(item: dict, slot: dict) -> tuple[Path, str, str, Path] | None:
+    """What to copy for a file found in the folder (written by anyone): the folder, the copy's name, the
+    content hash from the scan and the file. A poster with overlays is backed up as its clean original,
+    so a restore draws them afresh."""
     # Late import: overlays write posters through apply, which backs them up here.
     from ..overlays import store as overlays
 
     folder = title_dir(item)
     path = Path(slot["file"]) if slot.get("file") else None
     if folder is None or path is None or not slot.get("file_sha1"):
-        return False
+        return None
     kind, _, season = parse_slot_id(slot["id"])
     drawn = overlays.in_place(slot["id"])
     if drawn:
-        original = Path(drawn["original"])
-        return _store(folder, slot_name(kind, season), drawn["original_sha1"], original.suffix.lower(),
-                      lambda p: shutil.copyfile(original, p))
-    return _store(folder, slot_name(kind, season), slot["file_sha1"], path.suffix.lower(),
-                  lambda p: shutil.copyfile(path, p))
+        return folder, slot_name(kind, season), drawn["original_sha1"], Path(drawn["original"])
+    return folder, slot_name(kind, season), slot["file_sha1"], path
+
+
+def _copy(plan: tuple[Path, str, str, Path]) -> bool:
+    """One copy, only if the file still has the content the database knows (no database work here)."""
+    folder, name, sha1, source = plan
+
+    def write(target: Path) -> None:
+        digest = hashlib.sha1()
+        with open(source, "rb") as src, open(target, "wb") as dst:
+            for chunk in iter(lambda: src.read(1024 * 1024), b""):
+                digest.update(chunk)
+                dst.write(chunk)
+        if digest.hexdigest() != sha1:
+            raise _Changed
+
+    try:
+        return _store(folder, name, sha1, source.suffix.lower(), write)
+    except _Changed:
+        return False
+
+
+def _copy_all(plans: list[tuple[Path, str, str, Path]]) -> tuple[int, int]:
+    saved = failed = 0
+    for plan in plans:
+        try:
+            saved += _copy(plan)
+        except OSError:
+            failed += 1
+    return saved, failed
 
 
 def drop(item: dict, kind: str, season: int | None) -> int:
@@ -124,8 +156,9 @@ def drop(item: dict, kind: str, season: int | None) -> int:
     return len(copies)
 
 
-def run() -> dict:
-    """Copy every poster file that has no current copy (maintenance, every six hours)."""
+async def run() -> dict:
+    """Copy every poster file that has no current copy (maintenance, every six hours). The database is
+    read here; the files are copied off the event loop, a batch at a time."""
     if not enabled():
         return {"saved": 0, "checked": 0}
     database = db.get()
@@ -133,16 +166,19 @@ def run() -> dict:
         "SELECT s.*, i.type, i.library_key, i.tmdb_id, i.tvdb_id, i.imdb_id, i.title FROM slots s "
         "JOIN items i ON i.key=s.item_key WHERE s.file IS NOT NULL AND s.file_sha1 IS NOT NULL AND i.gone=0"
     )
-    saved = failed = 0
-    for index, row in enumerate(rows):
-        if index % 50 == 0:
-            jobs.progress(index, len(rows), "Backing up posters…")
+    plans = []
+    for row in rows:
         item = {key: row[key] for key in ("type", "library_key", "tmdb_id", "tvdb_id", "imdb_id", "title")}
         item["key"] = row["item_key"]
-        try:
-            saved += save_file(item, row)
-        except OSError:
-            failed += 1
+        plan = _plan(item, row)
+        if plan:
+            plans.append(plan)
+    saved = failed = 0
+    for start in range(0, len(plans), BATCH):
+        jobs.progress(start, len(plans), "Backing up posters…")
+        done, broken = await asyncio.to_thread(_copy_all, plans[start:start + BATCH])
+        saved += done
+        failed += broken
     if saved or failed:
         event("info", "backup", f"Poster backup: {saved} new copies" + (f", {failed} failed" if failed else ""))
     return {"saved": saved, "checked": len(rows), "failed": failed}

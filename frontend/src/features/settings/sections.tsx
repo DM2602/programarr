@@ -1,10 +1,12 @@
 import { ArrowDownIcon, ArrowUpIcon, ClipboardDocumentIcon, TrashIcon } from "@heroicons/react/24/outline";
+import { useQueryClient } from "@tanstack/react-query";
 import { useRef, useState, type FormEvent } from "react";
 import { Link } from "react-router";
 import { api, errorText, unwrap, type Schemas } from "../../api/client";
 import { useRunJob } from "../../api/jobs";
 import { useBackup } from "../../api/queries";
 import { Button } from "../../components/Button";
+import { useDialogs } from "../../components/Dialogs";
 import { useToast } from "../../components/Toasts";
 import { copyText } from "../../lib/clipboard";
 import { fileSize, plural } from "../../lib/format";
@@ -421,6 +423,25 @@ function CopyLine({ value, label }: { value: string; label: string }) {
 }
 
 export function WebhooksSection({ view }: { view: View }) {
+  const dialogs = useDialogs();
+  const toast = useToast();
+  const queryClient = useQueryClient();
+  const renew = async () => {
+    const ok = await dialogs.confirm({
+      title: "New webhook token?",
+      body: "The current addresses stop working. Enter the new ones in Sonarr, Radarr and Plex.",
+      confirm: "New token",
+      danger: true,
+    });
+    if (!ok) return;
+    try {
+      const hooks = await unwrap(api.POST("/api/settings/hook-token"));
+      queryClient.setQueryData(["settings"], (old: View | undefined) => (old ? { ...old, hooks } : old));
+      toast.show("New token", { kind: "success" });
+    } catch (error) {
+      toast.show(errorText(error), { kind: "error" });
+    }
+  };
   return (
     <>
       <SettingsSection
@@ -437,6 +458,11 @@ export function WebhooksSection({ view }: { view: View }) {
           <CopyLine value={view.hooks.plex} label="Webhook for Plex" />
         </Row>
         <p className="py-4 text-xs text-gray-500">Behind an authenticating proxy such as Pangolin SSO, exclude /api/hooks/ from sign-in. The token protects the webhooks.</p>
+        <div className="pb-4">
+          <Button size="sm" onClick={renew} data-action="new-hook-token">
+            New token
+          </Button>
+        </div>
       </SettingsSection>
       <SettingsSection title="API">
         <p className="py-4 text-sm text-gray-400">

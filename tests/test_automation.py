@@ -1,10 +1,13 @@
 """Set links, new seasons, pending seasons, set changes, new titles, Match existing and Complete."""
 import io
 
+import pytest
 from PIL import Image
 
 from app import config, db, settings
+from app.plex import PlexError
 from app.posters import binding, catalog, detect, library, reviews, status, tasks
+from app.web import schemas
 from tests.fakes.images import poster_for
 
 
@@ -369,3 +372,37 @@ async def test_automation_off_leaves_new_titles_and_seasons_alone(world):
     assert jobs.due(now) == []
     settings.set("automation", True)
     assert jobs.due(now) == ["setcheck"]
+
+
+async def test_new_titles_wait_until_handled(world):
+    await world.enable_libraries()
+    await library.sync()  # baseline
+    # A sync that stops after reading Plex (a restart, an error) leaves its new titles waiting.
+    world.plex.add_show("Andor", 2022, "83867", seasons=[1, 2])
+    world.mediux.add_show_set("83867", "Andor", 2022, "willtong93", [1, 2])
+    result = await library.sync()
+    assert len(result.new_items) == 1
+    assert db.get().scalar("SELECT auto_pending FROM items WHERE title='Andor'") == 1
+    summary = await tasks.sync_and_process()
+    assert summary["new_items"] == 0 and summary["auto"] == {"applied": 1}  # not new for Plex, still handled
+    assert db.get().scalar("SELECT auto_pending FROM items WHERE title='Andor'") == 0
+
+
+async def test_a_library_plex_cannot_list_does_not_stop_the_others(world):
+    await world.enable_libraries()
+    await library.sync()
+    movies, shows = (row["key"] for row in db.get().query("SELECT key FROM libraries ORDER BY type"))
+    world.plex.add_show("Andor", 2022, "83867", seasons=[1, 2])
+    world.mediux.add_show_set("83867", "Andor", 2022, "willtong93", [1, 2])
+    gone_before = db.get().scalar("SELECT COUNT(*) FROM items WHERE gone=1")
+    world.plex.broken[f"GET /library/sections/{movies}/all"] = 500
+    summary = await tasks.sync_and_process()
+    assert summary["auto"] == {"applied": 1}  # the show library went on
+    assert summary["failed"] == 1 and "returned 500" in summary["message"]
+    schemas.JobResult.model_validate(summary)  # the job's result as the UI reads it
+    assert db.get().scalar("SELECT COUNT(*) FROM items WHERE gone=1") == gone_before  # nothing counts as gone
+    assert db.get().scalar("SELECT synced_at FROM libraries WHERE key=?", (shows,))
+    # Nothing at all to list: the sync fails as before.
+    world.plex.broken[f"GET /library/sections/{shows}/all"] = 500
+    with pytest.raises(PlexError):
+        await tasks.sync_and_process()

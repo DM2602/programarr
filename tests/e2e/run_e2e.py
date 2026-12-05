@@ -296,6 +296,17 @@ def run_browser(world, keep: bool, shots: Path | None) -> int:
         assert settings.get("automation") is True
         steps.ok("Automation switched off and on again", page)
 
+        # 11b
+        goto(page, "/settings/webhooks")
+        sonarr = page.locator("input[aria-label='Webhook for Sonarr']")
+        old_url = sonarr.input_value()
+        assert settings.get("hook_token") in old_url
+        page.click("[data-action=new-hook-token]")
+        page.click("[role=dialog] button[type=submit]")
+        wait_for(lambda: sonarr.input_value() != old_url, what="new webhook address")
+        assert settings.get("hook_token") in sonarr.input_value() and settings.get("hook_token") not in old_url
+        steps.ok("Webhooks: a new token, the addresses follow", page)
+
         # 12
         mobile = browser.new_page(viewport={"width": 390, "height": 820}, is_mobile=True)
         mobile.on("pageerror", lambda exc: errors.append(str(exc)))

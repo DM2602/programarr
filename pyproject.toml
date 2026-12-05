@@ -9,4 +9,5 @@ requires-python = ">=3.12"
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 testpaths = ["tests"]
-filterwarnings = ["ignore::DeprecationWarning"]
+# The app refuses large images itself (app/imaging.py), as it does outside the tests.
+filterwarnings = ["ignore::DeprecationWarning", "ignore::PIL.Image.DecompressionBombWarning"]

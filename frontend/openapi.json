@@ -300,6 +300,32 @@
         }
       }
     },
+    "/api/settings/hook-token": {
+      "post": {
+        "tags": [
+          "system"
+        ],
+        "summary": "New Hook Token",
+        "description": "A new webhook token, e.g. when a webhook address landed in a log: the old addresses stop working.",
+        "operationId": "new_hook_token_api_settings_hook_token_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "type": "object",
+                  "title": "Response New Hook Token Api Settings Hook Token Post"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/settings": {
       "get": {
         "tags": [
@@ -325,7 +351,7 @@
           "system"
         ],
         "summary": "Save Settings",
-        "description": "Partial update. Secrets: empty or true keeps the stored value, false clears it.",
+        "description": "Partial update, checked as a whole before anything is saved. Secrets: empty or true keeps the\nstored value, false clears it.",
         "operationId": "save_settings_api_settings_post",
         "requestBody": {
           "content": {
@@ -11018,6 +11044,17 @@
       },
       "JobResult": {
         "properties": {
+          "ok": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ok"
+          },
           "message": {
             "anyOf": [
               {
@@ -11361,6 +11398,7 @@
         "additionalProperties": true,
         "type": "object",
         "required": [
+          "ok",
           "message",
           "outcomes",
           "written",

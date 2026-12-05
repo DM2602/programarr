@@ -308,4 +308,4 @@ class FlixPatrol(Adapter):
                            "country": info.get("country"), "page_kind": info.get("kind")},
                 ))
         notes = [f"Not on this page: {', '.join(missing)}. Found: {found}"] if missing else []
-        return Fetched(entries, notes)
+        return Fetched(entries, notes, complete=not missing)

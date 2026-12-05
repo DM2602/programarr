@@ -78,6 +78,15 @@ async def sync_and_process(full_scan: bool = False) -> dict:
     if result.first_sync:
         event("info", "sync", "First sync for " + ", ".join(result.first_sync)
               + ": existing titles are left as they are, automation applies to new titles from now on")
+    # New titles and seasons wait in the database until handled: also those of a sync that broke off.
+    # In the order the syncs found them (rowid), older ones first.
+    database = db.get()
+    database.execute("UPDATE items SET auto_pending=0 WHERE auto_pending=1 AND gone=1")
+    database.execute("UPDATE seasons SET auto_pending=0 WHERE auto_pending=1 AND gone=1")
+    result.new_items = [row["key"] for row in database.query(
+        "SELECT key FROM items WHERE auto_pending=1 ORDER BY rowid")]
+    result.new_seasons = [(row["show_key"], row["number"]) for row in database.query(
+        "SELECT show_key, number FROM seasons WHERE auto_pending=1 ORDER BY rowid")]
     if not settings.get("automation"):
         # Nothing is written without a click; new titles and seasons are only recorded.
         skipped = len(result.new_items) + len(result.new_seasons)
@@ -87,6 +96,8 @@ async def sync_and_process(full_scan: bool = False) -> dict:
                                   f"{len(result.new_seasons)} new seasons left as they are")
         for show_key, _ in result.new_seasons:
             status.forget(show_key)
+        database.execute("UPDATE items SET auto_pending=0 WHERE auto_pending=1")
+        database.execute("UPDATE seasons SET auto_pending=0 WHERE auto_pending=1")
         result.new_items, result.new_seasons = [], []
     total = len(result.new_items) + len(result.new_seasons)
     done = 0
@@ -97,6 +108,7 @@ async def sync_and_process(full_scan: bool = False) -> dict:
         except Exception as exc:  # noqa: BLE001 - one title must not stop the rest
             event("error", "auto", f"New title {key}: {exc}", key)
             outcome = "error"
+        database.execute("UPDATE items SET auto_pending=0 WHERE key=?", (key,))
         summary["auto"][outcome] = summary["auto"].get(outcome, 0) + 1
         done += 1
     for show_key, number in result.new_seasons:
@@ -107,6 +119,7 @@ async def sync_and_process(full_scan: bool = False) -> dict:
         except Exception as exc:  # noqa: BLE001
             event("error", "season", f"New season {show_key}/{number}: {exc}", show_key)
             outcome = "error"
+        database.execute("UPDATE seasons SET auto_pending=0 WHERE show_key=? AND number=?", (show_key, number))
         summary["seasons"][outcome] = summary["seasons"].get(outcome, 0) + 1
         done += 1
     if result.new_items or result.new_seasons:
@@ -145,6 +158,10 @@ async def sync_and_process(full_scan: bool = False) -> dict:
     except Exception as exc:  # noqa: BLE001 - overlays wait for the next sync
         log.exception("Overlays")
         event("error", "overlays", f"Overlays: {exc}")
+    if result.errors:  # libraries Plex did not list: the rest is done, they follow with the next sync
+        summary["failed"] = len(result.errors)
+        summary["message"] = "; ".join(result.errors)
+        await _plex_down(PlexError("; ".join(result.errors)))
     return summary
 
 
@@ -302,7 +319,7 @@ async def keep_plex_for_review(review_id: int) -> dict:
 async def backup_now() -> dict:
     jobs.progress(message="Checking folders…")
     library.scan_files(None)
-    return backup.run()
+    return await backup.run()
 
 
 async def restore_backup() -> dict:
@@ -373,7 +390,7 @@ async def maintenance() -> dict:
             paths.prune_archive(row["slot_id"], keep)
     result: dict = {"ok": True}
     try:
-        result["backup"] = backup.run()
+        result["backup"] = await backup.run()
     except OSError as exc:
         event("error", "backup", f"Poster backup failed: {exc}")
     if settings.get("automation"):

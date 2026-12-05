@@ -48,13 +48,14 @@ def create(name: str, graph: dict | None = None, schedule_text: str | None = Non
     now = db.now()
     value = schedule.normalise(schedule_text)
     clean = graphs.normalise(graph)
-    flow_id = db.get().execute(
-        "INSERT INTO flows (name, graph, version, schedule, enabled, dry_run, next_run_at, created_at, updated_at) "
-        "VALUES (?,?,1,?,?,1,?,?,?)",
-        (_name(name), db.dumps(clean), value, int(enabled),
-         schedule.next_run(value, now) if enabled else None, now, now),
-    ).lastrowid
-    collection_store.sync_definitions(flow_id, clean)
+    with db.get().transaction() as conn:  # the flow and its collections, or neither
+        flow_id = conn.execute(
+            "INSERT INTO flows (name, graph, version, schedule, enabled, dry_run, next_run_at, created_at, updated_at) "
+            "VALUES (?,?,1,?,?,1,?,?,?)",
+            (_name(name), db.dumps(clean), value, int(enabled),
+             schedule.next_run(value, now) if enabled else None, now, now),
+        ).lastrowid
+        collection_store.write_definitions(conn, flow_id, clean)
     return flow_id
 
 
@@ -94,11 +95,13 @@ def update(flow_id: int, *, name: str | None = None, graph: dict | None = None, 
         active = values.get("enabled", flow["enabled"])
         value = values.get("schedule", flow["schedule"])
         values["next_run_at"] = schedule.next_run(value, db.now()) if active else None
-    if values:
-        values["updated_at"] = db.now()
-        db.get().update("flows", "id", flow_id, values)
-    if "graph" in values:
-        collection_store.sync_definitions(flow_id, graphs.normalise(graph))
+    database = db.get()
+    with database.transaction() as conn:  # the flow and its collections, or neither
+        if values:
+            values["updated_at"] = db.now()
+            database.update("flows", "id", flow_id, values)
+        if graph is not None:  # also for the same graph again: repairs definitions that drifted
+            collection_store.write_definitions(conn, flow_id, graphs.normalise(graph))
     return get(flow_id)
 
 
@@ -110,8 +113,8 @@ GONE = 0
 def delete(flow_id: int) -> bool:
     """The flow's collections stay in Plex, listed as no longer in a flow."""
     database = db.get()
-    collection_store.flow_deleted(flow_id)
     with database.transaction() as conn:
+        conn.execute("UPDATE collections SET in_flow=0 WHERE flow_id=?", (flow_id,))
         conn.execute("UPDATE parser_runs SET flow_run_id=? WHERE flow_run_id IN "
                      "(SELECT id FROM flow_runs WHERE flow_id=?)", (GONE, flow_id))
         deleted = conn.execute("DELETE FROM flows WHERE id=?", (flow_id,)).rowcount

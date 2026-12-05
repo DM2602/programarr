@@ -73,7 +73,7 @@ async def _file_thumb(path: Path, sha: str | None) -> Path | None:
     except (OSError, imaging.ImageError):
         return None
     target.parent.mkdir(parents=True, exist_ok=True)
-    await asyncio.to_thread(target.write_bytes, thumb)
+    await asyncio.to_thread(cache.write_file, target, thumb)  # a reader never sees half a file
     return target
 
 
@@ -119,7 +119,8 @@ async def _file_preview(path: Path, sha1: str | None) -> Response:
     data = cache.image_get(key)
     if data is None:
         try:
-            data = await asyncio.to_thread(imaging.thumbnail, path.read_bytes(), sources.PREVIEW_WIDTH)
+            raw = await asyncio.to_thread(path.read_bytes)  # read off the event loop as well
+            data = await asyncio.to_thread(imaging.thumbnail, raw, sources.PREVIEW_WIDTH)
         except (OSError, imaging.ImageError):
             return placeholder()
         cache.image_put(key, data)
@@ -289,11 +290,10 @@ async def tmdb_image(name: str):
         base = (settings.get("tmdb_image") or "https://image.tmdb.org/t/p").rstrip("/")
         try:
             async with http.client(timeout=30.0) as client:
-                response = await client.get(f"{base}/w342{path}")
-        except httpx.HTTPError:
+                status, _, data = await http.download(client, f"{base}/w342{path}")
+        except (httpx.HTTPError, http.FetchError):
             return placeholder()
-        data = response.content
-        if response.status_code != 200 or _kind(data) == "application/octet-stream":
+        if status != 200 or _kind(data) == "application/octet-stream":
             return placeholder()
         cache.image_put(key, data)
     return Response(data, media_type=_kind(data), headers=HEADERS)

@@ -5,13 +5,19 @@ import base64
 import io
 import json
 import struct
+import warnings
 import zlib
 from dataclasses import dataclass
 
 import numpy as np
 from PIL import Image, ImageOps, UnidentifiedImageError
 
-Image.MAX_IMAGE_PIXELS = 120_000_000
+# Posters come as JPEG, PNG or WebP: Pillow's other decoders (GIF, TIFF, BMP, PDF …) stay out of reach.
+FORMATS = ("JPEG", "PNG", "WEBP")
+MAX_PIXELS = 60_000_000  # far above any poster or backdrop (8K is 33 million)
+Image.MAX_IMAGE_PIXELS = MAX_PIXELS  # Pillow's own guard: a warning above, an error at twice that
+# Every image goes through open_image, which refuses more than MAX_PIXELS itself: Pillow's warning adds nothing.
+warnings.filterwarnings("ignore", category=Image.DecompressionBombWarning)
 
 MIN_SIDE = 150
 STAMP_PREFIX = b"PROGRAMARR "
@@ -33,15 +39,27 @@ class Prepared:
     fmt: str
 
 
-def _open(data: bytes) -> Image.Image:
+def open_image(data: bytes, load: bool = True) -> Image.Image:
+    """An image checked for format and size before its pixels are decoded (with load, also after)."""
     if not data:
         raise ImageError("Empty file")
     try:
-        img = Image.open(io.BytesIO(data))
-        img.load()
-    except (UnidentifiedImageError, OSError, SyntaxError) as exc:
-        raise ImageError("Not a readable image") from exc
+        img = Image.open(io.BytesIO(data), formats=FORMATS)
+    except Image.DecompressionBombError as exc:
+        raise ImageError("Image too large") from exc
+    except (UnidentifiedImageError, OSError, SyntaxError, ValueError) as exc:
+        raise ImageError("Not a readable image (JPEG, PNG or WebP)") from exc
+    if img.width * img.height > MAX_PIXELS:
+        raise ImageError(f"Image too large ({img.width} × {img.height} px)")
+    if load:
+        try:
+            img.load()
+        except (OSError, SyntaxError, ValueError) as exc:
+            raise ImageError("Not a readable image (JPEG, PNG or WebP)") from exc
     return img
+
+
+_open = open_image
 
 
 def inspect(data: bytes) -> tuple[str, int, int]:

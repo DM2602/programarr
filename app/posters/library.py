@@ -9,7 +9,7 @@ from pathlib import Path, PurePosixPath
 
 from .. import db, imaging, settings
 from . import paths
-from ..plex import TYPE_MOVIE, TYPE_SEASON, TYPE_SHOW, Plex, locked_fields, media_files, parse_guids, year_of
+from ..plex import TYPE_MOVIE, TYPE_SEASON, TYPE_SHOW, Plex, PlexError, locked_fields, media_files, parse_guids, year_of
 from .sources.base import slot_id
 from ..util import event
 
@@ -30,6 +30,7 @@ class SyncResult:
     # From the file scan: files that went missing, and files that appeared or changed in the folder.
     vanished: list[str] = field(default_factory=list)
     appeared: list[str] = field(default_factory=list)
+    errors: list[str] = field(default_factory=list)  # libraries Plex did not list this time
 
 
 def mapper() -> paths.PathMapper:
@@ -95,42 +96,21 @@ def _ensure_slot(slot: str, item_key: str, kind: str, season: int | None) -> Non
 async def sync(plex: Plex | None = None, full_scan: bool = False, also_scan: set[str] | None = None) -> SyncResult:
     """Titles from Plex. Folders are read only for titles that are new or that Plex changed, plus also_scan."""
     plex = plex or Plex.from_settings()
-    database = db.get()
     result = SyncResult()
     now = db.now()
     changed_items: set[str] = set()
-    for lib in libraries(enabled_only=True):
-        baseline = lib["baseline_at"]
-        first = baseline is None
-        if first:
-            result.first_sync.append(lib["title"])
-        seen: set[str] = set()
-        if lib["type"] == "movie":
-            for meta in await plex.section_items(lib["key"], TYPE_MOVIE):
-                key = str(meta["ratingKey"])
-                seen.add(key)
-                if _store_movie(meta, lib, now, baseline, first, result):
-                    changed_items.add(key)
-        else:
-            shows = await plex.section_items(lib["key"], TYPE_SHOW)
-            for meta in shows:
-                key = str(meta["ratingKey"])
-                seen.add(key)
-                if await _store_show(plex, meta, lib, now, baseline, first, result):
-                    changed_items.add(key)
-            seasons = await plex.section_items(lib["key"], TYPE_SEASON)
-            changed_items |= await _store_seasons(plex, seasons, seen, now, baseline, first, result)
-        # Items Plex no longer lists
-        rows = database.query("SELECT key FROM items WHERE library_key=? AND gone=0", (lib["key"],))
-        for row in rows:
-            if row["key"] not in seen:
-                database.execute("UPDATE items SET gone=1 WHERE key=?", (row["key"],))
-                result.gone += 1
-        database.execute(
-            "UPDATE libraries SET synced_at=?, baseline_at=COALESCE(baseline_at, ?) WHERE key=?",
-            (now, now, lib["key"]),
-        )
-        result.items += len(seen)
+    enabled = libraries(enabled_only=True)
+    failure: PlexError | None = None
+    for lib in enabled:
+        # A library Plex cannot list right now waits for the next sync; the others go on. Nothing of it
+        # counts as gone, as only a complete listing says what Plex no longer has.
+        try:
+            await _sync_library(plex, lib, now, result, changed_items)
+        except PlexError as exc:
+            failure = failure or exc
+            result.errors.append(f"{lib['title']}: {exc}")
+    if failure is not None and len(result.errors) == len(enabled):
+        raise failure
     settings.set("last_sync", now)
     keys = None if full_scan else changed_items | (also_scan or set())
     notes: dict[str, list[str]] = {"vanished": [], "appeared": []}
@@ -138,6 +118,41 @@ async def sync(plex: Plex | None = None, full_scan: bool = False, also_scan: set
     result.vanished, result.appeared = notes["vanished"], notes["appeared"]
     detect_naming()
     return result
+
+
+async def _sync_library(plex: Plex, lib: dict, now: int, result: SyncResult, changed_items: set[str]) -> None:
+    database = db.get()
+    baseline = lib["baseline_at"]
+    first = baseline is None
+    seen: set[str] = set()
+    if lib["type"] == "movie":
+        for meta in await plex.section_items(lib["key"], TYPE_MOVIE):
+            key = str(meta["ratingKey"])
+            seen.add(key)
+            if _store_movie(meta, lib, now, baseline, first, result):
+                changed_items.add(key)
+    else:
+        shows = await plex.section_items(lib["key"], TYPE_SHOW)
+        for meta in shows:
+            key = str(meta["ratingKey"])
+            seen.add(key)
+            if await _store_show(plex, meta, lib, now, baseline, first, result):
+                changed_items.add(key)
+        seasons = await plex.section_items(lib["key"], TYPE_SEASON)
+        changed_items |= await _store_seasons(plex, seasons, seen, now, baseline, first, result)
+    if first:
+        result.first_sync.append(lib["title"])
+    # Items Plex no longer lists
+    rows = database.query("SELECT key FROM items WHERE library_key=? AND gone=0", (lib["key"],))
+    for row in rows:
+        if row["key"] not in seen:
+            database.execute("UPDATE items SET gone=1 WHERE key=?", (row["key"],))
+            result.gone += 1
+    database.execute(
+        "UPDATE libraries SET synced_at=?, baseline_at=COALESCE(baseline_at, ?) WHERE key=?",
+        (now, now, lib["key"]),
+    )
+    result.items += len(seen)
 
 
 def _thumb_changed(old: dict | None, thumb: str | None, first: bool) -> bool:
@@ -176,7 +191,7 @@ def _store_movie(meta: dict, lib: dict, now: int, baseline: int | None, first: b
         "gone": 0,
     }
     if old is None:
-        values.update({"first_seen": now, "is_new": is_new})
+        values.update({"first_seen": now, "is_new": is_new, "auto_pending": is_new})
     if _thumb_changed(old, values["thumb"], first):
         result.thumb_changed.append(slot_id("movie", key))
     database.upsert("items", ("key",), values)
@@ -215,7 +230,7 @@ async def _store_show(plex: Plex, meta: dict, lib: dict, now: int, baseline: int
         "gone": 0,
     }
     if old is None:
-        values.update({"first_seen": now, "is_new": is_new})
+        values.update({"first_seen": now, "is_new": is_new, "auto_pending": is_new})
     if _thumb_changed(old, values["thumb"], first):
         result.thumb_changed.append(slot_id("show", key))
     stale = (
@@ -309,7 +324,7 @@ async def _store_seasons(plex: Plex, seasons: list[dict], show_keys: set[str], n
         if folder:
             values["folder"] = folder
         if old is None:
-            values.update({"first_seen": now, "is_new": is_new})
+            values.update({"first_seen": now, "is_new": is_new, "auto_pending": is_new})
         if _thumb_changed(old, values["thumb"], first):
             result.thumb_changed.append(slot_id("season", show_key, number))
         database.upsert("seasons", ("key",), values)

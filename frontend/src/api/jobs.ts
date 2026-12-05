@@ -13,9 +13,13 @@ export function jobRunning(job: { status: string } | null | undefined): boolean 
   return !!job && (job.status === "queued" || job.status === "running");
 }
 
+/** Done, and nothing in it failed: no title, no step, no library. */
 export function jobOk(job: Job): boolean {
-  if ((job.kind === "preview" || job.kind === "flow") && job.result?.outcome === "error") return false;
-  return job.status === "done" && !(job.result?.outcomes ?? []).some((outcome) => !outcome.ok);
+  const r = job.result;
+  if (job.status !== "done") return false;
+  if (!r) return true;
+  if (r.ok === false || r.outcome === "error" || (r.failed ?? 0) > 0 || (r.errors ?? 0) > 0) return false;
+  return !(r.outcomes ?? []).some((outcome) => !outcome.ok);
 }
 
 export function jobProgress(job: Pick<Job, "title" | "done" | "total" | "message">, fallback = ""): string {
@@ -53,8 +57,9 @@ export function jobMessage(job: Job): string {
     }
     case "sync": {
       if (r.items === null || r.items === undefined) return "Sync done";
-      const text = `Sync done: ${plural(r.new_items ?? 0, "new title", "new titles")}, ${plural(r.new_seasons ?? 0, "new season", "new seasons")}`;
-      return r.skipped ? `${text} (automation off)` : text;
+      let text = `Sync done: ${plural(r.new_items ?? 0, "new title", "new titles")}, ${plural(r.new_seasons ?? 0, "new season", "new seasons")}`;
+      if (r.skipped) text += " (automation off)";
+      return r.failed ? `${text}. Not read: ${r.message}` : text;
     }
     case "folders": {
       let text = `${plural(r.checked ?? 0, "title", "titles")} checked`;
@@ -64,8 +69,10 @@ export function jobMessage(job: Job): string {
     case "setcheck":
     case "setcheck_one":
       return `${plural(r.checked ?? 1, "set", "sets")} checked, ${r.applied ?? 0} applied, ${r.changed ?? 0} changed`;
-    case "detect":
-      return `${r.checked ?? 0} checked, ${r.found ?? 0} found, ${r.high ?? 0} certain`;
+    case "detect": {
+      const text = `${r.checked ?? 0} checked, ${r.found ?? 0} found, ${r.high ?? 0} certain`;
+      return r.errors ? `${text}, ${r.errors} not reached` : text;
+    }
     case "detect_one":
       if (!r.found) return "No matching set found";
       return r.confidence === "high" ? "Set found, confirm it under Match existing" : "Possible set found, compare it under Match existing";
@@ -149,6 +156,10 @@ export function useRunJob() {
         return null;
       }
       if (!("job" in started)) {
+        if (started.ok === false) {
+          note.update(started.message || "Failed", { kind: "error", timeout: 8000 });
+          return null;
+        }
         note.update(started.message || "Done", { kind: "success", timeout: 3000 });
         await refresh();
         options.onDone?.(null);

@@ -40,6 +40,7 @@ class JobResult(BaseModel):
     """Result fields of the different job kinds; each kind fills a few of them."""
     model_config = ConfigDict(extra="allow", json_schema_serialization_defaults_required=True)
 
+    ok: bool | None = None  # False: done, but not everything worked
     message: str | None = None
     outcomes: list[Outcome] | None = None
     written: int | None = None

@@ -55,6 +55,12 @@ def queue_days() -> int:
 def sync_definitions(flow_id: int, graph: dict) -> None:
     """Rows for the flow's collection outputs. New nodes get a row, settings follow the node; a removed
     node leaves its collection in Plex."""
+    with db.get().transaction() as conn:
+        write_definitions(conn, flow_id, graph)
+
+
+def write_definitions(conn, flow_id: int, graph: dict) -> None:
+    """sync_definitions inside a transaction of the caller (the flow saved in the same one)."""
     from ..flows.nodes import ConfigError, TYPES  # the node types import this module
 
     node_type = TYPES.get(NODE_TYPE)
@@ -77,18 +83,17 @@ def sync_definitions(flow_id: int, graph: dict) -> None:
         }
     existing = {row["node_id"]: row for row in database.query("SELECT * FROM collections WHERE flow_id=?", (flow_id,))}
     now = db.now()
-    with database.transaction() as conn:
-        for node_id, values in wanted.items():
-            if node_id in existing:
-                sets = ", ".join(f"{column}=?" for column in values)
-                conn.execute(f"UPDATE collections SET {sets} WHERE id=?", [*values.values(), existing[node_id]["id"]])
-            else:
-                columns = ["flow_id", "node_id", "created_at", *values]
-                conn.execute(f"INSERT INTO collections ({', '.join(columns)}) VALUES ({', '.join('?' for _ in columns)})",
-                             [flow_id, node_id, now, *values.values()])
-        for node_id, row in existing.items():
-            if node_id not in wanted and row["in_flow"]:
-                conn.execute("UPDATE collections SET in_flow=0 WHERE id=?", (row["id"],))
+    for node_id, values in wanted.items():
+        if node_id in existing:
+            sets = ", ".join(f"{column}=?" for column in values)
+            conn.execute(f"UPDATE collections SET {sets} WHERE id=?", [*values.values(), existing[node_id]["id"]])
+        else:
+            columns = ["flow_id", "node_id", "created_at", *values]
+            conn.execute(f"INSERT INTO collections ({', '.join(columns)}) VALUES ({', '.join('?' for _ in columns)})",
+                         [flow_id, node_id, now, *values.values()])
+    for node_id, row in existing.items():
+        if node_id not in wanted and row["in_flow"]:
+            conn.execute("UPDATE collections SET in_flow=0 WHERE id=?", (row["id"],))
 
 
 def conflicts(flow_id: int, graph: dict) -> list[str]:
@@ -119,10 +124,6 @@ def conflicts(flow_id: int, graph: dict) -> list[str]:
                 found.append(f"The flow «{other['flow_name']}» keeps the collection «{title}» in this library")
                 break
     return found
-
-
-def flow_deleted(flow_id: int) -> None:
-    db.get().execute("UPDATE collections SET in_flow=0 WHERE flow_id=?", (flow_id,))
 
 
 # -- reading -----------------------------------------------------------------------------------------

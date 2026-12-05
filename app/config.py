@@ -13,7 +13,7 @@ APP_PASSWORD = os.environ.get("APP_PASSWORD", "")
 # APP_AUTH=off: no sign-in at all, only for a proxy in front with its own sign-in (e.g. Pangolin SSO).
 APP_AUTH = os.environ.get("APP_AUTH", "")
 LOG_LEVEL = os.environ.get("PROGRAMARR_LOG_LEVEL", "INFO").upper()
-TZ = os.environ.get("TZ", "Europe/Zurich")
+# TZ (e.g. Europe/Zurich) is read by the system itself: schedules and dates follow the container's time.
 # The scheduler can be switched off for tests and the demo.
 SCHEDULER = os.environ.get("PROGRAMARR_SCHEDULER", "1") not in ("0", "false", "no")
 

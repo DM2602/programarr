@@ -202,13 +202,19 @@ async def test_collections_hidden_out_of_their_dates(plex_world):  # noqa: F811
     collections.update(trend["id"], {"active_dates": '[["12-01", "12-26"]]'})
     assert home.check_schedules(at(2026, 11, 15)) == [trend["id"]]
     result = await home.apply_schedules([trend["id"]])
-    assert result == {"ok": True, "message": "0 shown, 1 hidden by their dates"}
+    assert result == {"ok": True, "failed": 0, "message": "0 shown, 1 hidden by their dates"}
     assert world.plex.hub_flags("1", "Trending") == (False, False, False)
     assert collections.get(trend["id"])["show_home"] == 1  # the flags stay for when its dates come
     assert home.check_schedules(at(2026, 11, 16)) == []
     await sync.push(trend["id"])  # a run in between keeps it hidden
     assert world.plex.hub_flags("1", "Trending") == (False, False, False)
     assert home.check_schedules(at(2026, 12, 1)) == [trend["id"]]
+    world.plex.broken["GET /hubs/sections/"] = 500  # Plex refuses: the result and the log say so
+    result = await home.apply_schedules([trend["id"]])
+    assert not result["ok"] and result["failed"] == 1 and "Trending" in result["message"]
+    assert db.get().scalar("SELECT COUNT(*) FROM events WHERE level='error' AND message LIKE 'Show or hide by date: Trending%'") == 1
+    world.plex.broken.clear()
+    assert home.check_schedules(at(2026, 12, 1)) == [trend["id"]]  # tried again with the next check
     await home.apply_schedules([trend["id"]])
     assert world.plex.hub_flags("1", "Trending") == (True, True, False)
     # Flags that did not reach Plex are sent again at the next check.

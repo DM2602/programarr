@@ -23,6 +23,7 @@ from datetime import date, datetime, timedelta
 from .. import db, jobs
 from ..flows import schedule as schedules
 from ..plex import Plex, PlexError
+from ..util import event
 from . import store, sync
 
 log = logging.getLogger("programarr")
@@ -347,20 +348,27 @@ def check_schedules(now: float | None = None) -> list[int]:
 
 
 async def apply_schedules(collection_ids: list[int]) -> dict:
+    """Plex follows the dates; a collection Plex refuses is tried again with the next check."""
     shown, hidden, failed = 0, 0, []
     for collection_id in collection_ids:
+        collection = store.get(collection_id)
+        if collection is None:
+            continue
         try:
             await sync.apply_visibility(collection_id)
         except PlexError as exc:
-            failed.append(str(exc))
+            name = collection["title"] or collection["name_template"]
+            failed.append(f"{name}: {exc}")
+            event("error", "collections", f"Show or hide by date: {name}: {exc}")
             continue
-        collection = store.get(collection_id)
-        if collection and collection["active"]:
+        if collection["active"]:
             shown += 1
-        elif collection:
+        else:
             hidden += 1
     message = f"{shown} shown, {hidden} hidden by their dates"
-    return {"ok": not failed, "message": message if not failed else f"{message}, failed: {failed[0]}"}
+    if failed:
+        message += f", {len(failed)} failed: {failed[0]}"
+    return {"ok": not failed, "failed": len(failed), "message": message}
 
 
 def tick(now: float) -> None:

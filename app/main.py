@@ -32,6 +32,8 @@ or use the Docker image. The API is at <a style="color:#a5b4fc" href="/api/docs"
 
 
 SESSION_COOKIE = "programarr_session"
+MAX_BODY = 48 * 1024 * 1024  # an upload of 40 MB with room for the form around it
+
 
 
 class SecureSessionCookie:
@@ -110,8 +112,9 @@ def _dist_file(path: str) -> Path | None:
 
 
 def create_app() -> FastAPI:
+    # Bodies above MAX_BODY end with 413 before they fill memory or disk (also when sent in chunks).
     app = FastAPI(title=config.APP_NAME, version=config.VERSION, docs_url="/api/docs", redoc_url=None,
-                  openapi_url="/api/openapi.json", lifespan=lifespan)
+                  openapi_url="/api/openapi.json", lifespan=lifespan, max_body_size=MAX_BODY)
 
     @app.middleware("http")
     async def guard(request: Request, call_next):

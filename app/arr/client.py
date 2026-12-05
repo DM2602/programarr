@@ -62,12 +62,15 @@ async def request(service: str, method: str, path: str, params: dict | None = No
     key = key or settings.get(f"{service}_key")
     if not base or not key:
         raise ArrError(f"{name}: address and API key are required")
-    async with http.client(timeout=timeout, headers={"X-Api-Key": key, "Accept": "application/json"}) as client:
+    async with http.client(timeout=timeout, headers={"X-Api-Key": key, "Accept": "application/json"},
+                           origin=base) as client:  # the key goes nowhere else, not even by redirect
         try:
             response = await client.request(method, f"{base}/api/v3{path}", params=params or {},
                                             json=body if body is not None else None)
         except httpx.HTTPError as exc:
             raise ArrError(f"Cannot reach {name} ({base}): {exc.__class__.__name__}") from exc
+        except http.RedirectRefused as exc:
+            raise ArrError(f"{name} {exc}: use that address under Settings › Services") from exc
     if response.status_code == 401:
         raise ArrError(f"{name} rejects the API key", 401)
     if response.status_code == 404:

@@ -17,6 +17,8 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageOps
 
+from .. import imaging
+
 FONTS = Path(__file__).resolve().parent.parent / "assets" / "fonts"
 BOLD = FONTS / "HankenGrotesk-Bold.ttf"
 
@@ -225,7 +227,7 @@ def compose(img: Image.Image, badges: list[Badge]) -> Image.Image:
 def render(data: bytes, ext: str, badges: list[Badge], width: int | None = None) -> bytes:
     """Draw the badges on a poster file; JPEG stays JPEG (quality 92), PNG stays PNG. With width the
     poster is first scaled down (previews)."""
-    img = Image.open(io.BytesIO(data))
+    img = imaging.open_image(data)
     icc = img.info.get("icc_profile")
     img = ImageOps.exif_transpose(img)
     if img.mode not in ("RGB", "RGBA"):

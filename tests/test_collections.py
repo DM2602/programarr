@@ -175,6 +175,91 @@ async def test_dry_run_then_live_run_and_the_queue(plex_world):
     assert world.plex.find_collection(f"Trending {month()}") is None and collections.get(collection["id"]) is None
 
 
+async def test_a_failed_or_partial_source_takes_nothing_out(plex_world, monkeypatch):
+    world = plex_world
+    flow_id = store.create("Trending", trending())
+    store.update(flow_id, dry_run=False)
+    await engine.run(flow_id)
+    made = world.plex.find_collection(f"Trending {month()}")
+    assert world.plex.collection_titles(made["ratingKey"]) == ["Guarding Stars", "The Grinch"]
+
+    # TMDB does not answer: the list is unknown, not empty. The collection keeps its titles.
+    from app.lists import tmdb as tmdb_list
+    from app.media import normalize, tmdb
+
+    async def down(*args, **kwargs):
+        raise tmdb.TmdbError("TMDB is not responding")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(tmdb_list.tmdb, "page", down)
+        failed = await engine.run(flow_id)
+    assert failed["outcome"] == "partial" and trace(failed["run"], "col") == {}
+    run = db.get().one("SELECT notes FROM flow_runs WHERE id=?", (failed["run"],))
+    assert any("nothing taken out" in note for note in db.loads(run["notes"]))
+    assert world.plex.collection_titles(made["ratingKey"]) == ["Guarding Stars", "The Grinch"]
+    assert states(collections.for_node(flow_id, "col")["id"]) == {
+        "Guarding Stars": "in_plex", "Steps": "queued", "The Grinch": "in_plex"}
+
+    # TMDB fails for one title only: that title stays as well.
+    by_ids = normalize._by_ids
+
+    async def flaky(entry):
+        if entry.ids.get("tmdb") == 360920:
+            raise tmdb.TmdbError("TMDB returned 502")
+        return await by_ids(entry)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(normalize, "_by_ids", flaky)
+        partial = await engine.run(flow_id)
+    assert "The Grinch" not in trace(partial["run"], "col")
+    assert world.plex.collection_titles(made["ratingKey"]) == ["Guarding Stars", "The Grinch"]
+
+    # A list that really is empty still empties the mirror, and Plex keeps no empty collections.
+    world.tmdb.charts["/trending/movie/week"] = []
+    empty = await engine.run(flow_id)
+    assert set(trace(empty["run"], "col").values()) == {("removed", "No longer in the result")}
+    assert world.plex.find_collection(f"Trending {month()}") is None
+
+
+async def test_a_new_collection_is_kept_when_a_later_step_fails(plex_world):
+    world = plex_world
+    flow_id = store.create("Trending", trending())
+    store.update(flow_id, dry_run=False)
+    world.plex.broken["PUT /library/collections/"] = 500  # its settings after creating it
+    failed = await engine.run(flow_id)
+    assert failed["outcome"] == "partial"
+    collection = collections.for_node(flow_id, "col")
+    made = world.plex.find_collection(f"Trending {month()}")
+    assert collection["plex_key"] == made["ratingKey"] and collection["error"]
+    # Plex works again: the next sync finishes the job on the same collection, without a new arrival.
+    world.plex.broken.clear()
+    summary = await tasks.sync_and_process()
+    assert summary["queue"]["retried"] == 1
+    assert collections.for_node(flow_id, "col")["error"] is None
+    assert [c["title"] for c in world.plex.collections.values()].count(f"Trending {month()}") == 1
+    await engine.run(flow_id)
+    assert [c["title"] for c in world.plex.collections.values()].count(f"Trending {month()}") == 1
+
+
+def test_a_flow_and_its_collections_are_saved_together(plex_world, monkeypatch):
+    flow_id = store.create("Trending", trending())
+    before = store.get(flow_id)["graph"]
+
+    def broken(conn, flow_id, graph):
+        raise RuntimeError("disk full")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(collections, "write_definitions", broken)
+        with pytest.raises(RuntimeError):
+            store.update(flow_id, graph=trending({"name": "Hits {month}"}))
+    assert store.get(flow_id)["graph"] == before  # neither the graph nor the collection changed
+    assert collections.for_node(flow_id, "col")["name_template"] == "Trending {month}"
+    # Saving the same graph again repairs a definition that went missing.
+    db.get().execute("DELETE FROM collections WHERE flow_id=?", (flow_id,))
+    store.update(flow_id, graph=trending())
+    assert collections.for_node(flow_id, "col")["name_template"] == "Trending {month}"
+
+
 async def test_titles_added_in_the_same_run_are_queued(plex_world):
     world = plex_world
     world.radarr.know(1001, "Guarding Stars", 2026)
