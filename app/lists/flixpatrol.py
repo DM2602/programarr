@@ -188,7 +188,8 @@ def slug_year(path: str) -> int | None:
 
 
 def _today() -> str:
-    return datetime.now(UTC).strftime("%Y-%m-%d")
+    """Today in the container's time zone, like the schedules that start the runs."""
+    return datetime.now(UTC).astimezone().strftime("%Y-%m-%d")
 
 
 def _name(value: str, names: dict[str, str]) -> str:

@@ -197,14 +197,11 @@ class Plex:
         parts = urlsplit(path)
         if parts.scheme not in ("http", "https"):
             raise PlexError("Unknown image address from Plex")
-        async with http.client(timeout=60.0, headers={"User-Agent": http.BROWSER_UA}) as client:
-            try:
-                response = await client.get(path)
-            except httpx.HTTPError as exc:
-                raise PlexError(f"Cannot load image: {exc.__class__.__name__}") from exc
-        if response.status_code >= 400:
-            raise PlexError(f"Cannot load image ({response.status_code})")
-        return response.content, response.headers.get("content-type", "")
+        # An agent's poster on another server: the same limits as a pasted address (size, redirects, network).
+        try:
+            return await http.fetch_public(path, allow_private=bool(settings.get("allow_private_urls")))
+        except http.FetchError as exc:
+            raise PlexError(str(exc)) from exc
 
     async def thumb(self, path: str, width: int = 360, height: int = 540) -> tuple[bytes, str]:
         """A small version through Plex' photo transcoder."""

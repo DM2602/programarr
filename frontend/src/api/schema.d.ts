@@ -2412,6 +2412,8 @@ export interface components {
         AuthState: {
             /** Password Required */
             password_required: boolean;
+            /** Password Missing */
+            password_missing: boolean;
             /** Signed In */
             signed_in: boolean;
             /** Version */

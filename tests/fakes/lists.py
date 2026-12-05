@@ -166,7 +166,11 @@ class FakeMdblist:
         self.key = key
         self.batch = True  # False: batch requests are refused (403), as for accounts without it
         self.calls: list[str] = []
-        self.lists: dict[str, dict] = {}  # "user/slug" -> {"movies": [...], "shows": [...]}
+        # "user/slug" -> {"movies": [...], "shows": [...]}, or {"items": [...]} in the list's order
+        self.lists: dict[str, dict] = {}
+        self.page = 1000  # items per answer at most
+        self.unified = "ok"  # "ignored": one array per kind anyway; "empty": nothing when asked for one array
+        self.item_queries: list[dict] = []  # query of each list items request, without the key
         self.names: dict[str, str] = {"dominik/netflix-ch": "Netflix CH"}  # list titles
         # "movie:603" -> {"imdb": (7.5, 1200), "tomatoes": 88, "popcorn": 91}; optional "score" (MDBList's own)
         # and "tmdb", "trakt", "letterboxd" (their scores, 0-100)
@@ -230,8 +234,19 @@ class FakeMdblist:
             data = fake.lists.get(f"{user}/{slug}")
             if data is None:
                 return JSONResponse({"error": "List not found"}, status_code=404)
-            limit = int(request.query_params.get("limit") or 1000)
-            return {"movies": data.get("movies", [])[:limit], "shows": data.get("shows", [])[:limit]}
+            query = {k: v for k, v in request.query_params.items() if k != "apikey"}
+            fake.item_queries.append(query)
+            limit = min(int(query.get("limit") or 100), fake.page)
+            offset = int(query.get("offset") or 0)
+            items = data.get("items") or [*data.get("movies", []), *data.get("shows", [])]
+            if query.get("unified") == "true" and fake.unified != "ignored":
+                rows = [] if fake.unified == "empty" else items[offset:offset + limit]
+                more = fake.unified != "empty" and offset + limit < len(items)
+                return JSONResponse(rows, headers={"X-Has-More": "true" if more else "false"})
+            # One array per kind, the limit for each
+            movies = [row for row in items if row.get("mediatype") != "show"]
+            shows = [row for row in items if row.get("mediatype") == "show"]
+            return {"movies": movies[:limit], "shows": shows[:limit]}
 
         @app.post("/tmdb/{kind}")
         async def batch(kind: str, request: Request):

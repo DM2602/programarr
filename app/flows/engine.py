@@ -182,8 +182,7 @@ async def _read(run_id: int, node_id: str, source: str, config: dict, info: dict
         elif (media_id, node_id) not in trace:
             trace[(media_id, node_id)] = (None, "Excluded" if entry["status"] == "excluded"
                                           else "Uncertain match, see the match log")
-    rows = {row["id"]: row for row in db.get().query(
-        f"SELECT * FROM media_cache WHERE id IN ({','.join('?' for _ in titles)})", list(titles))} if titles else {}
+    rows = {row["id"]: row for row in db.get().query_in("SELECT * FROM media_cache WHERE id IN ({marks})", titles)}
     for media_id, title in list(titles.items()):
         if media_id in rows:
             title.media = rows[media_id]
@@ -251,8 +250,7 @@ async def _read_plex(node_id: str, config: dict, notes: list[str], trace: dict[t
             await mdblist.refresh_ratings(media_ids)
         except mdblist.MdblistError as exc:
             notes.append(f"Ratings: {exc}")
-    media = {row["id"]: row for row in database.query(
-        f"SELECT * FROM media_cache WHERE id IN ({','.join('?' for _ in media_ids)})", media_ids)} if media_ids else {}
+    media = {row["id"]: row for row in database.query_in("SELECT * FROM media_cache WHERE id IN ({marks})", media_ids)}
     titles: dict[int, Title] = {}
     for media_id in media_ids:
         if media_id in media:

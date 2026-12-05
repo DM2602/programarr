@@ -7,6 +7,11 @@ function sameDay(a: Date, b: Date): boolean {
   return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
 }
 
+/** The browser's date as YYYY-MM-DD, as air dates are written. */
+export function localDay(date: Date = new Date()): string {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+}
+
 export function timeAgo(seconds: number | null | undefined): string {
   if (!seconds) return "never";
   const then = new Date(seconds * 1000);

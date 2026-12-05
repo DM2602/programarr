@@ -1,6 +1,7 @@
 """Jobs the scheduler and the UI start."""
 from __future__ import annotations
 
+import asyncio
 import logging
 import time
 
@@ -342,6 +343,17 @@ async def check_sets(item_keys: list[str] | None = None) -> dict:
     return totals
 
 
+def _prune_uploads() -> None:
+    uploads = config.DATA_DIR / "uploads"
+    if uploads.exists():
+        for path in uploads.iterdir():
+            try:
+                if path.stat().st_mtime < time.time() - 2 * 86400:
+                    path.unlink()
+            except OSError:
+                pass
+
+
 async def maintenance() -> dict:
     from ..flows import store as flows  # late imports: lists and flows depend on the media modules
     from ..lists import exclusions, runs
@@ -353,14 +365,8 @@ async def maintenance() -> dict:
     await exclusions.sync()  # both ways with Radarr and Sonarr, every six hours with the clean-up
     database = db.get()
     database.execute("DELETE FROM jobs WHERE finished_at IS NOT NULL AND finished_at < ?", (db.now() - 30 * 86400,))
-    uploads = config.DATA_DIR / "uploads"
-    if uploads.exists():
-        for path in uploads.iterdir():
-            try:
-                if path.stat().st_mtime < time.time() - 2 * 86400:
-                    path.unlink()
-            except OSError:
-                pass
+    await asyncio.to_thread(cache.prune_images)  # folders walked off the event loop
+    await asyncio.to_thread(_prune_uploads)
     keep = int(settings.get("archive_keep") or 0)
     if keep:
         for row in database.query("SELECT DISTINCT slot_id FROM history WHERE archived IS NOT NULL"):

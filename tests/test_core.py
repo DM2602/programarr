@@ -1,4 +1,5 @@
 """Sync from Plex, file names, writing, archive, locks and Plex verification."""
+import io
 import sqlite3
 from pathlib import Path
 
@@ -377,3 +378,78 @@ def test_write_error_names_step_and_user(tmp_path):
     with pytest.raises(paths.PathError) as info:
         paths.write_atomic(tmp_path / "missing" / "show.jpg", b"x")
     assert "create file" in str(info.value) and "UID" in str(info.value)
+
+
+def test_query_in_runs_in_chunks(tmp_path, monkeypatch):
+    database = db.init(tmp_path / "chunks.db")
+    database.execute("CREATE TABLE numbers (n INTEGER PRIMARY KEY, kind TEXT)")
+    database.executemany("INSERT INTO numbers VALUES (?, ?)", [(n, "even" if n % 2 == 0 else "odd") for n in range(10)])
+    # Far more values than SQLite allows in one statement
+    assert database.query_in("SELECT n FROM numbers WHERE n IN ({marks})", range(40000, 80000)) == []
+    monkeypatch.setattr(db, "IN_CHUNK", 3)
+    rows = database.query_in("SELECT n FROM numbers WHERE kind=? AND n IN ({marks}) AND n < ?", range(10),
+                             before=["even"], after=[7])
+    assert sorted(row["n"] for row in rows) == [0, 2, 4, 6]
+
+
+def test_no_await_inside_a_transaction():
+    """db.transaction() holds a thread lock, which keeps other threads out but not other tasks on the event
+    loop: an await inside would let them run statements in the open transaction, or fail to BEGIN."""
+    import ast
+
+    import app
+
+    offenders = []
+    for path in Path(app.__file__).parent.rglob("*.py"):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if not isinstance(node, ast.With) or not any(
+                    isinstance(item.context_expr, ast.Call) and isinstance(item.context_expr.func, ast.Attribute)
+                    and item.context_expr.func.attr == "transaction" for item in node.items):
+                continue
+            todo = list(node.body)
+            while todo:
+                inner = todo.pop()
+                if isinstance(inner, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
+                    continue
+                if isinstance(inner, (ast.Await, ast.AsyncFor, ast.AsyncWith)):
+                    offenders.append(f"{path.name}:{inner.lineno}")
+                todo.extend(ast.iter_child_nodes(inner))
+    assert offenders == []
+
+
+def _jpeg_parts(data: bytes) -> tuple[bytes, bytes]:
+    """SOI and the rest of a JPEG Pillow wrote: APP0 (JFIF) right after the start."""
+    assert data[:4] == b"\xff\xd8\xff\xe0"
+    length = int.from_bytes(data[4:6], "big")
+    return data[:4 + length], data[4 + length:]
+
+
+def test_jpeg_stamp_handles_fill_bytes_and_markers_without_length():
+    from PIL import Image
+
+    original = poster_for("fill", "FB")
+    head, rest = _jpeg_parts(original)
+    # Fill bytes before a marker and a marker without length (TEM) are allowed in the header
+    head = head[:2] + b"\xff\xff" + head[2:]
+    padded = head + b"\xff\xff\xff\x01" + b"\xff\xff" + rest
+    stamped = imaging.stamp(padded, ".jpg", {"src": "upload"})
+    assert imaging.read_stamp(stamped) == {"src": "upload"}
+    assert stamped.startswith(head)  # after JFIF, which stays first
+    restamped = imaging.stamp(stamped, ".jpg", {"src": "tmdb"})
+    assert imaging.read_stamp(restamped) == {"src": "tmdb"}
+    assert imaging.strip_stamp(restamped) == padded  # one stamp at a time, the rest byte for byte
+    assert Image.open(io.BytesIO(imaging.stamp(original, ".jpg", {"src": "x"}))).size == Image.open(
+        io.BytesIO(original)).size
+
+
+def test_jpeg_stamp_leaves_broken_headers_intact():
+    original = poster_for("broken", "BR")
+    head, rest = _jpeg_parts(original)
+    broken = head + b"\xff\xe1\x00\x01" + rest  # APP1 with a length below 2
+    stamped = imaging.stamp(broken, ".jpg", {"src": "upload"})
+    assert stamped.replace(stamped[len(head):stamped.index(b"\xff\xe1\x00\x01")], b"") == broken
+    assert imaging.strip_stamp(stamped) == stamped  # unreadable header: nothing is cut out
+    truncated = original[:len(head)] + b"\xff\xfe\x10\x00programarr"  # a segment longer than the file
+    assert imaging.strip_stamp(truncated) == truncated
+    assert imaging.read_stamp(truncated) is None
+    assert imaging.stamp(truncated, ".jpg", {"src": "x"}).endswith(truncated[len(head):])

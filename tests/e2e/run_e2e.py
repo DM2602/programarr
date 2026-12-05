@@ -60,6 +60,7 @@ def start_server(data_root: Path):
         raise SystemExit("The web app is not built: cd frontend && npm run build")
     config.set_data_dir(data_root / "data")
     config.SCHEDULER = False
+    config.APP_AUTH = "off"
     config.ensure_dirs()
     db.init(data_root / "data" / "programarr.db")
     settings.reset_cache()
@@ -514,7 +515,31 @@ def run_browser(world, keep: bool, shots: Path | None) -> int:
         assert graph["edges"] == [{"source": "tmdb1", "port": "out", "target": "radarr1"}] and built["dry_run"] == 1
         radarr_node = next(node for node in graph["nodes"] if node["id"] == "radarr1")
         assert (radarr_node["config"]["quality_profile"], radarr_node["config"]["root_folder"]) == (1, "/data/movies")
-        steps.ok("New flow built in the editor: TMDB connected to Radarr", page)
+        # Schedule: an emptied cron line stays a cron line; minutes start at 15, as the server wants.
+        page.click("[data-action=settings]")
+        page.select_option("#flow-schedule", "cron")
+        page.fill("[aria-label=Cron]", "")
+        assert page.input_value("#flow-schedule") == "cron" and page.locator("[aria-label=Cron]").is_visible()
+        page.select_option("#flow-schedule", "interval")
+        page.select_option("[aria-label=Unit]", "m")
+        assert page.input_value("[aria-label=Interval]") == "15"
+        assert page.get_attribute("[aria-label=Interval]", "min") == "15"
+        page.select_option("#flow-schedule", "manual")
+        page.keyboard.press("Escape")
+        # A tag still being typed is saved with Ctrl+S, and the field keeps the focus.
+        page.click("[data-node=radarr1]")
+        page.fill("[data-panel=radarr1] input[data-field=tags]", "weekly")
+        page.keyboard.press("Control+s")
+
+        def saved_tags():
+            saved = db.loads(db.get().scalar("SELECT graph FROM flows WHERE name='TMDB to Radarr'"))
+            return next(node for node in saved["nodes"] if node["id"] == "radarr1")["config"].get("tags")
+
+        wait_for(lambda: saved_tags() == ["weekly"], what="typed tag saved")
+        page.wait_for_selector("[data-panel=radarr1] [data-token=weekly]")
+        wait_for(lambda: page.evaluate("document.activeElement?.dataset?.field") == "tags", what="focus back in the field")
+        assert db.get().scalar("SELECT schedule FROM flows WHERE name='TMDB to Radarr'") is None
+        steps.ok("New flow built in the editor: TMDB connected to Radarr; schedule field, a tag saved with Ctrl+S", page)
 
         # 25
         goto(page, f"/flows/{top10['id']}")
@@ -891,6 +916,20 @@ def run_browser(world, keep: bool, shots: Path | None) -> int:
                 broken = page.locator("img").evaluate_all("els => els.filter(e => e.complete && e.naturalWidth === 0).map(e => e.src)")
                 assert not broken, (target, broken)
         steps.ok(f"All links of the main pages work ({len(visited)} pages)", page)
+
+        # 43
+        from app import config
+
+        config.APP_AUTH = ""  # no password and sign-in not switched off: locked
+        goto(page, "/collections")
+        page.wait_for_url(re.compile(r".*/login\?next=%2Fcollections$"))
+        hint = page.locator("[data-password-missing]")
+        hint.wait_for()
+        assert "APP_PASSWORD" in hint.inner_text() and "APP_AUTH=off" in hint.inner_text()
+        assert page.locator("input[type=password]").count() == 0
+        assert page.request.get(BASE + "/api/status").status == 401
+        config.APP_AUTH = "off"
+        steps.ok("Without APP_PASSWORD the app stays locked and names the setting", page)
 
         assert not errors, errors
         browser.close()

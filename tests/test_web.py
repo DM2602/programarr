@@ -205,7 +205,8 @@ def test_webhooks_need_token(world, client):
 def test_password_protects_data_but_not_the_shell_or_hooks(world, client):
     config.APP_PASSWORD = "secret"
     state = client.get("/api/auth/state").json()
-    assert state == {"password_required": True, "signed_in": False, "version": config.VERSION}
+    assert state == {"password_required": True, "password_missing": False, "signed_in": False,
+                     "version": config.VERSION}
     assert client.get("/api/status").status_code == 401
     assert client.get("/api/status").json()["detail"] == "Sign in required"
     assert client.get("/img/slot/m:1").status_code == 401
@@ -221,9 +222,44 @@ def test_password_protects_data_but_not_the_shell_or_hooks(world, client):
     assert client.get("/api/status").status_code == 401
 
 
-def test_without_password_everyone_is_signed_in(world, client):
-    assert client.get("/api/auth/state").json()["signed_in"] is True
+def test_sign_in_switched_off_lets_everyone_in(world, client):
+    assert config.APP_AUTH == "off" and not config.APP_PASSWORD
+    state = client.get("/api/auth/state").json()
+    assert state["signed_in"] is True and state["password_required"] is False
     assert client.post("/api/auth/login", json={"password": "anything"}).json()["signed_in"] is True
+
+
+def test_without_password_the_app_stays_locked(world, client, monkeypatch):
+    monkeypatch.setattr(config, "APP_AUTH", "")
+    state = client.get("/api/auth/state").json()
+    assert (state["password_required"], state["password_missing"], state["signed_in"]) == (True, True, False)
+    response = client.get("/api/status")
+    assert response.status_code == 401 and "APP_PASSWORD" in response.json()["detail"]
+    assert client.get("/img/slot/m:1").status_code == 401
+    assert client.get("/library").status_code == 200  # the web app says what to set
+    assert client.post("/api/auth/login", json={"password": ""}).status_code == 403
+    token = settings.get("hook_token")
+    assert client.post(f"/api/hooks/sonarr?token={token}", json={"eventType": "Test"}).status_code == 200
+
+
+def test_session_cookie_secure_only_over_https(world, client):
+    config.APP_PASSWORD = "secret"
+    plain = client.post("/api/auth/login", json={"password": "secret"})
+    assert "programarr_session=" in plain.headers["set-cookie"] and "secure" not in plain.headers["set-cookie"].lower()
+    https = TestClient(client.app, base_url="https://testserver", headers={"X-Programarr": "1"})
+    secure = https.post("/api/auth/login", json={"password": "secret"})
+    assert secure.status_code == 200 and secure.headers["set-cookie"].lower().endswith("; secure")
+    assert https.get("/api/status").status_code == 200  # the browser sends it back over https
+
+
+def test_proxy_headers_count_from_private_networks_only():
+    from uvicorn.middleware.proxy_headers import _TrustedHosts
+
+    from app.__main__ import TRUSTED_PROXIES
+
+    trusted = _TrustedHosts(TRUSTED_PROXIES)
+    assert all(address in trusted for address in ("127.0.0.1", "172.18.0.4", "192.168.1.20", "10.8.0.2", "fd12::5"))
+    assert not any(address in trusted for address in ("203.0.113.9", "8.8.8.8", "2001:4860::8888"))
 
 
 def test_review_list_and_actions(world, client):

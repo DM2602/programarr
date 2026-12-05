@@ -205,8 +205,7 @@ def runs(flow_id: int | None = None, page: int = 1) -> dict:
 def _media(ids: list[int]) -> dict[int, dict]:
     if not ids:
         return {}
-    marks = ",".join("?" for _ in ids)
-    rows = db.get().query(f"SELECT * FROM media_cache WHERE id IN ({marks})", list(ids))
+    rows = db.get().query_in("SELECT * FROM media_cache WHERE id IN ({marks})", ids)
     return {row["id"]: media_store.view(row) for row in rows}
 
 

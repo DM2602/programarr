@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any, Iterable
 
 SCHEMA_VERSION = 10
+IN_CHUNK = 500  # values per IN (...) in query_in; SQLite allows 32766 variables (999 before 3.32)
 
 SCHEMA_V1 = """
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -425,6 +426,18 @@ class Database:
         with self.lock:
             row = self.conn.execute(sql, params).fetchone()
             return dict(row) if row else None
+
+    def query_in(self, sql: str, values: Iterable[Any], before: Iterable[Any] = (),
+                 after: Iterable[Any] = ()) -> list[dict]:
+        """A query with "IN ({marks})" for many values, run in chunks: SQLite caps the variables of a
+        statement. The rows come chunk by chunk, so an ORDER BY holds only within a chunk."""
+        values = list(values)
+        rows: list[dict] = []
+        for start in range(0, len(values), IN_CHUNK):
+            chunk = values[start:start + IN_CHUNK]
+            marks = ",".join("?" for _ in chunk)
+            rows += self.query(sql.replace("{marks}", marks), [*before, *chunk, *after])
+        return rows
 
     def scalar(self, sql: str, params: Iterable[Any] | dict = (), default: Any = None) -> Any:
         with self.lock:

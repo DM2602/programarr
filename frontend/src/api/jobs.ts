@@ -105,8 +105,11 @@ export function jobMessage(job: Job): string {
   }
 }
 
+const GIVE_UP_AFTER = 120_000; // ms without an answer, longer than a container restart
+
 export async function waitForJob(id: number, onProgress?: (job: Job) => void): Promise<Job> {
   const started = Date.now();
+  let failingSince: number | null = null;
   for (;;) {
     await sleep(Date.now() - started < 4000 ? 400 : 1200);
     let job: Job;
@@ -114,8 +117,11 @@ export async function waitForJob(id: number, onProgress?: (job: Job) => void): P
       job = await unwrap(api.GET("/api/jobs/{job_id}", { params: { path: { job_id: id } } }));
     } catch (error) {
       if (error instanceof ApiError && (error.status === 404 || error.status === 401)) throw error;
+      failingSince ??= Date.now();
+      if (Date.now() - failingSince > GIVE_UP_AFTER) throw error instanceof ApiError ? error : new Error("Server not reachable");
       continue;
     }
+    failingSince = null;
     if (jobRunning(job)) {
       onProgress?.(job);
       continue;

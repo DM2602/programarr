@@ -206,6 +206,47 @@ async def test_mdblist_list_trusts_imdb_over_wrong_tmdb(lists):
     assert runs.adapter("mdblist").describe({"list": "dominik/netflix-ch"}) == "Netflix CH"
 
 
+def _mdblist_row(tmdb: int, title: str, kind: str = "movie") -> dict:
+    return {"id": tmdb, "rank": 90000 - tmdb, "title": title, "mediatype": kind, "release_year": 2024}
+
+
+async def test_mdblist_list_pages_in_the_lists_order(lists):
+    lists.mdblist.lists["dominik/mixed"] = {"items": [
+        _mdblist_row(5001, "Movie A"), _mdblist_row(5002, "Show B", "show"), _mdblist_row(5003, "Movie C"),
+        _mdblist_row(5004, "Show D", "show"), _mdblist_row(5005, "Movie E")]}
+    lists.mdblist.page = 2  # MDBList answers in pages
+    result = await runs.preview("mdblist", runs.prepare("mdblist", {"list": "dominik/mixed", "limit": 4}))
+    rows = entries_of(result["run"])
+    assert [(row["position"], row["raw_title"], row["raw_kind"], db.loads(row["extra"])["rank"]) for row in rows] == [
+        (1, "Movie A", "movie", 1), (2, "Show B", "show", 1), (3, "Movie C", "movie", 2), (4, "Show D", "show", 2)]
+    assert [(query["offset"], query["limit"], query["unified"]) for query in lists.mdblist.item_queries] == [
+        ("0", "4", "true"), ("2", "2", "true")]
+
+
+async def test_mdblist_list_answered_per_kind_keeps_the_shows(lists):
+    lists.mdblist.lists["dominik/mixed"] = {"items": [
+        _mdblist_row(5001, "Movie A"), _mdblist_row(5003, "Movie C"), _mdblist_row(5005, "Movie E"),
+        _mdblist_row(5002, "Show B", "show")]}
+    for mode in ("ignored", "empty"):  # one array per kind; or nothing when asked for one array
+        lists.mdblist.unified = mode
+        lists.mdblist.item_queries.clear()
+        result = await runs.preview("mdblist", runs.prepare("mdblist", {"list": "dominik/mixed", "limit": 2}))
+        rows = entries_of(result["run"])
+        assert [(row["raw_title"], db.loads(row["extra"])["rank"]) for row in rows] == [
+            ("Movie A", 1), ("Movie C", 2), ("Show B", 1)], mode
+        assert [query.get("unified") for query in lists.mdblist.item_queries] == (
+            ["true"] if mode == "ignored" else ["true", None])
+
+
+async def test_ratings_one_by_one_stop_after_a_few(lists):
+    lists.mdblist.batch = False  # each title is a request of its own: 1000 a day for free accounts
+    ids = [db.get().execute("INSERT INTO media_cache (kind, tmdb_id, title) VALUES ('movie', ?, 'x')",
+                            (9000 + n,)).lastrowid for n in range(mdblist.SINGLE_PER_CALL + 40)]
+    assert await mdblist.refresh_ratings(ids) == mdblist.SINGLE_PER_CALL
+    assert len([call for call in lists.mdblist.calls if call.startswith("GET /tmdb/movie/")]) == mdblist.SINGLE_PER_CALL
+    assert await mdblist.refresh_ratings(ids) == 40  # the rest next time
+
+
 async def test_trakt_and_tmdb_sources(lists):
     trending = await runs.preview("trakt", runs.prepare("trakt", {"chart": "trending", "type": "movies", "limit": 2}))
     assert [row["tmdb_id"] for row in entries_of(trending["run"])] == [1001, 360920]
