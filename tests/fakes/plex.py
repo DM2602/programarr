@@ -1,8 +1,6 @@
 """A small Plex Media Server: libraries, items, seasons, posters, locks, refresh and collections.
 
-Refresh reads poster files from the media folder with Plex' own naming rules
-(written independently of Litfass' rules), so the tests check that Litfass names
-files the way Plex expects.
+Refresh uses Plex's naming rules to check that Programarr writes poster files where Plex expects them.
 """
 from __future__ import annotations
 
@@ -296,7 +294,7 @@ class FakePlex:
                 return key
         return None
 
-    # -- Plex' local asset rules (independent of Litfass) ---------------------
+    # -- Plex local asset naming ---------------------------------------------
     def _first(self, folder: Path, names: list[str]) -> Path | None:
         if not folder.is_dir():
             return None
