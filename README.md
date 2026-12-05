@@ -1,271 +1,303 @@
 # Programarr
 
-Self-hosted companion for Plex: posters, content flows, collections and the home screen.
-Plex stays the source of truth. Posters of titles are written as files next to the media ("Use local
-assets"), nothing is uploaded to or locked in Plex; collections have no folder, their posters are uploaded.
+Programarr is a self-hosted companion for Plex. Manage movie, show, and season posters, turn watchlists
+and charts into Radarr and Sonarr requests, and organize Plex collections and Home rows from one web app.
 
-Status: phase 5b. Posters (formerly Litfass), list sources (FlixPatrol, MDBList, TMDB, Trakt, awards) matched
-to TMDB with a match log, corrections and exclusions, flows that hand list titles to Radarr and Sonarr,
-collections kept by flows (replacing Kometa's list, genre, decade and award collections), the order of
-the rows on Home, with rotation and dates for collections, and poster overlays (a rating badge, 4K, HDR
-and Dolby Vision, a status band with new episodes, finales and countdowns from Sonarr and new releases
-from Radarr).
+Programarr writes title posters alongside your media so Plex can display them through **Use local
+assets**. It uploads collection artwork directly to Plex. Poster automation is off by default, and new
+flows and overlay libraries start in dry run.
 
-## Run with Docker
+[Quick start](#quick-start) · [Posters](#posters) · [Lists and flows](#lists-and-flows) · [Plex collections](#plex-collections) · [Home screen](#home-screen) · [Overlays](#overlays) · [Development](#development)
+
+## Quick start
+
+You need Docker with Compose, a reachable Plex Media Server and Plex token, and a media directory that
+Programarr can write to. Radarr, Sonarr, Discord, and external poster and list providers are optional.
 
 ```sh
-cp .env.example .env      # set MEDIA_PATH, PUID/PGID and APP_PASSWORD (or APP_AUTH=off, see Access)
+git clone https://github.com/DM2602/programarr.git
+cd programarr
+cp .env.example .env
+```
+
+Edit `.env` before starting the service.
+
+| Setting | What to enter |
+| --- | --- |
+| `MEDIA_PATH` | The host directory containing your media. Compose mounts it at `/media` with write access. |
+| `PUID` and `PGID` | The user and group IDs that should own written posters. Choose IDs compatible with Plex, Radarr, and Sonarr and give them write access to the mount. The example uses `1000` for both and `UMASK=002`. |
+| `APP_PASSWORD` | A password for the web app. The app stays locked until a password is set or you explicitly configure proxy authentication. |
+| `PROGRAMARR_PORT` | The host port for the web app. The default is `8796`. |
+| `TZ` | The time zone for schedules, visibility dates, and status labels. The example uses `Europe/Zurich`. |
+
+See the complete settings in [`.env.example`](.env.example) and
+[`docker-compose.yml`](docker-compose.yml).
+
+```sh
 docker compose up -d --build
 ```
 
-Open `http://<host>:8796` and follow the setup on the dashboard:
+1. Open `http://<host>:8796` or your configured port and sign in. Under **Settings › Plex**, enter the
+   address Programarr can reach from its container and your Plex token. In Plex Web, the token is in the
+   URL opened by **Get Info › View XML** for a title. Save the settings, choose **Load from Plex**, and
+   save your library selection.
+2. If Plex reports paths differently from Programarr, add a mapping in **Settings › Plex**. For example,
+   map Plex's `/data/media` to Programarr's `/media` when both paths point to the same files. In Plex,
+   turn on **Use local assets** in the advanced settings of each selected library.
+3. Add the providers you want to use. For automatic set selection, order your preferred designers under
+   **Settings › Automation**.
+4. On the **Dashboard**, choose **Finish and sync**. The first sync establishes a baseline for existing
+   titles. After it finishes, use **Settings › Plex › Check paths** to verify that Programarr can reach
+   and write to the folders.
 
-1. Settings › Plex: address, token, libraries, path mapping if Plex sees the media under another path
-2. Settings › Sources: MediUX token, ThePosterDB account, optionally TMDB and fanart.tv
-3. Settings › Automation: preferred designers
-4. Dashboard: Finish and sync
-5. Optional, for lists: Settings › Lists (MDBList API key for ratings, Trakt client ID), TMDB key under Sources
-6. Optional, for flows: Settings › Services (Radarr and Sonarr address and API key)
-7. Optional, for collections: a TMDB key (Sources) for genre, decade and rating filters
+### Optional integrations
 
-In Plex, turn on "Use local assets" for each library (Advanced).
+| Integration | What it enables | Where to configure it |
+| --- | --- | --- |
+| MediUX and ThePosterDB | Poster sets and designer preferences. Use a MediUX personal API token and a ThePosterDB account for downloads. | **Settings › Sources** |
+| TMDB, fanart.tv, and TVmaze | Individual online posters and show metadata. TMDB also provides title matching, charts, and franchise backgrounds. TMDB and fanart.tv take API keys. TVmaze requires no key. | **Settings › Sources** |
+| MDBList and Trakt | MDBList lists, ratings, and comparisons for flow outputs. Trakt charts and lists use a Trakt client ID. | **Settings › Lists** |
+| Radarr and Sonarr | Flow outputs, import-list exclusions, collection queues, and release or episode status. Enter the service addresses and API keys. Flow outputs require Sonarr v4 for TV. | **Settings › Services** |
+| Discord | Notifications for selected events, including poster changes, review items, flow results, and collection arrivals. | **Settings › Notifications** |
 
-### Automation
+### Remote access and webhooks
 
-Off by default. While it is off, Programarr syncs the library but writes posters only when you click;
-scheduled set checks are skipped. Turn it on under Settings › Automation.
+Use HTTPS for remote access. Programarr sets the **Secure** flag on its session cookie when it sees an
+HTTPS request. The server accepts forwarded scheme and client IP headers from loopback and private
+networks by default. Set `FORWARDED_ALLOW_IPS` to the addresses or networks of your proxies when
+configuring a reverse proxy.
 
-With automation on, Programarr also keeps the folders and Plex in sync:
+Use `APP_AUTH=off` only behind a reverse proxy that authenticates every user, such as Pangolin with SSO.
+With this setting and an empty `APP_PASSWORD`, anyone who can reach Programarr directly has access to the
+app, including its write actions. For a proxy on the Docker host, change the port mapping to
+`"127.0.0.1:8796:8000"`. For a proxy on the same Docker network, remove the published port and connect the
+proxy to the container.
 
-- A poster selected or uploaded in Plex (Plex locks it) is saved as the file in the folder, then unlocked.
-- A poster file added or replaced in the folder is read by Plex.
-- Titles without a file get the poster Plex shows as file, an hour after they appear (Settings › Files:
-  off, movies, or movies and shows). Titles under Review are left alone.
-- Every poster file has a copy in `/data/backup`, kept by TMDB, TVDB or IMDb ID. A deleted poster is
-  restored from it, also when a title is deleted and downloaded again; a linked set is linked again.
-  "Remove file" on a title removes the copy too.
+Copy the webhook URLs from **Settings › Webhooks**. In Radarr or Sonarr, add a webhook under **Settings ›
+Connect** for file imports, upgrades, and renames. Sonarr can also send series-add events. Plex webhooks
+require Plex Pass. Allow these services to reach `/api/hooks/…` past any proxy sign-in and keep the URL
+tokens private. If you rotate the token in Programarr, update all configured webhook URLs.
 
-Match existing › Import from Plex does this for the whole library at once.
+## Posters
 
-What reads the disks: the sync with Plex (Settings › Automation › Schedule, default every 15 minutes)
-asks Plex and reads only the folders of titles that are new or that Plex changed. All folders are read
-once a day ("Check all folders every", 0 turns it off). With the Sonarr and Radarr webhooks
-(Settings › Webhooks; On File Import, On File Upgrade, On Rename) a title's folder is read right after
-an import, so a poster Radarr deleted with the old release is restored within two minutes; with them,
-a sync every few hours is enough.
+Use **Posters › Library** to select a set, pick individual artwork, upload an image, or paste a link.
+**Match existing** can identify artwork already on disk and link it to its set. **Review** collects titles
+that need a decision, and **Pending** shows seasons waiting for artwork from a linked set. **History**
+shows changes and can restore archived posters.
 
-### Access
+**Settings › Files** controls poster naming, conflict handling, the archive, and Plex verification.
+Programarr reads JPEG, PNG, and WebP, with a 40 MiB upload limit and a 60-megapixel image limit. Pasted
+images and Plex agent image URLs use public addresses by default, including after redirects. Enable
+**Allow local image links** under **Settings › Sources** to use private-network image URLs.
 
-- `APP_PASSWORD` set: the web app asks for it. The session cookie is only sent over https when the page
-  came over https.
-- Not set: the web app stays locked and asks for `APP_PASSWORD`.
-- `APP_AUTH=off`: no sign-in at all. Only behind a proxy with its own sign-in (e.g. Pangolin SSO), as
-  anyone who reaches the port can then add titles to Radarr and Sonarr or delete collections. Then let
-  only the proxy reach it: publish the port on `127.0.0.1` (`"127.0.0.1:8796:8000"` in
-  `docker-compose.yml`) when the proxy runs on the same machine, or publish no port and put the proxy
-  in the same Docker network.
-- Webhooks (`/api/hooks/…`) are protected by their token and need an exception in the proxy.
-- `X-Forwarded-Proto` and `X-Forwarded-For` count from the own machine and private networks (a proxy at
-  home, Docker, Pangolin's Newt). `FORWARDED_ALLOW_IPS` sets other addresses or networks.
-- Images from addresses (pasted, or an agent's poster in Plex) are at most 40 MB and come from public
-  addresses only, every redirect included, unless Settings › Sources allows private addresses.
+### Poster automation
 
-### Lists
+Enable **Write posters automatically** under **Settings › Automation** when you're ready. New titles can
+get a set from a preferred designer, and uncertain matches go to Review. Programarr can wait for complete
+show sets, fill in seasons when linked sets gain artwork, and notify you about changes to linked sets or
+apply them automatically. Scheduled linked-set checks pause while automation is off.
 
-Lists › Lists reads a source once and shows how every entry was matched. FlixPatrol titles are
-matched like the FlixPatrol script did: exact title and year, then year ±1, then the title without a
-year; TMDB's alternative titles count too. Anything else lands in Lists › Match log with candidates.
-A fix or a skip holds for future runs; excluded titles never appear in a list. MDBList lists keep
-their own order, movies and shows mixed; List position counts among the movies or the shows.
-Ratings come from MDBList in batches of 100; when MDBList answers one title per request (1000 requests
-a day for free accounts), at most 150 titles are asked per run and the rest in later runs.
+- A poster selected or uploaded in Plex can be saved beside the media. Programarr can unlock the Plex
+  poster so Plex uses the local file. It can also refresh Plex when it detects a poster added or replaced
+  on disk.
+- **Keep Plex poster as file** under **Settings › Files** can save the artwork Plex displays for titles
+  without a local file. It defaults to movies and supports movies and shows or Off. Eligible titles get at
+  least an hour for Plex to fetch artwork, and titles awaiting a decision in Review are skipped.
+- With poster backup enabled, Programarr keeps a copy in `/data/backup`, keyed by library and a TMDB,
+  TVDB, or IMDb ID. It can restore missing artwork after an upgrade or re-download and reconnect it to a
+  matching set. **Remove file** also removes the backup copy for that poster.
+- Use **Match existing › Import from Plex** to adopt Plex-selected artwork and fill missing local poster
+  files across the library. The normal Plex sync runs every 15 minutes by default and checks folders for
+  new or changed titles. A full folder check defaults to once a day and can be disabled. Import, upgrade,
+  and rename webhooks schedule a sync after a short delay so Plex has time to scan first.
 
-The source Awards reads the winners or nominees of the Oscars, Golden Globes and Emmys from Kometa's
-daily copy of IMDb's award pages ([IMDb-Awards](https://github.com/Kometa-Team/IMDb-Awards), MIT): the
-latest ceremony, one before it, a year or all of them; all categories, Kometa's best picture, best
-director or best series categories, or categories containing a word. The data is read once a day.
+## Lists and flows
 
-Lists › Exclusions is kept in sync with the import list exclusions of Radarr (movies) and Sonarr
-(shows) in both directions: a title excluded there is excluded here, an exclusion here is written
-there, and removing it on either side removes it on the other. The sync runs before every flow run,
-every 6 hours and with Sync on the page. If Radarr or Sonarr cannot be reached, the change stays
-pending until the next sync.
+### Preview lists and correct matches
 
-### Flows
+Open **Lists › Lists** to preview FlixPatrol, MDBList, TMDB, Trakt, or Awards. Programarr resolves entries
+against TMDB and records the results. For FlixPatrol, it tries an exact title and year, then allows a
+one-year difference, then searches by title alone. TMDB alternative titles count. Use **Match log** to
+review candidates and fix or skip entries. Those decisions carry forward to future runs.
 
-Flows › Flows connects sources (lists, a Plex library), filters (rating, release, genre, country,
-language, list position, seasons, movie or show, in Plex) and outputs (Radarr, Sonarr, Plex collections)
-in an editor. A filter sends a title to Match or
-No match; rating, release, genre, country, language, list position and season filters can have
-several outputs (e.g. one per genre or rating tier), each with its own rule. A title matching several
-outputs goes to the first or to all of them (Use first, Use all on the filter). Radarr and Sonarr add new titles with the
-profile, root folder and tags of their node, at most the set number per run. Titles already in Plex,
-Radarr or Sonarr are left as they are, tags included: tags only go on with a new title. Excluded titles
-never get through. Sonarr needs Sonarr v4 and a TVDB ID: from TMDB, or where TMDB has none, from the
-list itself, from MDBList or from Sonarr's own lookup by TMDB or IMDb ID.
+MDBList order is preserved, and the list-position filter ranks movies and shows separately in mixed lists.
+Programarr requests ratings in batches of up to 100. When MDBList requires individual requests, Programarr
+limits each refresh to 150 titles and picks up the rest in later runs, within your account quota.
 
-New flows run as a dry run: each run shows what would be added, title by title, without writing
-anything to Radarr or Sonarr. "Go live" switches a flow to real runs. An output can compare its titles with MDBList lists,
-e.g. the import lists in Radarr and Sonarr, until the flow gives the same result. Flows run manually,
-on an interval (`every:6h`, 15 minutes to 30 days) or by cron (`0 6 * * *`, container time zone). Runs are kept 60 days
-(Settings › Lists), the last run of every flow stays. Leaving the editor with unsaved changes asks first.
-Clone copies a flow as a dry run. A flow does not go live while another live flow keeps a collection
-with the same name in the same library.
+**Awards** reads Oscar, Golden Globe, and Emmy winners or nominees from Kometa's daily copy of IMDb award
+data. Choose the latest ceremony, an earlier edition, a year, or all years, then filter by category
+presets or keywords. The source data is cached for a day. [Kometa IMDb-Awards data
+(MIT)](https://github.com/Kometa-Team/IMDb-Awards)
 
-From template makes a flow with Kometa's award collections, one source and one collection per chain:
-for the Oscars and Golden Globes the best picture and best director winners, for the Emmys the best
-series winners, and for each the winners of the last five ceremonies («Oscars Winners 2026»). A new
-ceremony moves the names along; the flow runs daily and starts as a dry run like every new flow.
+**Lists › Exclusions** syncs with Radarr's movie and Sonarr's show import-list exclusions in both
+directions, including removals. It runs before flows, during six-hour housekeeping, or when you choose
+**Sync** on the page. Changes remain pending while a service is unavailable. Excluded titles are omitted
+from flow outputs.
 
-### Collections
+### Build and run a flow
 
-A flow output «Plex collection» keeps a collection in one library with the titles that reach it. Its name
-can carry the list's name, the month and the year (`Top 10 {list}`, `Trending {month}`); with the source
-Awards, `{year}` is the year of the ceremony. Mirror takes out
-what dropped out of the result, Append only adds. Order: list order (the list's positions, kept with
-as few moves as possible), release date or title; optionally at most N titles. The source «Plex
-library» reads every title of a library, so filters build genre, decade or rating collections; award
-collections come from the source Awards (Flows › From template). Dry runs show what would change and
-write nothing to Plex.
+In **Flows**, connect a list source or Plex library to one or more outputs. A typical flow sends a
+trending movie list through a genre filter, adds eligible movies to Radarr, and maintains a Plex
+collection as they become available.
 
-Titles Radarr or Sonarr has but Plex not yet wait in Collections › Queue, by default 30 days (Settings ›
-Services). After each sync with Plex (on schedule or after a webhook), titles that arrived go into their
-collection, in their place, and Discord says so; so do missing titles that came another way. A title Plex
-keeps in another library of the same kind is skipped («In Filme 4K») and does not count towards the
-maximum. Collection
-outputs run after Radarr and Sonarr, so titles a flow just added are queued right away.
+- **Filter** by rating, release, genre, country, language, list position, season count, title type, or
+  Plex availability. Rule-based filters can route matches to the first matching branch or to all matching
+  branches, with a **No match** branch for everything else.
+- **Send** eligible titles to Radarr or Sonarr with the node's quality profile, root folder, tags, and
+  per-run limit. Existing titles keep their settings and tags. Sonarr needs a TVDB ID, which Programarr
+  can get from TMDB, the source list, MDBList, or Sonarr's lookup by TMDB or IMDb ID.
+- **Preview** each title's outcome before choosing **Go live**. Dry runs show planned changes without
+  writing to Plex, Radarr, or Sonarr. Compare an Arr output against an MDBList list when replacing import
+  lists. Cloned flows start in dry run, and the editor prompts before leaving with unsaved changes.
+- **Schedule** a manual run, an interval such as `every:6h` between 15 minutes and 30 days, or five-field
+  cron such as `0 6 * * *` in the container's time zone. Run history defaults to 60 days, with each flow's
+  latest run retained.
 
-Collections › Collections shows the managed collections with their titles. There each one can be shown
-in the library's Recommended, on the own Home and on friends' Home (Plex' Manage Recommendations) and
-get a poster from ThePosterDB's collection section, an upload or a link. Removing the output from its
-flow leaves the collection in Plex; it can then be deleted or kept. The tab Other lists the collections
-Programarr did not make (Kometa, made by hand) with preview, labels and title count, to delete them in
-bulk once a flow replaces them.
+## Plex collections
 
-### Home screen
+Add a **Plex collection** output to keep a collection in one Plex library. Use **Mirror** to remove titles
+that drop out of a complete result, or **Append** to keep existing Plex members while adding new ones.
+Incomplete source results preserve mirror membership. A collection can follow list order, release date, or
+title and have a maximum size. Name templates support tokens such as `{list}`, `{month}`, and `{year}`.
+Awards uses the ceremony year.
 
-Collections › Home screen has three tabs:
+The **Plex library** source lets you build genre, decade, or rating collections from titles you already
+have. **Flows › From template** builds editable Oscars, Golden Globes, and Emmys flows based on Kometa's
+award collections. Each template includes the relevant all-time best picture, director, or series
+collections plus winners from the last five ceremonies. Templates start in dry run and run daily once
+scheduled. Live flows check for collection name conflicts in the same library.
 
-- Home: Continue Watching on top (Plex always puts it first), then each library with its rows on Home,
-  for your Home or friends' Home. Rows are dragged into place within their library (or moved with the
-  keyboard: Space, arrow keys, Space), added from the library's other rows and collections, or removed.
-  Plex groups Home by library, in the order the libraries are pinned in the app (in the new apps: Favorite
-  Libraries, the same in every app of the account); the server cannot set it.
-- Recommended: a library's rows as Plex lists them in Manage Recommendations (Plex' own rows such as
-  Recently Added, the collections kept here, franchises and other collections), each shown under
-  Recommended, on your Home and on friends' Home. Plex keeps one order per library for Home and
-  Recommended, so a row moved on Home moves here too; rows that are not on Home keep their places.
-- Collections tab: featured collections first in the library's Collections tab, with a sort title like
-  `!01 Trending`; the others keep Plex' own.
+**Collections › Queue** tracks titles that Radarr or Sonarr already has, including requests added earlier
+in the same flow. They wait up to 30 days by default and join the collection in order once a Plex sync
+detects them. Set the wait under **Settings › Services**. A title already in another Plex library of the
+same kind is skipped and does not count toward the limit. Programarr also picks up missing titles that
+arrive through another route.
 
-Once saved, Programarr keeps the order: after a flow run or a rotation it moves what is out of place, with
-as few moves as possible. Rows Plex adds later stay behind the row they follow. Any row can come first,
-but rows only move behind another row, never to the front (reportedly that can put a row above Continue
-Watching): for a new first row, the rows before it move behind it. Rotate order (like a flow's schedule,
-e.g. every day) shuffles the rows that are shown somewhere and not pinned; Plex' own rows are pinned until
-changed.
-
-A collection kept here can be shown on dates (e.g. 1 Dec to 6 Jan, over the turn of the year too) and
-weekdays only: outside them Plex shows it nowhere, it stays in the library. Programarr checks every 15
-minutes.
+Open a managed collection to choose whether it appears in **Recommended**, on your **Home**, or on
+friends' **Home**. Set its poster from ThePosterDB's collection section, a link, or an upload. Removing a
+collection output from a flow leaves the collection in Plex so you can keep or delete it separately. The
+**Other** tab shows manually created and third-party collections with labels, previews, and title counts.
+You can delete them in bulk after a flow replaces them.
 
 ### Franchise posters
 
-The tab Franchises lists the collections Plex makes itself from TMDB's movie collections (Harry Potter,
-Dune; library setting Minimum automatic collection size). Programarr does not delete them, since Plex
-would make them again, but draws their posters: a textless poster from TMDB as background (the
-collection's or one of its movies'), darkened from below, the series' name in up to three lines (Hanken
-Grotesk Bold, 125 pt at 1000 × 1500 px, smaller when a name does not fit), a red line and a label
-(the word Plex appends to the names, «Filmreihe» in German libraries, or the one set under Settings ›
-Services). A sync drawing a new franchise puts the poster into Plex right away when automation is on,
-otherwise it waits under Review there (Apply, or Apply all). Franchises that already exist when
-Programarr first lists a library always wait under Review, so a new install does not replace every
-franchise poster at once. On a franchise's page the name (with line breaks), the size and the background
-(another TMDB poster, a backdrop, a link or a file) can be changed with a live preview; leaving the page
-before Apply asks first. A franchise whose poster was chosen or uploaded in Plex keeps it, and so does one
-whose poster is changed in Plex later; Apply sets the poster from here again.
+The **Franchises** tab shows Plex's automatic TMDB movie collections, such as Dune or Harry Potter. Enable
+these in Plex with **Minimum automatic collection size**. Programarr can draw a 1000 × 1500 poster using a
+textless TMDB image, a dark gradient, the franchise name in up to three lines of Hanken Grotesk Bold, and
+a red divider above a label such as *Filmreihe*.
 
-### Overlays
+Preview changes to the name, line breaks, type size, and background. Set the label under **Settings ›
+Services**. The default follows the suffix Plex uses for the library. Choose a different TMDB image, a
+backdrop, an upload, or a link. Existing franchises wait for review on the first scan. New ones can
+receive artwork automatically when poster automation is on. Posters selected or changed directly in Plex
+are kept until you explicitly apply Programarr's version.
 
-Posters › Overlays draws on the movie and show posters of a library, as files in the folder like every
-other poster (season posters stay as they are):
+## Home screen
 
-- Rating: one value in the top left corner, as mdblistarr does it, from MDBList: the MDBList score, IMDb,
-  TMDB, Trakt, Letterboxd or Rotten Tomatoes. It shows on a scale of 10 with one decimal (MDBList's 0-100
-  scores divided by 10, IMDb as IMDb shows it), green from 7.0, amber from 5.0, red below. Needs an
-  MDBList API key; ratings are asked again after the days set under Settings › Lists.
-- 4K, HDR and Dolby Vision (DV), as Plex knows them from its own filters; a show counts when most of its
-  episodes do. Plex Media Server before 1.41.6 has no Dolby Vision filter: then DV is left out. With
-  "Dolby Vision as DV" off, Dolby Vision titles show HDR.
-- Status band, across the bottom, in English or German. Shows, from Sonarr's calendar: NEW SEASON or
-  NEW SHOW when a season's first episode aired within the days set (3, 7, 14 or 30), SEASON FINALE or
-  SERIES FINALE for a finale, NEW EPISODE (NEW EPISODES for more than one) for other episodes in those
-  days (only episodes Sonarr has a file for), else the next monitored episode within the countdown (14,
-  30 or 60 days): NEXT EPISODE or RETURNS with TODAY, TOMORROW, the weekday or the date, in full, short
-  or as numbers (December 9, Dec 9, 12/9; 9. Dezember, 9. Dez., 9.12.). Movies: NEW RELEASE for the days
-  after Radarr's digital or physical release. Red for new, violet for a finale, dark for a countdown.
-  Each run asks Sonarr and Radarr again; the dates stay with the titles when they are down. The text
-  follows the day, and live libraries are drawn again once a day.
+Open **Collections › Home screen** to arrange what Plex shows. Drag rows within a library or press
+**Space**, move with the arrow keys, and press **Space** again.
 
-All three are off until switched on. Saving the options starts a run (a dry run until the library is
-live), which loads the values the badges need and counts again; Run and Go live wait for saved options.
+| Tab | What you can change |
+| --- | --- |
+| **Home** | Add, remove, and reorder rows for your Home or friends' Home. Plex keeps Continue Watching at the top and orders the library groups by the account's pinned or favorite libraries. |
+| **Recommended** | Set where each row appears, including built-in Plex rows, franchises, and collections. Plex shares one row order per library between Home and Recommended. |
+| **Collections tab** | Feature selected collections first in the library using sort titles such as `!01 Trending`. Other collections keep their Plex order. |
 
-Badges sit in a corner, small, medium or large; two in the same corner stack, above the band. Plex shows
-posters at 2:3 and crops other shapes to the middle, so size and distance to the edges follow that middle
-part: a wider or taller poster shows its badges like every other. A library starts in dry run:
-the previews on real posters and the counts show what would change, nothing is written. Go live writes
-the overlays; the clean posters are kept under `/data/originals` (by TMDB, TVDB or IMDb ID, like the
-backup) and come back with Remove overlays. A title without a poster file first gets the poster Plex
-shows as file, so it can carry overlays. Live, every sync draws new titles and posters whose values
-changed; a poster Programarr writes (a set, a choice in Plex, a restore) gets its overlays right away, a
-file replaced by hand becomes the new original, and a poster removed on purpose stays removed. The
-backup, the archive and Match existing work with the clean posters.
+Programarr reapplies saved order after flow runs and rotations, moving as few rows as possible. When a row
+becomes the first in its library, Programarr moves the preceding rows behind it to preserve Plex’s
+Continue Watching placement. New Plex rows are kept near their current neighbors. **Rotate order**
+shuffles visible, unpinned rows on a schedule. Plex's built-in rows start pinned.
 
-### Dashboard
+Managed collections can appear only on matching dates and weekdays. Date ranges can cross New Year, such
+as December 1 through January 6. Outside the schedule the collection stays in the library while its
+promoted rows are hidden. Programarr checks these rules every 15 minutes.
 
-To do (Review, pending seasons, posters Plex does not show, unresolved matches, failed flows, franchise
-posters to review), recently
-set posters, every flow with its last run and MDBList comparison, titles added by live runs, library
-facts (collections and queue included), the schedule of the regular jobs (Home rotations included) and
-recent jobs.
+## Overlays
 
-### Data
+Open **Posters › Overlays** to preview and apply overlays to movie and show poster files. Season posters
+stay as they are. Each layer is disabled until you turn it on.
 
-Database, archive, poster backup, the clean originals of posters with overlays and logs live in `/data`
-(`./data` in the compose file). Back up that folder.
+| Overlay | What it shows |
+| --- | --- |
+| **Rating** | One score from MDBList, IMDb, TMDB, Trakt, Letterboxd, or Rotten Tomatoes, displayed out of 10 with one decimal. Scores are green at 7.0 and above, amber from 5.0, and red below 5.0. This layer requires an MDBList API key and uses the rating refresh period in **Settings › Lists**. |
+| **Video quality** | 4K, HDR, and Dolby Vision from Plex. A show qualifies when most of its episodes qualify. Plex Media Server 1.41.6 or later is needed for its Dolby Vision filter. **Dolby Vision as DV** controls whether those titles show a DV or HDR badge. |
+| **Status band** | Red for new shows, seasons, episodes, or movies, violet for finales, and dark for upcoming episodes or season returns. TV status uses Sonarr's calendar. Movie status uses Radarr's digital or physical release date. |
+
+Choose English or German for the status band, with full, shortened, or numeric dates. Labels include **New
+season**, **Series finale**, **Next episode**, **Returns**, and **New release**. Recent windows are 3, 7,
+14, or 30 days, and countdown windows are 14, 30, or 60 days. Recent episode labels use episodes Sonarr
+has files for, and countdowns use monitored upcoming episodes. Programarr retains the last known dates if
+a service is unavailable and refreshes live status bands daily.
+
+Choose badge corners and sizes. Badges in the same corner stack above the status band and are positioned
+within Plex's center 2:3 crop. Saving options runs a preview before the library is live. Choose **Go
+live** to write overlays, or **Remove overlays** to restore the clean originals from `/data/originals`.
+
+If a title has no poster file, Programarr can save the poster Plex shows and use it as the original. Live
+libraries pick up new titles and changed ratings or video details during sync. Programarr applies overlays
+immediately when it writes a poster, and a manual replacement becomes the new original. A deliberately
+removed poster stays removed. Backups, archives, and matching use the clean artwork.
+
+## Dashboard, data, and upgrades
+
+The **Dashboard** shows recent poster changes, review and pending items, Plex verification problems,
+unresolved list matches, failed flows, franchise reviews, and recent jobs. It also shows flow results and
+comparisons, titles added by live runs, library and queue counts, and upcoming jobs including Home
+rotations.
+
+Back up `./data`, mounted as `/data`. It contains SQLite, integration credentials, logs, poster archives,
+backups, and clean overlay originals. Keep the backup private and back up the media folders too if you
+want to preserve the poster files Plex reads.
+
+To upgrade a source-built Compose install, back up your data, update your checkout, and run `docker
+compose up -d --build` again. Programarr applies SQLite migrations at startup and keeps a pre-upgrade copy
+when it upgrades an existing database schema.
 
 ## Development
 
-Backend (Python 3.13):
+The Docker build uses Python 3.13 and Node.js 22. From the repository root, install the Python development
+dependencies and run the test suite.
 
 ```sh
-pip install -r requirements-dev.txt
-python -m tests.demo            # simulated Plex and sources on :8796
-pytest
+python -m pip install -r requirements-dev.txt
+python -m pytest
 ```
 
-Web app (Node 22):
+Use the local demo for a simulated Plex library and providers on `http://127.0.0.1:8796`. It recreates the
+`demo-data/` directory each time it starts.
+
+```sh
+python -m tests.demo
+```
+
+In another terminal, run the Vite development server on port 5173, which proxies the API and images to the
+demo on port 8796.
 
 ```sh
 cd frontend
 npm ci
-npm run dev                     # :5173, API calls go to :8796
-npm run build                   # into app/web/dist, served by FastAPI
+npm run dev
 ```
 
-After API changes, refresh the types:
+From the repository root, build the frontend into `app/web/dist`, which FastAPI serves. The browser test
+launches its own demo and needs Chrome or Playwright Chromium.
 
 ```sh
-python -m app.openapi > frontend/openapi.json
-cd frontend && npm run types
-```
-
-Browser test (needs a build and Chrome or Playwright's Chromium):
-
-```sh
+npm --prefix frontend run build
 python tests/e2e/run_e2e.py
 ```
 
+After changing the API, regenerate the OpenAPI document and TypeScript declarations.
+
+```sh
+python -m app.openapi > frontend/openapi.json
+npm --prefix frontend run types
+```
+
+Programarr grew out of Litfass, the original poster tool. **Match existing** can read the provenance
+stamps embedded in artwork by either app.
+
 ## License
 
-GPL-3.0. Hanken Grotesk (`app/assets/fonts`) is under the SIL Open Font License 1.1 (`OFL.txt` there).
+Programarr is licensed under GPL-3.0-only. The bundled Hanken Grotesk fonts are licensed under the SIL
+Open Font License 1.1. [Programarr license](LICENSE) · [Font license](app/assets/fonts/OFL.txt)
