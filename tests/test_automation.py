@@ -90,6 +90,21 @@ async def test_changed_image_in_set_is_reported_then_taken(world):
     assert not reviews.open_items("set_changed")
 
 
+async def test_sets_linked_with_the_old_mediux_api_show_no_changes(world):
+    """Snapshots from the old API carry the image's date; the new API's dates may differ in form."""
+    show, raw = await setup_show(world)
+    await bind_first_set(show)
+    bound = binding.get(show)
+    snapshot = {slot: f"{version}@2026-01-10T10:00:00" if not slot.startswith("_") else version
+                for slot, version in bound["snapshot"].items()}
+    db.get().update("bindings", "item_key", show, {"snapshot": db.dumps(snapshot)})
+    result = await binding.check_binding(show)
+    assert result["changed"] == 0 and not reviews.open_items("set_changed")
+    world.mediux.change_image(raw["season_posters"][0], "willtong93-95396-s1-neu")  # a new image, a new ID
+    result = await binding.check_binding(show)
+    assert result["changed"] == 1
+
+
 async def test_manual_choice_is_not_overwritten_by_set(world):
     show, raw = await setup_show(world)
     await bind_first_set(show)
@@ -133,7 +148,6 @@ async def test_new_show_incomplete_or_unknown_designer_goes_to_review(world):
 
 
 async def test_tpdb_set_of_preferred_designer_is_used_when_unambiguous(world):
-    settings.set("mediux_token", "")
     await world.enable_libraries()
     await library.sync()
     world.plex.add_show("Andor", 2022, "83867", seasons=[1])
@@ -258,7 +272,6 @@ async def test_stamped_files_are_recognized_without_comparison(world):
 
 
 async def test_single_tpdb_poster_is_written_but_not_bound(world):
-    settings.set("mediux_token", "")
     movie = world.plex.add_movie("Arrival", 2016, "329865")
     item_id = world.tpdb.add_item("Arrival", 2016, "movie")
     world.tpdb.add_poster(item_id, "Arrival (2016)", "DIIIVOY", None, kind="movie")

@@ -455,6 +455,18 @@ def run_browser(world, keep: bool, shots: Path | None) -> int:
         page.wait_for_selector("[data-result=trakt][data-ok=true]")
         steps.ok("MDBList key and Trakt client ID checked", page)
 
+        # 21b
+        goto(page, "/settings/sources")
+        assert page.locator("input[name=mediux_token], #f-mediux_token").count() == 0
+        page.click("[data-test=mediux]")
+        page.wait_for_selector("[data-result=mediux][data-ok=true]")
+        settings.set("mediux_follows", {"follow": ["willtong93"], "hide": ["hiddenguy"], "at": 1764900000})
+        goto(page, "/settings/automation")
+        follows = page.inner_text("[data-follows]")
+        assert "You follow willtong93." in follows and "Hidden: hiddenguy." in follows and "As of" in follows
+        assert page.locator("text=Reload from MediUX").count() == 0
+        steps.ok("MediUX without an account; followed designers as last read", page)
+
         # 22
         top10 = db.get().one("SELECT id, version FROM flows WHERE name='Netflix Switzerland'")
         goto(page, "/flows")

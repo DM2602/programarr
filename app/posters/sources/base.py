@@ -54,8 +54,19 @@ class ImageRef:
         return cls(**values)
 
     def version(self) -> str:
-        """Identity of the exact image version, used to spot changes in a set."""
+        """Identity of the exact image version, used to spot changes in a set. An image on MediUX never
+        changes (a new file is a new image), so its ID is enough."""
+        if self.source == "mediux":
+            return self.image_id
         return f"{self.image_id}@{self.modified or ''}"
+
+    def same_version(self, stored: str | None) -> bool:
+        """Whether a stored version is this image. MediUX versions from the old API also carry a date."""
+        if not stored:
+            return False
+        if self.source == "mediux":
+            return stored.partition("@")[0] == self.image_id
+        return stored == self.version()
 
 
 @dataclass

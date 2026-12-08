@@ -1,93 +1,40 @@
-"""MediUX through its GraphQL API (personal token, same API as AURA)."""
+"""MediUX through its public REST API (api.mediux.io), read the way AURA 1.0 reads it.
+
+Sets and images are public: no account is needed. Every answer is kept with its ETag; once it is older
+than FRESH_FOR, or a check asks for a fresh one, MediUX is asked with If-None-Match and answers 304 when
+nothing changed. A 429 or 503 pauses every MediUX request for as long as MediUX asks.
+
+An image never changes on MediUX: a new file is a new image with a new ID.
+"""
 from __future__ import annotations
 
 import asyncio
-import re
+import email.utils
+import time
+from typing import Any
 
 import httpx
+from PIL import features
 
 from ... import cache, http, settings
 from .base import ImageRef, PosterSet, SourceError
 
-IMAGE_FIELDS = "id modified_on filesize language { display_name }"
-SET_FIELDS = "id set_title user_created { username } date_created date_updated popularity"
+IMAGES = "https://img.mediux.io"  # until MediUX' config names its image host
+TEMPLATES = {  # MediUX' image addresses, used until its config is read
+    "original": "{host}/{area}/original/{id}.{extension}",
+    "size": "{host}/{area}/{size}/{id}.avif",
+    "jpg": "{host}/assets/jpg/{id}.jpg",
+}
+AVIF = features.check("avif")  # the 300 px previews are AVIF; without a decoder the JPEG is used
+FRESH_FOR = 6 * 3600  # an answer is used this long without asking MediUX
+KEEP_FOR = 7 * 86400  # and kept this long, so MediUX can answer "unchanged"
+SET_READS = 6  # sets of one title read at once
+MAX_WAIT = 60.0  # a pause up to this long is waited out, once
+FLOOD_PAUSE = 600.0  # after a 429 that names no time
+BUSY_PAUSE = 30.0  # after a 503 that names no time
+SET_PATHS = {"show": "show-set", "movie": "movie-set", "collection": "collection-set"}
 
-Q_SHOW_SETS = f"""
-query programarrShowSets($tmdb_id: ID!) {{
-  shows_by_id(id: $tmdb_id) {{
-    id title first_air_date tvdb_id
-    show_sets {{
-      {SET_FIELDS}
-      show_poster {{ {IMAGE_FIELDS} }}
-      season_posters {{ {IMAGE_FIELDS} season {{ season_number }} }}
-    }}
-  }}
-}}"""
-
-Q_SHOW_SET = f"""
-query programarrShowSet($set_id: ID!) {{
-  show_sets_by_id(id: $set_id) {{
-    {SET_FIELDS}
-    show_id {{ id title first_air_date }}
-    show_poster {{ {IMAGE_FIELDS} }}
-    season_posters {{ {IMAGE_FIELDS} season {{ season_number }} }}
-  }}
-}}"""
-
-Q_MOVIE_SETS = f"""
-query programarrMovieSets($tmdb_id: ID!) {{
-  movies_by_id(id: $tmdb_id) {{
-    id title release_date
-    movie_sets {{
-      {SET_FIELDS}
-      movie_poster {{ {IMAGE_FIELDS} }}
-    }}
-    collection_id {{
-      id collection_name
-      movies {{
-        id title release_date
-        posters(filter: {{ collection_set: {{ id: {{ _nnull: true }} }} }}) {{
-          {IMAGE_FIELDS}
-          collection_set {{ {SET_FIELDS} }}
-        }}
-      }}
-    }}
-  }}
-}}"""
-
-Q_MOVIE_SET = f"""
-query programarrMovieSet($set_id: ID!) {{
-  movie_sets_by_id(id: $set_id) {{
-    {SET_FIELDS}
-    movie_id {{ id title release_date }}
-    movie_poster {{ {IMAGE_FIELDS} }}
-  }}
-}}"""
-
-Q_COLLECTION_SET = f"""
-query programarrCollectionSet($set_id: ID!, $set_id_str: GraphQLStringOrFloat) {{
-  collection_sets_by_id(id: $set_id) {{
-    {SET_FIELDS}
-    collection_id {{
-      id collection_name
-      movies {{
-        id title release_date
-        posters(filter: {{ collection_set: {{ id: {{ _eq: $set_id_str }} }} }}) {{ {IMAGE_FIELDS} }}
-      }}
-    }}
-  }}
-}}"""
-
-Q_TVDB = """
-query programarrTvdb($tvdb_id: String!) {
-  shows(filter: { tvdb_id: { _eq: $tvdb_id } }) { id tvdb_id }
-}"""
-
-Q_FOLLOWS = """
-query programarrFollows {
-  user_follows(filter: { follower_id: { id: { _eq: "$CURRENT_USER" } } }) { followee_id { username } }
-  user_hides(filter: { hider_id: { id: { _eq: "$CURRENT_USER" } } }) { hiding_id { username } }
-}"""
+_paused_until = 0.0
 
 
 def _api() -> str:
@@ -99,266 +46,343 @@ def _site() -> str:
 
 
 def configured() -> bool:
-    return bool(settings.get("mediux_token"))
+    """MediUX needs no account: always on."""
+    return True
 
 
-def _version(modified: str | None) -> str:
-    digits = re.sub(r"\D", "", modified or "")
-    return digits[:14] or "0"
+# -- requests ------------------------------------------------------------------------------
+def _retry_after(response: httpx.Response) -> float | None:
+    value = response.headers.get("retry-after", "").strip()
+    if value.isdigit():
+        return max(float(value), 1.0)
+    try:
+        when = email.utils.parsedate_to_datetime(value)
+    except (TypeError, ValueError):
+        return None
+    return max(when.timestamp() - time.time(), 1.0)
 
 
-def image_url(image_id: str, modified: str | None, quality: str = "original") -> str:
-    url = f"{_api()}/assets/{image_id}?v={_version(modified)}"
-    if quality == "thumb":
-        url += "&key=thumb"
-    elif quality == "optimized":
-        url += "&key=jpg"
-    return url
+def _slow_down(response: httpx.Response) -> float:
+    """Pause every MediUX request as long as a 429 or 503 asks; returns when they start again."""
+    global _paused_until
+    wait = _retry_after(response)
+    if wait is None:
+        wait = BUSY_PAUSE if response.status_code == 503 else FLOOD_PAUSE
+    _paused_until = max(_paused_until, time.time() + wait)
+    return _paused_until
 
 
-def _auth_headers(token: str | None = None) -> dict:
-    return {"Authorization": f"Bearer {token or settings.get('mediux_token')}"}
+def _paused(until: float) -> SourceError:
+    return SourceError(f"MediUX asks to slow down, next try after {time.strftime('%H:%M', time.localtime(until))}")
 
 
-async def _graphql(query: str, variables: dict | None = None) -> dict:
-    if not configured():
-        raise SourceError("No MediUX token set (Settings › Sources)")
-    body = {"query": query, "variables": variables or {}}
-    async with http.client(timeout=60.0, headers={**_auth_headers(), "Accept": "application/json"}) as client:
-        for attempt in range(3):
+async def _wait_for_pause() -> None:
+    remaining = _paused_until - time.time()
+    if remaining <= 0:
+        return
+    if remaining > MAX_WAIT:
+        raise _paused(_paused_until)
+    await asyncio.sleep(remaining)
+
+
+def _error(response: httpx.Response) -> SourceError:
+    message = ""
+    try:
+        error = response.json().get("error")
+        if isinstance(error, dict):
+            message = str(error.get("message") or "")
+    except (ValueError, AttributeError):
+        pass
+    return SourceError(f"MediUX: {message}" if message else f"MediUX returned {response.status_code}")
+
+
+async def _get(path: str, fresh: bool = False) -> Any:
+    """What MediUX sends as data for a path; None when it has nothing there (404, 410, or 422 for a
+    title MediUX does not know)."""
+    key = f"mediux:{path}"
+    kept = cache.get(key)
+    now = time.time()
+    if isinstance(kept, dict) and not fresh and now - float(kept.get("at") or 0) < FRESH_FOR:
+        return kept.get("data")
+    headers = {"Accept": "application/json"}
+    if isinstance(kept, dict) and kept.get("etag"):
+        headers["If-None-Match"] = kept["etag"]
+    async with http.client(timeout=60.0) as client:
+        for attempt in range(2):
+            await _wait_for_pause()
             try:
-                response = await client.post(f"{_api()}/graphql", json=body)
+                response = await client.get(f"{_api()}{path}", headers=headers)
             except httpx.HTTPError as exc:
                 raise SourceError(f"Cannot reach MediUX: {exc.__class__.__name__}") from exc
-            if response.status_code == 429 and attempt < 2:
-                wait = response.headers.get("retry-after", "")
-                await asyncio.sleep(min(float(wait) if wait.isdigit() else 3.0 * (attempt + 1), 15.0))
-                continue
-            break
-    if response.status_code in (401, 403):
-        raise SourceError("MediUX rejects the token")
+            if response.status_code not in (429, 503):
+                break
+            until = _slow_down(response)
+            if attempt or until - time.time() > MAX_WAIT:
+                raise _paused(until)
+    if response.status_code == 304 and isinstance(kept, dict):
+        kept["at"] = now
+        cache.put(key, kept, KEEP_FOR)
+        return kept.get("data")
+    if response.status_code in (404, 410, 422):
+        cache.put(key, {"etag": None, "data": None, "at": now}, FRESH_FOR)
+        return None
     if response.status_code >= 400:
-        raise SourceError(f"MediUX returned {response.status_code}")
+        raise _error(response)
     try:
         payload = response.json()
     except ValueError as exc:
         raise SourceError("Unexpected response from MediUX") from exc
-    errors = payload.get("errors") or []
-    data = payload.get("data") or {}
-    if errors and not any(data.values() if isinstance(data, dict) else []):
-        message = errors[0].get("message", "Error") if isinstance(errors[0], dict) else str(errors[0])
-        if "forbidden" in message.lower() or "permission" in message.lower():
-            # Directus answers unknown ids with FORBIDDEN as well.
-            return {}
-        raise SourceError(f"MediUX: {message}")
+    if not isinstance(payload, dict) or "data" not in payload:
+        raise SourceError("Unexpected response from MediUX")
+    data = payload["data"]
+    cache.put(key, {"etag": response.headers.get("etag"), "data": data, "at": now}, KEEP_FOR)
     return data
 
 
-async def test(token: str | None = None) -> str:
-    """Check the token; returns the MediUX user name."""
-    token = token or settings.get("mediux_token")
-    if not token:
-        raise SourceError("No MediUX token set")
-    async with http.client(timeout=20.0, headers={**_auth_headers(token), "Accept": "application/json"}) as client:
-        try:
-            response = await client.get(f"{_api()}/users/me")
-        except httpx.HTTPError as exc:
-            raise SourceError(f"Cannot reach MediUX: {exc.__class__.__name__}") from exc
-    if response.status_code in (401, 403):
-        raise SourceError("MediUX rejects the token")
-    if response.status_code >= 400:
-        raise SourceError(f"MediUX returned {response.status_code}")
+async def test() -> str:
+    """Whether MediUX answers."""
+    data = await _get("/config", fresh=True)
+    if not isinstance(data, dict):
+        raise SourceError("Unexpected response from MediUX")
+    return "MediUX is reachable"
+
+
+# -- config: image addresses and language names ----------------------------------------------
+class _Context:
+    """MediUX' image addresses and language names, as its config says."""
+
+    def __init__(self, config: dict):
+        found = (config.get("images") or {}).get("templates") or {}
+        self.host = str(found.get("host") or IMAGES).rstrip("/")
+        self.templates = {name: str(found.get(name) or default).replace("{host}", self.host)
+                          for name, default in TEMPLATES.items()}
+        self.languages = {str(entry.get("code")): str(entry.get("name"))
+                          for entry in config.get("languages") or [] if isinstance(entry, dict) and entry.get("code")}
+
+    def url(self, name: str, image_id: str, extension: str = "") -> str:
+        return (self.templates[name].replace("{area}", "assets").replace("{size}", "w300")
+                .replace("{id}", image_id).replace("{extension}", extension))
+
+    def image(self, image_id: str, extension: str | None) -> str:
+        """The file to write: the designer's original, or MediUX' JPEG (Optimized, or no file type known)."""
+        if extension and settings.get("mediux_quality") != "optimized":
+            return self.url("original", image_id, extension.lstrip("."))
+        return self.url("jpg", image_id)
+
+    def thumb(self, image_id: str) -> str:
+        return self.url("size", image_id) if AVIF else self.url("jpg", image_id)
+
+    def language(self, code: str | None) -> str | None:
+        return self.languages.get(code, code) if code else None
+
+
+async def _context() -> _Context:
     try:
-        data = response.json().get("data", {})
-    except ValueError:
-        data = {}
-    return data.get("username") or data.get("first_name") or "signed in"
+        config = await _get("/config")
+    except SourceError:
+        config = None
+    return _Context(config if isinstance(config, dict) else {})
 
 
-def _language(image: dict) -> str | None:
-    lang = image.get("language")
-    if isinstance(lang, dict):
-        return lang.get("display_name")
-    return None
+# -- sets ------------------------------------------------------------------------------------
+def _set_title(raw: dict, entity: dict) -> str:
+    """A set without its own title is named after its show, movie or collection, as MediUX did before."""
+    title = str(raw.get("title") or "")
+    if title != f"Set #{raw.get('id')}" or not entity.get("title"):
+        return title
+    if raw.get("kind") == "collectionSet" or not entity.get("year"):
+        return f"{entity['title']} Set"
+    return f"{entity['title']} ({entity['year']}) Set"
 
 
-def _set_meta(raw: dict) -> dict:
-    user = raw.get("user_created") or {}
+def _meta(raw: dict, entity: dict) -> dict:
+    creator = raw.get("creator") or {}
     return {
-        "title": raw.get("set_title") or "",
-        "designer": (user.get("username") if isinstance(user, dict) else "") or "",
-        "updated": raw.get("date_updated") or raw.get("date_created"),
-        "popularity": raw.get("popularity"),
+        "title": _set_title(raw, entity),
+        "designer": (creator.get("username") if isinstance(creator, dict) else "") or "",
+        "updated": raw.get("updatedAt") or raw.get("createdAt"),
+        "popularity": raw.get("downloadCount"),
     }
 
 
-def _ref(image: dict, kind: str, set_key: str, meta: dict, season: int | None = None, label: str = "") -> ImageRef:
-    image_id = str(image.get("id"))
-    modified = image.get("modified_on")
+def _ref(image: Any, kind: str, set_key: str, meta: dict, context: _Context, season: int | None = None,
+         label: str = "") -> ImageRef | None:
+    if not isinstance(image, dict) or not image.get("id"):
+        return None
+    image_id = str(image["id"])
+    extension = str(image.get("extension") or "").lstrip(".")
     return ImageRef(
         source="mediux",
         image_id=image_id,
         kind=kind,
         season=season,
-        url=image_url(image_id, modified, settings.get("mediux_quality")),
-        thumb_url=image_url(image_id, modified, "thumb"),
-        modified=modified,
-        language=_language(image),
+        url=context.image(image_id, extension),
+        thumb_url=context.thumb(image_id),
+        modified=image.get("updatedAt") or image.get("createdAt"),
+        language=context.language(image.get("language")),
         designer=meta["designer"],
         set_key=set_key,
         set_title=meta["title"],
         label=label,
+        width=image.get("width"),
+        height=image.get("height"),
+        extra={"ext": extension} if extension else {},
     )
 
 
-def _show_set(raw: dict) -> PosterSet:
-    set_key = f"show:{raw.get('id')}"
-    meta = _set_meta(raw)
-    images: list[ImageRef] = []
-    for image in raw.get("show_poster") or []:
-        if image and image.get("id"):
-            images.append(_ref(image, "show", set_key, meta, label="Show"))
-    for image in raw.get("season_posters") or []:
-        season = (image.get("season") or {}).get("season_number")
-        if image and image.get("id") and season is not None:
-            images.append(_ref(image, "season", set_key, meta, int(season)))
-    images.sort(key=lambda ref: (ref.kind != "show", ref.season if ref.season is not None else -1))
+def _poster_set(raw: dict, kind: str, entity: dict, images: list[ImageRef | None], extra: dict | None = None,
+                meta: dict | None = None) -> PosterSet:
+    meta = meta or _meta(raw, entity)
     return PosterSet(
         source="mediux",
-        set_key=set_key,
+        set_key=f"{kind}:{raw.get('id')}",
         title=meta["title"],
         designer=meta["designer"],
         url=f"{_site()}/sets/{raw.get('id')}",
         updated=meta["updated"],
         popularity=meta["popularity"],
-        images=images,
+        images=[image for image in images if image is not None],
+        extra=extra or {},
     )
 
 
-def _movie_set(raw: dict) -> PosterSet:
-    set_key = f"movie:{raw.get('id')}"
-    meta = _set_meta(raw)
-    images = [_ref(img, "movie", set_key, meta, label="Movie") for img in raw.get("movie_poster") or [] if img and img.get("id")]
-    return PosterSet("mediux", set_key, meta["title"], meta["designer"], f"{_site()}/sets/{raw.get('id')}",
-                     meta["updated"], meta["popularity"], images)
+def _show_set(raw: dict, context: _Context) -> PosterSet:
+    show = raw.get("show") or {}
+    set_key = f"show:{raw.get('id')}"
+    meta = _meta(raw, show)
+    images = [_ref(show.get("poster"), "show", set_key, meta, context, label="Show")]
+    for season in show.get("seasons") or []:
+        number = season.get("seasonNumber") if isinstance(season, dict) else None
+        if number is not None:
+            images.append(_ref(season.get("poster"), "season", set_key, meta, context, int(number)))
+    poster_set = _poster_set(raw, "show", show, images, meta=meta)
+    poster_set.images.sort(key=lambda ref: (ref.kind != "show", ref.season if ref.season is not None else -1))
+    return poster_set
 
 
-def _collection_sets_for_movie(collection: dict | None, tmdb_id: str) -> list[PosterSet]:
-    if not collection:
-        return []
-    sets: dict[str, PosterSet] = {}
-    for movie in collection.get("movies") or []:
-        if str(movie.get("id")) != str(tmdb_id):
+def _movie_set(raw: dict, context: _Context) -> PosterSet:
+    movie = raw.get("movie") or {}
+    meta = _meta(raw, movie)
+    return _poster_set(raw, "movie", movie, [_ref(movie.get("poster"), "movie", f"movie:{raw.get('id')}", meta,
+                                                  context, label="Movie")], meta=meta)
+
+
+def _collection_set(raw: dict, context: _Context, tmdb_id: str | None) -> PosterSet:
+    """A collection set with the posters of one of its movies, or of all of them without tmdb_id."""
+    collection = raw.get("collection") or {}
+    set_key = f"collection:{raw.get('id')}"
+    meta = _meta(raw, collection)
+    movies = [movie for movie in collection.get("movies") or [] if isinstance(movie, dict)]
+    images = []
+    for movie in movies:
+        if tmdb_id is not None and str(movie.get("id")) != str(tmdb_id):
             continue
-        for image in movie.get("posters") or []:
-            raw_set = image.get("collection_set") or {}
-            if not raw_set.get("id"):
-                continue
-            set_key = f"collection:{raw_set['id']}"
-            meta = _set_meta(raw_set)
-            poster_set = sets.get(set_key)
-            if poster_set is None:
-                poster_set = PosterSet("mediux", set_key, meta["title"], meta["designer"],
-                                       f"{_site()}/sets/{raw_set['id']}", meta["updated"], meta["popularity"], [],
-                                       extra={"collection": collection.get("collection_name"),
-                                              "collection_id": str(collection.get("id"))})
-                sets[set_key] = poster_set
-            poster_set.images.append(_ref(image, "movie", set_key, meta, label="Movie"))
-    return list(sets.values())
+        ref = _ref(movie.get("poster"), "movie", set_key, meta, context, label=movie.get("title") or "Movie")
+        if ref is not None:
+            ref.extra["tmdb"] = str(movie.get("id"))
+            images.append(ref)
+    extra = {"collection": collection.get("title"), "collection_id": str(collection.get("id") or "") or None,
+             "movies": [str(movie.get("id")) for movie in movies if isinstance(movie.get("poster"), dict)]}
+    return _poster_set(raw, "collection", collection, images, extra, meta)
+
+
+async def _title_sets(family: str, title_id: str, set_path: str, fresh: bool) -> list[dict]:
+    """The sets of a show, movie or collection, in MediUX' order; family is shows, movies or collections."""
+    summaries = await _get(f"/{family}/{title_id}/sets", fresh)
+    ids = [str(entry["id"]) for entry in summaries or [] if isinstance(entry, dict) and entry.get("id")]
+    gate = asyncio.Semaphore(SET_READS)
+
+    async def body(set_id: str) -> Any:
+        async with gate:
+            return await _get(f"/{set_path}/{set_id}", fresh)
+
+    bodies = await asyncio.gather(*(body(set_id) for set_id in ids))
+    return [raw for raw in bodies if isinstance(raw, dict)]
 
 
 async def show_sets(tmdb_id: str, fresh: bool = False) -> tuple[dict, list[PosterSet]]:
-    key = f"mediux:show:{tmdb_id}"
-    cached = None if fresh else cache.get(key)
-    if cached is None:
-        data = await _graphql(Q_SHOW_SETS, {"tmdb_id": str(tmdb_id)})
-        cached = data.get("shows_by_id") or {}
-        cache.put(key, cached, 6 * 3600)
-    info = {"title": cached.get("title"), "date": cached.get("first_air_date"), "tvdb": cached.get("tvdb_id")}
-    sets = [_show_set(raw) for raw in cached.get("show_sets") or [] if raw]
-    return info, [s for s in sets if s.images]
+    info = await _get(f"/shows/{tmdb_id}", fresh) or {}
+    bodies = await _title_sets("shows", str(tmdb_id), "show-set", fresh)
+    context = await _context()
+    sets = [_show_set(raw, context) for raw in bodies]
+    return ({"title": info.get("title"), "date": info.get("firstAirDate"),
+             "tvdb": (info.get("externalIds") or {}).get("tvdb")},
+            [poster_set for poster_set in sets if poster_set.images])
 
 
 async def movie_sets(tmdb_id: str, fresh: bool = False) -> tuple[dict, list[PosterSet]]:
-    key = f"mediux:movie:{tmdb_id}"
-    cached = None if fresh else cache.get(key)
-    if cached is None:
-        data = await _graphql(Q_MOVIE_SETS, {"tmdb_id": str(tmdb_id)})
-        cached = data.get("movies_by_id") or {}
-        cache.put(key, cached, 6 * 3600)
-    info = {"title": cached.get("title"), "date": cached.get("release_date"),
-            "collection": (cached.get("collection_id") or {}).get("collection_name"),
-            "collection_id": str((cached.get("collection_id") or {}).get("id") or "") or None}
-    sets = [_movie_set(raw) for raw in cached.get("movie_sets") or [] if raw]
-    sets += _collection_sets_for_movie(cached.get("collection_id"), tmdb_id)
-    return info, [s for s in sets if s.images]
+    """A movie's sets, and the sets of its collection that have a poster for it."""
+    info = await _get(f"/movies/{tmdb_id}", fresh) or {}
+    context = await _context()
+    sets = [_movie_set(raw, context) for raw in await _title_sets("movies", str(tmdb_id), "movie-set", fresh)]
+    collection = info.get("collection") if isinstance(info.get("collection"), dict) else {}
+    collection_id = str(collection.get("id") or "") or None
+    if collection_id:
+        sets += [_collection_set(raw, context, str(tmdb_id))
+                 for raw in await _title_sets("collections", collection_id, "collection-set", fresh)]
+    return ({"title": info.get("title"), "date": info.get("releaseDate"), "collection": collection.get("title"),
+             "collection_id": collection_id},
+            [poster_set for poster_set in sets if poster_set.images])
 
 
 async def get_set(set_key: str, tmdb_id: str | None = None) -> PosterSet | None:
-    """Load one set fresh from MediUX (for bindings and update checks)."""
+    """One set as MediUX has it now (for links and update checks); None when it is gone."""
     kind, _, set_id = set_key.partition(":")
+    if kind not in SET_PATHS:
+        raise SourceError(f"Unknown MediUX set type: {set_key}")
+    if not set_id.isdigit():
+        return None
+    raw = await _get(f"/{SET_PATHS[kind]}/{set_id}", fresh=True)
+    if not isinstance(raw, dict):
+        return None
+    context = await _context()
     if kind == "show":
-        data = await _graphql(Q_SHOW_SET, {"set_id": set_id})
-        raw = data.get("show_sets_by_id")
-        return _show_set(raw) if raw else None
+        return _show_set(raw, context)
     if kind == "movie":
-        data = await _graphql(Q_MOVIE_SET, {"set_id": set_id})
-        raw = data.get("movie_sets_by_id")
-        return _movie_set(raw) if raw else None
-    if kind == "collection":
-        data = await _graphql(Q_COLLECTION_SET, {"set_id": set_id, "set_id_str": set_id})
-        raw = data.get("collection_sets_by_id")
-        if not raw:
-            return None
-        meta = _set_meta(raw)
-        collection = raw.get("collection_id") or {}
-        poster_set = PosterSet("mediux", set_key, meta["title"], meta["designer"], f"{_site()}/sets/{set_id}",
-                               meta["updated"], meta["popularity"], [],
-                               extra={"collection": collection.get("collection_name"),
-                                      "collection_id": str(collection.get("id") or "") or None,
-                                      "movies": [str(m.get("id")) for m in collection.get("movies") or []
-                                                 if m.get("posters")]})
-        for movie in collection.get("movies") or []:
-            if tmdb_id is None or str(movie.get("id")) == str(tmdb_id):
-                for image in movie.get("posters") or []:
-                    ref = _ref(image, "movie", set_key, meta, label=movie.get("title") or "Movie")
-                    ref.extra["tmdb"] = str(movie.get("id"))
-                    poster_set.images.append(ref)
-        return poster_set
-    raise SourceError(f"Unknown MediUX set type: {set_key}")
+        return _movie_set(raw, context)
+    return _collection_set(raw, context, tmdb_id)
 
 
-async def tmdb_for_tvdb(tvdb_id: str) -> str | None:
-    data = await _graphql(Q_TVDB, {"tvdb_id": str(tvdb_id)})
-    shows = data.get("shows") or []
-    return str(shows[0]["id"]) if shows else None
+# -- images ----------------------------------------------------------------------------------
+async def _extension(image_id: str) -> str | None:
+    """An image's file type, for a reference that does not carry it (written before the new MediUX)."""
+    try:
+        asset = await _get(f"/assets/{image_id}")
+    except SourceError:
+        return None
+    extension = asset.get("extension") if isinstance(asset, dict) else None
+    return str(extension).lstrip(".") if extension else None
 
 
-async def follows() -> dict:
-    data = await _graphql(Q_FOLLOWS)
-    follow = [((row.get("followee_id") or {}).get("username") or "") for row in data.get("user_follows") or []]
-    hide = [((row.get("hiding_id") or {}).get("username") or "") for row in data.get("user_hides") or []]
-    return {"follow": [name for name in follow if name], "hide": [name for name in hide if name]}
+async def _image_url(ref: ImageRef, thumb: bool) -> str:
+    context = await _context()
+    url = ref.thumb_url if thumb else ref.url
+    if url and url.startswith(f"{context.host}/"):
+        return url
+    # A reference from before the new MediUX (images.mediux.io): built again from the image's ID.
+    if thumb:
+        return context.thumb(ref.image_id)
+    return context.image(ref.image_id, ref.extra.get("ext") or await _extension(ref.image_id))
 
 
 async def fetch(ref: ImageRef, thumb: bool = False) -> tuple[bytes, str]:
-    url = ref.thumb_url if thumb and ref.thumb_url else ref.url
-    if not url:
-        url = image_url(ref.image_id, ref.modified, "thumb" if thumb else settings.get("mediux_quality"))
-    headers = {"Accept": "image/*"}
-    if url.startswith(_api()):
-        headers.update(_auth_headers())
-    async with http.client(timeout=90.0, headers=headers) as client:
+    url = await _image_url(ref, thumb)
+    async with http.client(timeout=90.0, headers={"Accept": "image/*"}) as client:
         for attempt in range(3):
+            await _wait_for_pause()
             try:
                 async with client.stream("GET", url) as response:
-                    if response.status_code == 429 and attempt < 2:
-                        await asyncio.sleep(3.0 * (attempt + 1))
-                        continue
+                    if response.status_code in (429, 503):
+                        until = _slow_down(response)
+                        if attempt < 2 and until - time.time() <= MAX_WAIT:
+                            continue
+                        raise _paused(until)
                     if response.status_code >= 400:
                         raise SourceError(f"Cannot load MediUX image ({response.status_code})")
                     data = await http.read_limited(response)
                     return data, response.headers.get("content-type", "")
+            except http.FetchError as exc:
+                raise SourceError(f"MediUX image: {exc}") from exc
             except httpx.HTTPError as exc:
                 if attempt == 2:
                     raise SourceError(f"Cannot load MediUX image: {exc.__class__.__name__}") from exc

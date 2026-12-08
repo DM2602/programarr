@@ -268,7 +268,7 @@ def test_scheduler_due(world):
 
 def test_fresh_database_and_backup_before_upgrade(tmp_path, monkeypatch):
     database = db.Database(tmp_path / "programarr.db")
-    assert database.scalar("PRAGMA user_version") == db.SCHEMA_VERSION == 12
+    assert database.scalar("PRAGMA user_version") == db.SCHEMA_VERSION == 13
     database.close()
     # A file from version 1: copied before the migration, data kept, the list and flow tables added.
     path = tmp_path / "old.db"
@@ -387,6 +387,23 @@ def test_fresh_database_and_backup_before_upgrade(tmp_path, monkeypatch):
     assert database.one("SELECT membership_library, mirror_complete, push_pending FROM collections") == {
         "membership_library": "1", "mirror_complete": 0, "push_pending": 1}
     assert (tmp_path / "programarr-pre-v10.db").exists()
+    database.close()
+    # A file from version 12: MediUX' token and its old addresses go, an address set by hand stays.
+    path = tmp_path / "v12.db"
+    conn = sqlite3.connect(path)
+    conn.executescript("".join(getattr(db, f"SCHEMA_V{n}") for n in range(1, 13)) + "\nPRAGMA user_version=12;")
+    conn.executemany("INSERT INTO settings (key, value) VALUES (?, ?)",
+                     [("mediux_token", '"abc"'), ("mediux_api", '"https://images.mediux.io"'),
+                      ("mediux_site", '"https://mediux.example"')])
+    conn.execute("INSERT INTO items (key, type, title) VALUES ('5', 'movie', 'Dune')")
+    conn.execute("INSERT INTO bindings (item_key, source, set_key, set_url) "
+                 "VALUES ('5', 'mediux', 'movie:41627', 'https://mediux.pro/sets/41627')")
+    conn.commit()
+    conn.close()
+    database = db.Database(path)
+    assert database.query("SELECT key, value FROM settings WHERE key LIKE 'mediux%'") == [
+        {"key": "mediux_site", "value": '"https://mediux.example"'}]
+    assert database.scalar("SELECT set_url FROM bindings") == "https://mediux.io/sets/41627"
     database.close()
     monkeypatch.setattr(db, "SCHEMA_VERSION", 1)
     with pytest.raises(RuntimeError, match="newer Programarr"):

@@ -38,11 +38,10 @@ DEFAULTS: dict[str, Any] = {
     "archive_keep": 10,
     "backup_posters": True,  # a copy of every poster file in /data/backup, put back when a file goes missing
     "plex_poster_files": "movies",  # titles without a file: save Plex' poster as file (off, movies, all)
-    # MediUX
-    "mediux_token": "",
+    # MediUX (public API, no account)
     "mediux_quality": "original",
-    "mediux_api": "https://images.mediux.io",
-    "mediux_site": "https://mediux.pro",
+    "mediux_api": "https://api.mediux.io",
+    "mediux_site": "https://mediux.io",
     # ThePosterDB
     "tpdb_email": "",
     "tpdb_password": "",
@@ -117,7 +116,6 @@ DEFAULTS: dict[str, Any] = {
 
 SECRETS = {
     "plex_token",
-    "mediux_token",
     "tpdb_password",
     "tmdb_key",
     "fanart_key",

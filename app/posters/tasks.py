@@ -522,6 +522,3 @@ async def retry_new_item(item_key: str) -> dict:
     reviews.resolve_for(item_key, ("new_item",))
     return {"outcome": await auto.handle_new_item(item_key)}
 
-
-def seed_follows_async() -> None:
-    jobs.runner.later(1, catalog.refresh_follows, True)
