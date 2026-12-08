@@ -56,6 +56,8 @@ def _kind(data: bytes) -> str:
         return "image/png"
     if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
         return "image/webp"
+    if data[4:8] == b"ftyp" and data[8:12] in (b"avif", b"avis"):
+        return "image/avif"  # MediUX' previews
     return "application/octet-stream"
 
 

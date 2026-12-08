@@ -9,28 +9,46 @@ from app.posters.sources.base import SourceError
 
 async def test_mediux_show_sets_and_set_by_id(world):
     raw = world.mediux.add_show_set("95396", "Severance", 2022, "willtong93", [1, 2])
-    world.mediux.add_show_set("95396", "Severance", 2022, "someone", [1])
+    untitled = world.mediux.add_show_set("95396", "Severance", 2022, "someone", [1])
+    untitled["set_title"] = f"Set #{untitled['id']}"  # the new MediUX names untitled sets like this
     info, sets = await mediux.show_sets("95396")
-    assert info["title"] == "Severance" and len(sets) == 2
+    assert info["title"] == "Severance" and info["date"] == "2022-01-01" and len(sets) == 2
     first = sets[0]
     assert first.set_key == f"show:{raw['id']}" and first.designer == "willtong93"
-    assert first.has_show_poster() and first.seasons() == {1, 2}
+    assert first.has_show_poster() and first.seasons() == {1, 2} and first.popularity == 10
     assert first.url == f"https://mediux-site.test/sets/{raw['id']}"
-    assert "key=thumb" in first.image_for("season", 1).thumb_url
+    assert sets[1].title == "Severance (2022) Set"
+    season = first.image_for("season", 1)
+    assert season.url == f"https://mediux-img.test/assets/original/{season.image_id}.jpg"
+    assert season.thumb_url == f"https://mediux-img.test/assets/w300/{season.image_id}.avif"
+    assert season.language == "English" and season.modified == "2026-01-10T10:00:00.000Z"
     fresh = await mediux.get_set(first.set_key)
-    assert fresh.seasons() == {1, 2}
+    assert fresh.seasons() == {1, 2} and world.mediux.not_modified == 1  # unchanged: MediUX answers 304
     data, _ = await mediux.fetch(first.image_for("show"))
     assert imaging.inspect(data)[1:] == (1000, 1500)
-    assert await mediux.test() == "dominik"
-    assert await mediux.follows() == {"follow": ["willtong93"], "hide": ["hiddenguy"]}
+    thumb, _ = await mediux.fetch(season, thumb=True)
+    assert imaging.inspect(thumb) == ("AVIF", 300, 450)
+    assert await mediux.test() == "MediUX is reachable"
+    settings.set("mediux_quality", "optimized")
+    _, sets = await mediux.show_sets("95396", fresh=True)
+    assert sets[0].image_for("show").url.endswith(f"/assets/jpg/{raw['show_poster'][0]['id']}.jpg")
 
 
-async def test_mediux_unknown_title_and_bad_token(world):
+async def test_mediux_unknown_title_and_slow_down(world, monkeypatch):
+    monkeypatch.setattr(mediux, "_paused_until", 0.0)
     info, sets = await mediux.show_sets("999")
-    assert sets == []
-    settings.set("mediux_token", "falsch")
-    with pytest.raises(SourceError, match="token"):
-        await mediux.show_sets("1", fresh=True)
+    assert sets == [] and info["title"] is None
+    world.mediux.add_show_set("95396", "Severance", 2022, "willtong93", [1])
+    world.mediux.limited, world.mediux.retry_after = 1, "1"  # a short pause is waited out
+    _, sets = await mediux.show_sets("95396")
+    assert len(sets) == 1
+    world.mediux.limited, world.mediux.retry_after = 1, "300"  # a long one fails every request until then
+    with pytest.raises(SourceError, match="slow down"):
+        await mediux.show_sets("95396", fresh=True)
+    asked = len(world.mediux.requests)
+    with pytest.raises(SourceError, match="slow down"):
+        await mediux.get_set(sets[0].set_key)
+    assert len(world.mediux.requests) == asked
 
 
 async def test_mediux_movie_and_collection_sets(world):
@@ -40,9 +58,26 @@ async def test_mediux_movie_and_collection_sets(world):
     info, sets = await mediux.movie_sets("120")
     keys = sorted(s.set_key for s in sets)
     assert keys == sorted([sets[0].set_key, f"collection:{set_id}"])
-    assert info["collection_id"] == "119"
+    assert info["collection_id"] == "119" and info["collection"] == "Der Herr der Ringe"
+    collection = next(s for s in sets if s.set_key == f"collection:{set_id}")
+    assert collection.title == "Der Herr der Ringe Set" and len(collection.images) == 1
     collection = await mediux.get_set(f"collection:{set_id}", "121")
     assert len(collection.images) == 1 and collection.images[0].extra["tmdb"] == "121"
+
+
+async def test_mediux_references_from_the_old_api_still_load(world):
+    raw = world.mediux.add_show_set("95396", "Severance", 2022, "willtong93", [1])
+    image_id = raw["show_poster"][0]["id"]
+    old = sources.ImageRef(source="mediux", image_id=image_id, kind="show",
+                           url=f"https://images.mediux.io/assets/{image_id}?v=20260110100000",
+                           thumb_url=f"https://images.mediux.io/assets/{image_id}?v=20260110100000&key=thumb",
+                           modified="2026-01-10T10:00:00")
+    data, _ = await mediux.fetch(old)
+    assert imaging.inspect(data)[1:] == (1000, 1500)
+    assert world.mediux.image_requests[-1] == f"/assets/original/{image_id}.jpg"  # file type from /assets
+    thumb, _ = await mediux.fetch(old, thumb=True)
+    assert imaging.inspect(thumb)[0] == "AVIF"
+    assert old.same_version(f"{image_id}@2026-01-10T10:00:00") and not old.same_version("other@2026-01-10")
 
 
 async def test_tpdb_search_sets_and_login_download(world):
@@ -164,7 +199,6 @@ async def test_tpdb_page_set_by_hand_with_other_title(world):
     show = world.plex.add_show("Marvel's Daredevil", 2015, "61889", seasons=[1, 2])
     item_id = world.tpdb.add_item("Daredevil", 2015, "show")
     set_id = world.tpdb.add_show_set(item_id, "DIIIVOY", [1, 2])
-    settings.set("mediux_token", "")
     await world.enable_libraries()
     await library.sync()
     item = db.get().one("SELECT * FROM items WHERE key=?", (show,))

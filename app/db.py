@@ -10,7 +10,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Iterable
 
-SCHEMA_VERSION = 12
+SCHEMA_VERSION = 13
 IN_CHUNK = 500  # values per IN (...) in query_in; SQLite allows 32766 variables (999 before 3.32)
 
 SCHEMA_V1 = """
@@ -359,6 +359,16 @@ UPDATE collections SET membership_library = library_key, push_pending = error IS
 WHERE plex_library IS NULL OR plex_library = library_key;
 """
 
+SCHEMA_V13 = """
+-- MediUX moved to a public API (api.mediux.io): personal tokens are no longer used, and the old
+-- addresses, stored only where someone set them, give way to the new defaults.
+DELETE FROM settings WHERE key = 'mediux_token';
+DELETE FROM settings WHERE key = 'mediux_api' AND value IN ('"https://images.mediux.io"', '"https://images.mediux.io/"');
+DELETE FROM settings WHERE key = 'mediux_site' AND value IN ('"https://mediux.pro"', '"https://mediux.pro/"');
+UPDATE bindings SET set_url = replace(set_url, 'https://mediux.pro/', 'https://mediux.io/')
+WHERE source = 'mediux' AND set_url LIKE 'https://mediux.pro/%';
+"""
+
 
 class Database:
     def __init__(self, path: Path):
@@ -426,6 +436,8 @@ class Database:
                 script += SCHEMA_V11
             if current < 12:
                 script += SCHEMA_V12
+            if current < 13:
+                script += SCHEMA_V13
             # executescript commits on its own, so the whole migration is one script.
             self.conn.executescript(f"BEGIN;\n{script}\nPRAGMA user_version={SCHEMA_VERSION};\nCOMMIT;")
 

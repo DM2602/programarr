@@ -120,8 +120,11 @@ def test_images_are_checked_before_their_pixels_are_decoded():
         imaging.open_image(_png_header(20000, 20000))
     gif = io.BytesIO()
     Image.new("RGB", (400, 600), "red").save(gif, format="GIF")
-    with pytest.raises(imaging.ImageError, match=r"JPEG, PNG or WebP"):
+    with pytest.raises(imaging.ImageError, match="Not a readable image"):
         imaging.prepare(gif.getvalue())
+    avif = io.BytesIO()  # MediUX' previews; written as JPEG
+    Image.new("RGB", (400, 600), "red").save(avif, format="AVIF")
+    assert imaging.prepare(avif.getvalue()).ext == ".jpg"
     webp = io.BytesIO()
     Image.new("RGB", (400, 600), "red").save(webp, format="WEBP")
     assert imaging.prepare(webp.getvalue()).ext == ".jpg"  # WebP is read and kept as JPEG

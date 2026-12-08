@@ -59,7 +59,7 @@ docker compose up -d
 
 | Integration | What it enables | Where to configure it |
 | --- | --- | --- |
-| MediUX and ThePosterDB | Poster sets and designer preferences. Use a MediUX personal API token and a ThePosterDB account for downloads. | **Settings › Sources** |
+| MediUX and ThePosterDB | Poster sets and designer preferences. MediUX sets are public and need no account; ThePosterDB downloads need an account. Shows that Plex knows only by TVDB ID need a TMDB key to find their MediUX sets. | **Settings › Sources** |
 | TMDB, fanart.tv, and TVmaze | Individual online posters and show metadata. TMDB also provides title matching, charts, and franchise backgrounds. TMDB and fanart.tv take API keys. TVmaze requires no key. | **Settings › Sources** |
 | MDBList and Trakt | MDBList lists, ratings, and comparisons for flow outputs. Trakt charts and lists use a Trakt client ID. | **Settings › Lists** |
 | Radarr and Sonarr | Flow outputs, import-list exclusions, collection queues, and release or episode status. Enter the service addresses and API keys. Flow outputs require Sonarr v4 for TV. | **Settings › Services** |

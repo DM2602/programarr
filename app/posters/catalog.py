@@ -7,21 +7,16 @@ from dataclasses import dataclass, field
 from .. import db, settings
 from .sources import mediux, tmdb, tpdb
 from .sources.base import PosterSet, SourceError
-from ..util import event, split_title_year
+from ..util import split_title_year
 
 
 # -- ids and titles ------------------------------------------------------------
 async def ensure_ids(item: dict) -> dict:
-    """Fill in the TMDB id of shows that Plex only knows by TVDB id."""
+    """Fill in the TMDB id of shows that Plex only knows by TVDB id (asks TMDB, with a TMDB key)."""
     if item.get("tmdb_id") or item["type"] != "show" or not item.get("tvdb_id"):
         return item
     tmdb_id = None
-    if mediux.configured():
-        try:
-            tmdb_id = await mediux.tmdb_for_tvdb(item["tvdb_id"])
-        except SourceError:
-            tmdb_id = None
-    if not tmdb_id and tmdb.configured():
+    if tmdb.configured():
         try:
             tmdb_id = await tmdb.resolve_id(item)
         except SourceError:
@@ -142,22 +137,8 @@ async def load_set(source: str, set_key: str, item: dict, fresh: bool = True) ->
 
 
 # -- preferences ---------------------------------------------------------------
-async def refresh_follows(force: bool = False) -> dict:
-    stored = settings.get("mediux_follows") or {}
-    if not settings.get("use_mediux_follows") or not mediux.configured():
-        return stored
-    if not force and stored.get("at", 0) > db.now() - 12 * 3600:
-        return stored
-    try:
-        data = await mediux.follows()
-    except SourceError as exc:
-        event("warning", "mediux", f"Cannot load followed designers: {exc}")
-        return stored
-    data["at"] = db.now()
-    settings.set("mediux_follows", data)
-    return data
-
-
+# The designers followed and hidden on MediUX are those read last with a personal token (old MediUX API).
+# The new API shows them only to apps signed in to the account.
 def designer_rank(source: str, designer: str | None) -> int | None:
     """Position in your designer list (lower is better); None = not preferred."""
     if not designer:
@@ -251,7 +232,6 @@ def present_seasons(item_key: str) -> list[int]:
 async def gather_ranked(item: dict, fresh: bool = False, complete_preferred: bool = True,
                         complete_top: int = 0) -> tuple[list[Ranked], Found]:
     """Sets for a title, best first. TPDB sets of preferred designers are loaded in full."""
-    await refresh_follows()
     found = await find_sets(item, fresh)
     seasons = present_seasons(item["key"]) if item["type"] == "show" else []
     sets = found.all()

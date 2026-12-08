@@ -361,7 +361,7 @@ export function LinkTab({ kind, season = null, chosen, onChoose }: { kind: strin
           Load
         </Button>
       </div>
-      <p className="mt-1 text-xs text-gray-400">JPEG, PNG or WebP</p>
+      <p className="mt-1 text-xs text-gray-400">JPEG, PNG, WebP or AVIF</p>
       <div className="mt-4">
         {state.busy && <Loading text="Loading image…" />}
         {state.error && <Notice tone="red">{state.error}</Notice>}
@@ -407,7 +407,7 @@ export function FileTab({ kind, season = null, chosen, onChoose }: { kind: strin
       >
         <PhotoIcon className="h-8 w-8 text-gray-400" aria-hidden="true" />
         <span className="font-semibold text-gray-200">Upload file</span>
-        <span className="text-xs text-gray-400">JPEG, PNG or WebP</span>
+        <span className="text-xs text-gray-400">JPEG, PNG, WebP or AVIF</span>
       </label>
       <div className="mt-4">
         {state.busy && <Loading text="Uploading…" />}

@@ -1,32 +1,46 @@
-"""A small MediUX: GraphQL answers shaped like the real API (as AURA reads it)."""
+"""A small MediUX: the public REST API (api.mediux.io) and its image host, shaped as AURA 1.0 reads them.
+
+The builders keep the old shapes (set dicts with show_poster and season_posters lists), so tests can
+reach into a set; the routes answer in the new API's envelope, with ETags."""
 from __future__ import annotations
 
-import re
+import hashlib
+import json
 import time
 
 from fastapi import FastAPI, Request, Response
-from fastapi.responses import JSONResponse
 
 from .images import poster_for
 
+IMAGE_HOST = "https://mediux-img.test"
+
 
 def _stamp() -> str:
-    return time.strftime("%Y-%m-%dT%H:%M:%S")
+    return time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime())
+
+
+def _missing(path: str) -> Response:
+    if path.startswith(("shows/", "movies/", "collections/")):  # a title MediUX does not know
+        body = {"error": {"code": "entity.notInMediux", "message": "Not in MediUX", "docs": ""}}
+        return Response(json.dumps(body), status_code=422, media_type="application/json")
+    body = {"error": {"code": "resource.notFound", "message": "Not found", "docs": ""}}
+    return Response(json.dumps(body), status_code=404, media_type="application/json")
 
 
 class FakeMediux:
-    def __init__(self, token: str = "mediux-token"):
-        self.token = token
-        self.username = "dominik"
+    def __init__(self):
         self.shows: dict[str, dict] = {}
         self.movies: dict[str, dict] = {}
-        self.collection_sets: dict[str, dict] = {}
-        self.follows = ["willtong93"]
-        self.hides = ["hiddenguy"]
+        self.collections: dict[str, dict] = {}
         self.images: dict[str, str] = {}  # image id -> label on the picture
-        self.requests: list[str] = []
+        self.requests: list[str] = []  # API paths asked for
+        self.image_requests: list[str] = []
+        self.not_modified = 0  # answers "unchanged" (304)
+        self.limited = 0  # this many API requests answer 429
+        self.retry_after = "0"
         self.next_id = 500
-        self.app = self._make_app()
+        self.app = self._make_api()
+        self.images_app = self._make_images()
 
     def _id(self) -> str:
         self.next_id += 1
@@ -35,17 +49,20 @@ class FakeMediux:
     def image(self, label: str) -> dict:
         image_id = f"img{self._id()}"
         self.images[image_id] = label
-        return {"id": image_id, "modified_on": "2026-01-10T10:00:00", "filesize": 1000, "language": None}
+        return {"id": image_id, "modified_on": "2026-01-10T10:00:00.000Z", "extension": "jpg", "language": "en"}
+
+    def _set(self, title: str, designer: str, popularity: int) -> dict:
+        return {"id": self._id(), "set_title": title, "user_created": {"username": designer},
+                "date_created": "2026-01-01T00:00:00.000Z", "date_updated": "2026-01-10T10:00:00.000Z",
+                "popularity": popularity}
 
     # -- data ----------------------------------------------------------------
     def add_show_set(self, tmdb: str, title: str, year: int, designer: str, seasons: list[int],
                      show_poster: bool = True, popularity: int = 10, tvdb: str | None = None) -> dict:
-        show = self.shows.setdefault(tmdb, {"id": tmdb, "title": title, "first_air_date": f"{year}-01-01",
+        show = self.shows.setdefault(tmdb, {"id": tmdb, "title": title, "year": year, "first_air_date": f"{year}-01-01",
                                             "tvdb_id": tvdb, "show_sets": []})
-        set_id = self._id()
         raw = {
-            "id": set_id, "set_title": title, "user_created": {"username": designer},
-            "date_created": "2026-01-01T00:00:00", "date_updated": "2026-01-10T10:00:00", "popularity": popularity,
+            **self._set(title, designer, popularity),
             "show_poster": [self.image(f"{designer}-{tmdb}-show")] if show_poster else [],
             "season_posters": [{**self.image(f"{designer}-{tmdb}-s{n}"), "season": {"season_number": n}} for n in seasons],
         }
@@ -59,115 +76,175 @@ class FakeMediux:
         return entry
 
     def change_image(self, entry: dict, label: str) -> None:
+        """A designer replaces a poster: on MediUX that is a new image with a new ID."""
+        old = entry["id"]
+        entry["id"] = f"img{self._id()}"
+        entry["modified_on"] = _stamp()
         self.images[entry["id"]] = label
-        entry["modified_on"] = "2026-03-01T12:00:00"
+        for raw in self._all_sets():
+            if any(image is entry for image in self._entries(raw)):
+                raw["date_updated"] = _stamp()
+        self.images.pop(old, None)
 
     def add_movie_set(self, tmdb: str, title: str, year: int, designer: str, popularity: int = 5,
                       collection: dict | None = None) -> dict:
-        movie = self.movies.setdefault(tmdb, {"id": tmdb, "title": title, "release_date": f"{year}-05-01",
-                                              "movie_sets": [], "collection_id": collection})
-        set_id = self._id()
-        raw = {
-            "id": set_id, "set_title": title, "user_created": {"username": designer},
-            "date_created": "2026-01-01T00:00:00", "date_updated": "2026-01-10T10:00:00", "popularity": popularity,
-            "movie_poster": [self.image(f"{designer}-{tmdb}-movie")],
-        }
+        movie = self.movies.setdefault(tmdb, {"id": tmdb, "title": title, "year": year, "release_date": f"{year}-05-01",
+                                              "movie_sets": [], "collection": None})
+        raw = {**self._set(title, designer, popularity), "movie_poster": [self.image(f"{designer}-{tmdb}-movie")]}
         movie["movie_sets"].append(raw)
         return raw
 
     def add_collection_set(self, collection_id: str, name: str, designer: str, movies: list[tuple[str, str, int]]) -> str:
-        set_id = self._id()
-        set_meta = {"id": set_id, "set_title": name, "user_created": {"username": designer},
-                    "date_created": "2026-01-01T00:00:00", "date_updated": "2026-01-10T10:00:00", "popularity": 3}
-        collection = {"id": collection_id, "collection_name": name, "movies": []}
+        collection = self.collections.setdefault(collection_id, {"id": collection_id, "title": name, "movies": {},
+                                                                 "collection_sets": []})
+        raw = {**self._set(f"Set #{self.next_id + 1}", designer, 3), "posters": {}}
         for tmdb, title, year in movies:
-            entry = {**self.image(f"{designer}-{tmdb}-coll"), "collection_set": set_meta}
-            collection["movies"].append({"id": tmdb, "title": title, "release_date": f"{year}-01-01",
-                                         "posters": [entry]})
-            movie = self.movies.setdefault(tmdb, {"id": tmdb, "title": title, "release_date": f"{year}-01-01",
-                                                  "movie_sets": [], "collection_id": None})
-            movie["collection_id"] = collection
-        self.collection_sets[set_id] = {**set_meta, "collection_id": collection}
-        return set_id
+            collection["movies"][tmdb] = {"id": tmdb, "title": title, "year": year}
+            raw["posters"][tmdb] = self.image(f"{designer}-{tmdb}-coll")
+            movie = self.movies.setdefault(tmdb, {"id": tmdb, "title": title, "year": year,
+                                                  "release_date": f"{year}-01-01", "movie_sets": [], "collection": None})
+            movie["collection"] = collection_id
+        collection["collection_sets"].append(raw)
+        return raw["id"]
 
-    # -- app -------------------------------------------------------------------
-    def _find_show_set(self, set_id: str):
+    def _all_sets(self):
         for show in self.shows.values():
-            for raw in show["show_sets"]:
-                if raw["id"] == set_id:
-                    return show, raw
-        return None, None
-
-    def _find_movie_set(self, set_id: str):
+            yield from show["show_sets"]
         for movie in self.movies.values():
-            for raw in movie["movie_sets"]:
+            yield from movie["movie_sets"]
+        for collection in self.collections.values():
+            yield from collection["collection_sets"]
+
+    @staticmethod
+    def _entries(raw: dict):
+        yield from raw.get("show_poster") or []
+        yield from raw.get("season_posters") or []
+        yield from raw.get("movie_poster") or []
+        yield from (raw.get("posters") or {}).values()
+
+    # -- answers in the new API's shapes -------------------------------------
+    @staticmethod
+    def _image(entry: dict | None) -> dict | None:
+        if not entry:
+            return None
+        return {"id": entry["id"], "extension": entry.get("extension", "jpg"), "language": entry.get("language"),
+                "width": 1000, "height": 1500, "fileSize": 1000, "createdAt": entry["modified_on"],
+                "updatedAt": entry["modified_on"]}
+
+    @staticmethod
+    def _summary(raw: dict) -> dict:
+        return {"id": int(raw["id"]), "title": raw["set_title"],
+                "creator": {"id": f"u-{raw['user_created']['username']}", "username": raw["user_created"]["username"]},
+                "language": "en", "downloadCount": raw["popularity"], "downloadAverage": 1,
+                "createdAt": raw["date_created"], "updatedAt": raw["date_updated"]}
+
+    def _show_set(self, show: dict, raw: dict) -> dict:
+        seasons = sorted(raw["season_posters"], key=lambda entry: entry["season"]["season_number"])
+        return {"kind": "showSet", **self._summary(raw), "group": None, "show": {
+            "id": int(show["id"]), "title": show["title"], "year": show["year"],
+            "poster": self._image((raw["show_poster"] or [None])[0]), "backdrop": None,
+            "seasons": [{"id": index + 1, "seasonNumber": entry["season"]["season_number"],
+                         "poster": self._image(entry), "backdrop": None, "episodes": []}
+                        for index, entry in enumerate(seasons)]}}
+
+    def _movie_set(self, movie: dict, raw: dict) -> dict:
+        return {"kind": "movieSet", **self._summary(raw), "group": None, "movie": {
+            "id": int(movie["id"]), "title": movie["title"], "year": movie["year"],
+            "poster": self._image((raw["movie_poster"] or [None])[0]), "backdrop": None}}
+
+    def _collection_set(self, collection: dict, raw: dict) -> dict:
+        movies = [{"id": int(tmdb), "title": movie["title"], "year": movie["year"],
+                   "poster": self._image(raw["posters"].get(tmdb)), "backdrop": None}
+                  for tmdb, movie in collection["movies"].items()]
+        return {"kind": "collectionSet", **self._summary(raw), "group": None, "collection": {
+            "id": int(collection["id"]), "title": collection["title"], "year": 2001, "poster": None, "backdrop": None,
+            "movies": movies}}
+
+    def _find(self, family: str, set_id: str):
+        for owner in getattr(self, family).values():
+            for raw in owner[f"{family[:-1]}_sets"]:
                 if raw["id"] == set_id:
-                    return movie, raw
+                    return owner, raw
         return None, None
 
-    def _make_app(self) -> FastAPI:
+    def answer(self, path: str) -> dict | None:
+        """The data for an API path, None when MediUX has nothing there."""
+        parts = path.strip("/").split("/")
+        if parts == ["config"]:
+            return {"languages": [{"code": "en", "name": "English"}, {"code": "de", "name": "German"}],
+                    "images": {"templates": {"host": IMAGE_HOST,
+                                             "original": "{host}/{area}/original/{id}.{extension}",
+                                             "size": "{host}/{area}/{size}/{id}.avif",
+                                             "jpg": "{host}/assets/jpg/{id}.jpg"}}}
+        if len(parts) == 2 and parts[0] == "assets":
+            return {"id": parts[1], "extension": "jpg"} if parts[1] in self.images else None
+        if parts[0] in ("shows", "movies", "collections") and len(parts) in (2, 3):
+            owner = getattr(self, parts[0]).get(parts[1])
+            if owner is None:
+                return None
+            if len(parts) == 3:
+                key = {"shows": "show_sets", "movies": "movie_sets", "collections": "collection_sets"}[parts[0]]
+                return [self._summary(raw) for raw in owner[key]] if parts[2] == "sets" else None
+            if parts[0] == "shows":
+                return {"kind": "show", "id": int(owner["id"]), "title": owner["title"], "year": owner["year"],
+                        "firstAirDate": owner["first_air_date"], "externalIds": {"tvdb": owner.get("tvdb_id")}}
+            if parts[0] == "movies":
+                collection = self.collections.get(owner.get("collection") or "")
+                return {"kind": "movie", "id": int(owner["id"]), "title": owner["title"], "year": owner["year"],
+                        "releaseDate": owner["release_date"],
+                        "collection": {"id": int(collection["id"]), "title": collection["title"],
+                                       "movies": [{"id": int(t), "title": m["title"], "year": m["year"]}
+                                                  for t, m in collection["movies"].items()]} if collection else None}
+            return {"kind": "collection", "id": int(owner["id"]), "title": owner["title"]}
+        if len(parts) == 2 and parts[0] in ("show-set", "movie-set", "collection-set"):
+            family = {"show-set": "shows", "movie-set": "movies", "collection-set": "collections"}[parts[0]]
+            owner, raw = self._find(family, parts[1])
+            if raw is None:
+                return None
+            return {"shows": self._show_set, "movies": self._movie_set, "collections": self._collection_set}[family](owner, raw)
+        return None
+
+    # -- apps ------------------------------------------------------------------
+    def _make_api(self) -> FastAPI:
         app = FastAPI()
         fake = self
 
-        def authorized(request: Request) -> bool:
-            return request.headers.get("authorization") == f"Bearer {fake.token}"
+        @app.get("/{path:path}")
+        async def api(path: str, request: Request):
+            fake.requests.append(f"/{path}")
+            if fake.limited:
+                fake.limited -= 1
+                return Response(json.dumps({"error": {"code": "request.rateLimited", "message": "Too many requests"}}),
+                                status_code=429, media_type="application/json",
+                                headers={"Retry-After": fake.retry_after})
+            data = fake.answer(path)
+            if data is None:
+                return _missing(path)
+            body = json.dumps({"data": data}, sort_keys=True)
+            etag = f'"{hashlib.sha1(body.encode()).hexdigest()[:16]}"'
+            if request.headers.get("if-none-match") == etag:
+                fake.not_modified += 1
+                return Response(status_code=304, headers={"ETag": etag})
+            return Response(body, media_type="application/json", headers={"ETag": etag})
 
-        @app.get("/users/me")
-        async def me(request: Request):
-            if not authorized(request):
-                return JSONResponse({"errors": [{"message": "Invalid user credentials."}]}, status_code=401)
-            return {"data": {"id": "u1", "username": fake.username}}
+        return app
 
-        @app.post("/graphql")
-        async def graphql(request: Request):
-            if not authorized(request):
-                return JSONResponse({"errors": [{"message": "Invalid user credentials."}]}, status_code=401)
-            body = await request.json()
-            query, variables = body.get("query", ""), body.get("variables") or {}
-            name = re.search(r"query\s+(\w+)", query).group(1)
-            fake.requests.append(name)
-            if name == "programarrShowSets":
-                show = fake.shows.get(str(variables["tmdb_id"]))
-                if not show:
-                    return {"data": {"shows_by_id": None}, "errors": [{"message": "FORBIDDEN"}]}
-                return {"data": {"shows_by_id": show}}
-            if name == "programarrShowSet":
-                show, raw = fake._find_show_set(str(variables["set_id"]))
-                if not raw:
-                    return {"data": {"show_sets_by_id": None}, "errors": [{"message": "FORBIDDEN"}]}
-                return {"data": {"show_sets_by_id": {**raw, "show_id": {k: show[k] for k in ("id", "title", "first_air_date")}}}}
-            if name == "programarrMovieSets":
-                movie = fake.movies.get(str(variables["tmdb_id"]))
-                if not movie:
-                    return {"data": {"movies_by_id": None}, "errors": [{"message": "FORBIDDEN"}]}
-                return {"data": {"movies_by_id": movie}}
-            if name == "programarrMovieSet":
-                movie, raw = fake._find_movie_set(str(variables["set_id"]))
-                if not raw:
-                    return {"data": {"movie_sets_by_id": None}}
-                return {"data": {"movie_sets_by_id": {**raw, "movie_id": {k: movie[k] for k in ("id", "title", "release_date")}}}}
-            if name == "programarrCollectionSet":
-                raw = fake.collection_sets.get(str(variables["set_id"]))
-                return {"data": {"collection_sets_by_id": raw}}
-            if name == "programarrTvdb":
-                hits = [{"id": tmdb, "tvdb_id": s.get("tvdb_id")} for tmdb, s in fake.shows.items()
-                        if s.get("tvdb_id") == variables.get("tvdb_id")]
-                return {"data": {"shows": hits}}
-            if name == "programarrFollows":
-                return {"data": {
-                    "user_follows": [{"followee_id": {"username": n}} for n in fake.follows],
-                    "user_hides": [{"hiding_id": {"username": n}} for n in fake.hides],
-                }}
-            return JSONResponse({"errors": [{"message": f"unknown query {name}"}]}, status_code=400)
+    def _make_images(self) -> FastAPI:
+        app = FastAPI()
+        fake = self
 
-        @app.get("/assets/{image_id}")
-        async def asset(image_id: str, request: Request):
-            if not authorized(request):
-                return Response(status_code=401)
+        @app.get("/assets/{rendition}/{name}")
+        async def image(rendition: str, name: str):
+            fake.image_requests.append(f"/assets/{rendition}/{name}")
+            image_id, _, extension = name.rpartition(".")
             label = fake.images.get(image_id)
             if label is None:
                 return Response(status_code=404)
-            thumb = request.query_params.get("key") == "thumb"
-            return Response(poster_for(label, label.rsplit("-", 1)[-1].upper(), thumb=thumb), media_type="image/jpeg")
+            text = label.rsplit("-", 1)[-1].upper()
+            if rendition == "w300":
+                return Response(poster_for(label, text, thumb=True, fmt="AVIF"), media_type="image/avif")
+            if rendition == "jpg" or extension in ("jpg", "jpeg"):
+                return Response(poster_for(label, text), media_type="image/jpeg")
+            return Response(poster_for(label, text, fmt="PNG"), media_type="image/png")
 
         return app

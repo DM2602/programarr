@@ -2152,27 +2152,6 @@
         }
       }
     },
-    "/api/follows/refresh": {
-      "post": {
-        "tags": [
-          "posters"
-        ],
-        "summary": "Follows Refresh",
-        "operationId": "follows_refresh_api_follows_refresh_post",
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Follows"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/history": {
       "get": {
         "tags": [
@@ -9313,14 +9292,27 @@
             },
             "type": "array",
             "title": "Hide"
+          },
+          "at": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "At"
           }
         },
         "type": "object",
         "required": [
           "follow",
-          "hide"
+          "hide",
+          "at"
         ],
-        "title": "Follows"
+        "title": "Follows",
+        "description": "Designers followed and hidden on MediUX, as last read (old MediUX API)."
       },
       "FranchiseApply": {
         "properties": {
@@ -14928,10 +14920,6 @@
             ],
             "title": "Plex Poster Files"
           },
-          "mediux_token": {
-            "type": "boolean",
-            "title": "Mediux Token"
-          },
           "mediux_quality": {
             "type": "string",
             "enum": [
@@ -15182,7 +15170,6 @@
           "archive_keep",
           "backup_posters",
           "plex_poster_files",
-          "mediux_token",
           "mediux_quality",
           "mediux_api",
           "mediux_site",

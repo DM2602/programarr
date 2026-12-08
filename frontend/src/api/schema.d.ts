@@ -929,23 +929,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/follows/refresh": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Follows Refresh */
-        post: operations["follows_refresh_api_follows_refresh_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/history": {
         parameters: {
             query?: never;
@@ -3491,12 +3474,17 @@ export interface components {
             /** Flows */
             flows: components["schemas"]["FlowView"][];
         };
-        /** Follows */
+        /**
+         * Follows
+         * @description Designers followed and hidden on MediUX, as last read (old MediUX API).
+         */
         Follows: {
             /** Follow */
             follow: string[];
             /** Hide */
             hide: string[];
+            /** At */
+            at: number | null;
         };
         /** FranchiseApply */
         FranchiseApply: {
@@ -5247,8 +5235,6 @@ export interface components {
              * @enum {string}
              */
             plex_poster_files: "off" | "movies" | "all";
-            /** Mediux Token */
-            mediux_token: boolean;
             /**
              * Mediux Quality
              * @enum {string}
@@ -7243,26 +7229,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["JobStarted"];
-                };
-            };
-        };
-    };
-    follows_refresh_api_follows_refresh_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Follows"];
                 };
             };
         };

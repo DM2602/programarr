@@ -195,7 +195,7 @@ async def get_settings(request: Request):
         "hooks": _hooks(request),
         "discord_events": [{"key": key, "label": label} for key, label in settings.DISCORD_EVENTS.items()],
         "naming_detected": settings.get("naming_detected") or {},
-        "follows": {"follow": follows.get("follow", []), "hide": follows.get("hide", [])},
+        "follows": {"follow": follows.get("follow", []), "hide": follows.get("hide", []), "at": follows.get("at") or None},
         "franchise_label": franchises.detected_label(),
         "data_dir": str(config.DATA_DIR),
         "version": config.VERSION,
@@ -289,8 +289,6 @@ async def save_settings(body: dict):
     settings.update(changes)
     if "tpdb_email" in changes or "tpdb_password" in changes:
         settings.set("tpdb_cookies", {})
-    if "mediux_token" in changes or "use_mediux_follows" in changes:
-        tasks.seed_follows_async()
     if "automation" in changes:
         event("info", "status", "Automation on" if changes["automation"] else "Automation off")
     return {"ok": True, "saved": sorted(changes)}
@@ -336,8 +334,7 @@ async def test_connection(what: str, body: TestBody):
             info = await Plex(url, token).identity()
             return {"ok": True, "message": f"Connected to {info['name']} (Plex {info['version']})"}
         if what == "mediux":
-            name = await mediux.test(body.value or None)
-            return {"ok": True, "message": f"MediUX token is valid ({name})"}
+            return {"ok": True, "message": await mediux.test()}
         if what == "tpdb":
             name = await tpdb.login()
             return {"ok": True, "message": f"Signed in to ThePosterDB ({name})"}

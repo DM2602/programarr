@@ -10,15 +10,18 @@ import zlib
 from dataclasses import dataclass
 
 import numpy as np
-from PIL import Image, ImageOps, UnidentifiedImageError
+from PIL import Image, ImageOps, UnidentifiedImageError, features
 
-# Posters come as JPEG, PNG or WebP: Pillow's other decoders (GIF, TIFF, BMP, PDF …) stay out of reach.
-FORMATS = ("JPEG", "PNG", "WEBP")
+# Posters come as JPEG, PNG or WebP, MediUX' previews as AVIF: Pillow's other decoders (GIF, TIFF, BMP,
+# PDF …) stay out of reach. Anything but JPEG and PNG is written as JPEG.
+FORMATS = ("JPEG", "PNG", "WEBP", *(("AVIF",) if features.check("avif") else ()))
 MAX_PIXELS = 60_000_000  # far above any poster or backdrop (8K is 33 million)
 Image.MAX_IMAGE_PIXELS = MAX_PIXELS  # Pillow's own guard: a warning above, an error at twice that
 # Every image goes through open_image, which refuses more than MAX_PIXELS itself: Pillow's warning adds nothing.
 warnings.filterwarnings("ignore", category=Image.DecompressionBombWarning)
 
+UNREADABLE = "Not a readable image (JPEG, PNG, WebP or AVIF)" if "AVIF" in FORMATS else \
+    "Not a readable image (JPEG, PNG or WebP)"
 MIN_SIDE = 150
 STAMP_PREFIX = b"PROGRAMARR "
 PNG_KEYWORD = b"programarr\x00"
@@ -46,14 +49,14 @@ def open_image(data: bytes, load: bool = True) -> Image.Image:
     except Image.DecompressionBombError as exc:
         raise ImageError("Image too large") from exc
     except (UnidentifiedImageError, OSError, SyntaxError, ValueError) as exc:
-        raise ImageError("Not a readable image (JPEG, PNG or WebP)") from exc
+        raise ImageError(UNREADABLE) from exc
     if img.width * img.height > MAX_PIXELS:
         raise ImageError(f"Image too large ({img.width} × {img.height} px)")
     if load:
         try:
             img.load()
         except (OSError, SyntaxError, ValueError) as exc:
-            raise ImageError("Not a readable image (JPEG, PNG or WebP)") from exc
+            raise ImageError(UNREADABLE) from exc
     return img
 
 
