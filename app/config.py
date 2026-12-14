@@ -5,7 +5,7 @@ import os
 import secrets
 from pathlib import Path
 
-VERSION = "0.1.0"
+VERSION = "0.1.1"
 APP_NAME = "Programarr"
 
 DATA_DIR = Path(os.environ.get("PROGRAMARR_DATA_DIR", "/data")).resolve()
