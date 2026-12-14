@@ -2,6 +2,7 @@ import pytest
 
 from app import config, db, http, settings
 from app.arr import library as arr_library
+from app.posters.sources import mediux
 from tests.fakes.world import World
 
 config.APP_AUTH = "off"  # tests about signing in set APP_PASSWORD or APP_AUTH themselves
@@ -14,6 +15,7 @@ def world(tmp_path):
     db.init(tmp_path / "data" / "programarr.db")
     settings.reset_cache()
     arr_library.reset()  # Radarr's and Sonarr's lists belong to the test that read them
+    mediux.reset()  # so do MediUX' renamed names and a pause
     w = World(tmp_path)
     http.set_transport(w.router)
     w.configure()

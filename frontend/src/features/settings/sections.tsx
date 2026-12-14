@@ -1,6 +1,6 @@
 import { ArrowDownIcon, ArrowUpIcon, ClipboardDocumentIcon, TrashIcon } from "@heroicons/react/24/outline";
 import { useQueryClient } from "@tanstack/react-query";
-import { useRef, useState, type FormEvent } from "react";
+import { useRef, type FormEvent } from "react";
 import { Link } from "react-router";
 import { api, errorText, unwrap, type Schemas } from "../../api/client";
 import { useRunJob } from "../../api/jobs";
@@ -136,7 +136,6 @@ export function SourcesSection({ view }: { view: View }) {
   return (
     <SettingsForm form={form}>
       <SettingsSection title="MediUX">
-        <SecretField form={form} name="mediux_token" label="Personal API token" hint="From your MediUX account settings" />
         <SelectRow
           form={form}
           name="mediux_quality"
@@ -146,7 +145,7 @@ export function SourcesSection({ view }: { view: View }) {
             { value: "optimized", label: "Optimized (smaller JPEGs)" },
           ]}
         />
-        <TestButton what="mediux" label="Check token" body={() => ({ value: typed(form, "mediux_token") })} />
+        <TestButton what="mediux" label="Test connection" body={() => ({})} />
       </SettingsSection>
       <SettingsSection title="ThePosterDB" description="Downloads require an account.">
         <TextField form={form} name="tpdb_email" label="Email or username" />
@@ -224,8 +223,7 @@ export function ServicesSection({ view }: { view: View }) {
 
 // -- Automation ------------------------------------------------------------------------------
 function Designers({ form, view }: { form: Form; view: View }) {
-  const toast = useToast();
-  const [follows, setFollows] = useState(view.follows);
+  const follows = view.follows;
   const designers = form.get("designers") as Designer[];
   const update = (list: Designer[]) => form.set("designers", list);
   const move = (index: number, by: number) => {
@@ -234,13 +232,6 @@ function Designers({ form, view }: { form: Form; view: View }) {
     const list = [...designers];
     [list[index], list[target]] = [list[target], list[index]];
     update(list);
-  };
-  const reload = async () => {
-    try {
-      setFollows(await unwrap(api.POST("/api/follows/refresh")));
-    } catch (error) {
-      toast.show(errorText(error), { kind: "error" });
-    }
   };
   return (
     <SettingsSection title="Preferred designers" description="Higher in the list takes priority.">
@@ -282,16 +273,16 @@ function Designers({ form, view }: { form: Form; view: View }) {
           Add designer
         </Button>
       </div>
-      <CheckRow form={form} name="use_mediux_follows" label="Include designers I follow on MediUX" hint="Ranked after the list above. Hidden designers are excluded." />
-      <div className="flex flex-wrap items-center gap-3 py-4 text-sm text-gray-400">
-        <span>
-          {follows.follow.length ? `You follow ${follows.follow.join(", ")}.` : "You follow nobody on MediUX."}
-          {follows.hide.length ? ` Hidden: ${follows.hide.join(", ")}.` : ""}
-        </span>
-        <Button size="sm" variant="ghost" onClick={reload}>
-          Reload from MediUX
-        </Button>
-      </div>
+      {(follows.follow.length > 0 || follows.hide.length > 0) && (
+        <>
+          <CheckRow form={form} name="use_mediux_follows" label="Include designers I follow on MediUX" hint="Ranked after the list above. Hidden designers are excluded." />
+          <p className="py-4 text-sm text-gray-400" data-follows>
+            {follows.follow.length ? `You follow ${follows.follow.join(", ")}.` : "You follow nobody on MediUX."}
+            {follows.hide.length ? ` Hidden: ${follows.hide.join(", ")}.` : ""}
+            {follows.at ? ` As of ${new Date(follows.at * 1000).toLocaleDateString()}.` : ""}
+          </p>
+        </>
+      )}
     </SettingsSection>
   );
 }

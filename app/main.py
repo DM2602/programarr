@@ -15,6 +15,8 @@ from . import config, db, jobs, settings
 from .flows import store as flow_store
 from .lists import runs
 from .posters import refsign
+from .posters import tasks as poster_tasks
+from .posters.sources import mediux
 from .web import auth, collections, flows, franchises, home, hooks, images, lists, overlays, posters, system
 
 DIST_DIR = Path(__file__).resolve().parent / "web" / "dist"
@@ -91,9 +93,12 @@ async def lifespan(app: FastAPI):
     db.init(config.DATA_DIR / "programarr.db")
     settings.reset_cache()
     refsign.reset()
+    mediux.reset()
     runs.recover()
     flow_store.recover()
     jobs.runner.start(scheduler=config.SCHEDULER)
+    if config.SCHEDULER:
+        jobs.runner.later(20, poster_tasks.refresh_mediux_names)  # names renamed at MediUX' move, soon after an update
     logging.getLogger("programarr").info("Programarr %s started, data in %s", config.VERSION, config.DATA_DIR)
     if config.password_missing():
         logging.getLogger("programarr").warning("No APP_PASSWORD: the web app stays locked. %s.", auth.MISSING)

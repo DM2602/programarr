@@ -214,7 +214,6 @@ async def run(scope: str = "shows") -> dict:
         f"AND NOT {status.DONE_SQL} ORDER BY i.sort_title",
         types,
     )
-    await catalog.refresh_follows()
     total = len(items)
     found = high = errors = 0
     jobs.progress(0, total, "Starting…")

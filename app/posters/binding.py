@@ -269,10 +269,10 @@ async def check_binding(item_key: str) -> dict:
         previous = snapshot.get(slot)
         if row["waiting"] or not row["file"]:
             to_apply.append(Assignment(slot, image))
-        elif previous and previous != image.version() and row["set_key"] == poster_set.set_key:
+        elif previous and not image.same_version(previous) and row["set_key"] == poster_set.set_key:
             if settings.get("set_changes") == "apply":
                 to_apply.append(Assignment(slot, image))
-            elif notified.get(slot) != image.version():
+            elif not image.same_version(notified.get(slot)):
                 changes.append({"slot": slot, "season": season, "kind": kind, "new": image.to_dict(),
                                 "old_image": row["image_id"]})
     if to_apply:
@@ -299,7 +299,7 @@ async def check_binding(item_key: str) -> dict:
     snapshot["_notified"] = notified
     database.update("bindings", "item_key", item_key, {
         "snapshot": db.dumps(snapshot), "checked_at": db.now(), "set_updated": poster_set.updated,
-        "set_title": poster_set.title, "state": "ok", "note": None,
+        "set_title": poster_set.title, "set_url": poster_set.url or bound.get("set_url"), "state": "ok", "note": None,
     })
     return result
 

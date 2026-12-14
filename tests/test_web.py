@@ -167,16 +167,16 @@ def test_settings_keep_secrets_and_clean_lists(world, client):
     assert client.post("/api/settings", json={"poll_minutes": 2000}).json()["detail"] == \
         "poll_minutes must be between 1 and 1440"
     view = client.get("/api/settings")
-    assert world.mediux.token not in view.text and world.plex.token not in view.text
+    assert world.plex.token not in view.text
     values = view.json()["values"]
-    assert values["plex_token"] is True and values["tmdb_key"] is False and values["mediux_token"] is True
+    assert values["plex_token"] is True and values["tmdb_key"] is False and "mediux_token" not in values
     hooks = view.json()["hooks"]
     assert hooks["sonarr"].endswith(f"/api/hooks/sonarr?token={settings.get('hook_token')}")
 
 
 def test_connection_tests(world, client):
     assert client.post("/api/test/plex", json={}).json()["ok"]
-    assert "dominik" in client.post("/api/test/mediux", json={}).json()["message"]
+    assert client.post("/api/test/mediux", json={}).json()["message"] == "MediUX is reachable"
     assert client.post("/api/test/tpdb", json={}).json()["ok"]
     assert client.post("/api/test/tmdb", json={}).json()["ok"]
     assert client.post("/api/test/discord", json={}).json()["ok"]

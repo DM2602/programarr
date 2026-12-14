@@ -13,7 +13,7 @@ from ..posters.sources import tpdb
 from ..posters.sources.base import ImageRef, SourceError
 from ..util import fold
 from .common import item_or_404, job_row, slot_of, start_job
-from .schemas import (ApplyBody, ArrLink, BackupView, BindBody, ConfirmAll, DetectStats, Follows, HistoryPage, ImageUrlBody,
+from .schemas import (ApplyBody, ArrLink, BackupView, BindBody, ConfirmAll, DetectStats, HistoryPage, ImageUrlBody,
                       ImageView, Images, ItemDetail, JobStarted, LibraryPage, MissingSeasons, Ok, OnlineResponse,
                       ReviewsPage, SetsResponse, SetView, SlotBody, TokenBody, TpdbSaved, UrlBody, PendingPage)
 
@@ -434,12 +434,6 @@ async def backup_restore():
 @router.post("/rescan", response_model=JobStarted)
 async def rescan():
     return start_job("rescan", "Rescan folders", tasks.rescan, None, lane="bg", dedupe=True)
-
-
-@router.post("/follows/refresh", response_model=Follows)
-async def follows_refresh():
-    data = await catalog.refresh_follows(force=True)
-    return {"follow": data.get("follow", []), "hide": data.get("hide", [])}
 
 
 # -- history ------------------------------------------------------------------------------------------

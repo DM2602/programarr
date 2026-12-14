@@ -563,7 +563,6 @@ class SettingsValues(Model):
     archive_keep: int
     backup_posters: bool
     plex_poster_files: Literal["off", "movies", "all"]
-    mediux_token: bool
     mediux_quality: Literal["original", "optimized"]
     mediux_api: str
     mediux_site: str
@@ -635,8 +634,10 @@ class Hooks(Model):
 
 
 class Follows(Model):
+    """Designers followed and hidden on MediUX, as last read (old MediUX API)."""
     follow: list[str]
     hide: list[str]
+    at: int | None = None  # when they were read
 
 
 class NamingDetected(Model):

@@ -51,6 +51,7 @@ class World:
         self.apps = {
             "plex.test": self.plex.app,
             "mediux.test": self.mediux.app,
+            "mediux-img.test": self.mediux.images_app,
             "tpdb.test": self.tpdb.app,
             "tmdb.test": self.tmdb.app,
             "tmdb-img.test": self.tmdb.images_app,
@@ -75,7 +76,6 @@ class World:
             "plex_url": "https://plex.test",
             "plex_token": self.plex.token,
             "path_maps": [{"plex": "/data/media", "local": str(self.media)}],
-            "mediux_token": self.mediux.token,
             "mediux_api": "https://mediux.test",
             "mediux_site": "https://mediux-site.test",
             "tpdb_base": "https://tpdb.test",

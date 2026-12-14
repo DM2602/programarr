@@ -465,7 +465,7 @@ def setup_steps() -> dict:
     return {
         "plex": bool(settings.get("plex_url") and settings.get("plex_token")),
         "libraries": any(lib["enabled"] for lib in libs),
-        "sources": bool(settings.get("mediux_token") or settings.get("tpdb_email")),
+        "sources": True,  # MediUX needs no account
         "designers": bool(settings.get("designers")) or bool(settings.get("use_mediux_follows")
-                                                           and settings.get("mediux_token")),
+                                                           and (settings.get("mediux_follows") or {}).get("follow")),
     }
