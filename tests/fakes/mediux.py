@@ -36,11 +36,20 @@ class FakeMediux:
         self.requests: list[str] = []  # API paths asked for
         self.image_requests: list[str] = []
         self.not_modified = 0  # answers "unchanged" (304)
+        self.creators: list[dict] = []  # MediUX' creator index (/users), with old mediux.pro names
         self.limited = 0  # this many API requests answer 429
         self.retry_after = "0"
         self.next_id = 500
         self.app = self._make_api()
         self.images_app = self._make_images()
+
+    def add_creator(self, username: str, legacy: str | None = None) -> dict:
+        """A creator in the index; legacy = the name on mediux.pro before MediUX renamed the account."""
+        creator = {"id": hashlib.sha1(username.encode()).hexdigest()[:8] + "-0000-4000-8000-000000000000",
+                   "username": username, "legacyUsername": legacy, "avatar": None,
+                   "contentCounts": {"sets": 1, "boxsets": 0, "loadouts": 0, "assets": 1}, "changed": _stamp()}
+        self.creators.append(creator)
+        return creator
 
     def _id(self) -> str:
         self.next_id += 1
@@ -176,6 +185,17 @@ class FakeMediux:
                                              "original": "{host}/{area}/original/{id}.{extension}",
                                              "size": "{host}/{area}/{size}/{id}.avif",
                                              "jpg": "{host}/assets/jpg/{id}.jpg"}}}
+        if parts == ["users"]:
+            chunks: dict[str, list[dict]] = {}
+            for creator in self.creators:
+                chunks.setdefault(creator["id"][:2], []).append(creator)
+            return [{"chunk": prefix, "path": f"/users/chunks/{prefix}", "itemCount": len(members),
+                     "updatedAt": max(member["changed"] for member in members)}
+                    for prefix, members in sorted(chunks.items())]
+        if len(parts) == 3 and parts[:2] == ["users", "chunks"]:
+            members = [{key: value for key, value in creator.items() if key != "changed"}
+                       for creator in self.creators if creator["id"][:2] == parts[2]]
+            return members or None
         if len(parts) == 2 and parts[0] == "assets":
             return {"id": parts[1], "extension": "jpg"} if parts[1] in self.images else None
         if parts[0] in ("shows", "movies", "collections") and len(parts) in (2, 3):

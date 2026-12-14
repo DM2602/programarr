@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import email.utils
 import time
+import unicodedata
 from typing import Any
 
 import httpx
@@ -33,8 +34,11 @@ MAX_WAIT = 60.0  # a pause up to this long is waited out, once
 FLOOD_PAUSE = 600.0  # after a 429 that names no time
 BUSY_PAUSE = 30.0  # after a 503 that names no time
 SET_PATHS = {"show": "show-set", "movie": "movie-set", "collection": "collection-set"}
+NAMES_KEY = "mediux:renamed"  # old mediux.pro usernames -> today's
+NAMES_FOR = 30 * 86400  # the creator index and what it says, kept this long
 
 _paused_until = 0.0
+_renamed: dict[str, str] | None = None
 
 
 def _api() -> str:
@@ -48,6 +52,13 @@ def _site() -> str:
 def configured() -> bool:
     """MediUX needs no account: always on."""
     return True
+
+
+def reset() -> None:
+    """Forget what belongs to another database: renamed names, a pause."""
+    global _renamed, _paused_until
+    _renamed = None
+    _paused_until = 0.0
 
 
 # -- requests ------------------------------------------------------------------------------
@@ -145,6 +156,60 @@ async def test() -> str:
     if not isinstance(data, dict):
         raise SourceError("Unexpected response from MediUX")
     return "MediUX is reachable"
+
+
+# -- creators renamed at the move to mediux.io ------------------------------------------------
+def normal_name(name: str | None) -> str:
+    """How MediUX compares usernames: NFC, trimmed, lower case."""
+    return unicodedata.normalize("NFC", name or "").strip().lower()
+
+
+def current_name(name: str | None) -> str:
+    """A designer's name on MediUX today, compared as normal_name. MediUX renamed some accounts when it moved
+    to mediux.io (2026-12-07); names stored before then count as the new ones."""
+    global _renamed
+    if _renamed is None:
+        kept = cache.get(NAMES_KEY)
+        _renamed = dict(kept.get("renamed") or {}) if isinstance(kept, dict) else {}
+    name = normal_name(name)
+    return _renamed.get(name, name)
+
+
+async def refresh_names() -> int:
+    """Read MediUX' creator index for the accounts it renamed (its legacyUsername). Chunks whose date and size
+    have not changed are not asked for again. Returns how many old names are known."""
+    global _renamed
+    manifest = await _get("/users", fresh=True)
+    if not isinstance(manifest, list):
+        raise SourceError("Unexpected response from MediUX")
+    gate = asyncio.Semaphore(SET_READS)
+
+    async def chunk(entry: dict) -> list:
+        path = str(entry.get("path") or "")
+        if not path.startswith("/users/"):
+            return []
+        version = f"{entry.get('updatedAt')}|{entry.get('itemCount')}"
+        key = f"mediux:chunk:{path}"
+        kept = cache.get(key)
+        if isinstance(kept, dict) and kept.get("version") == version:
+            return kept.get("data") or []
+        async with gate:
+            data = await _get(path, fresh=True)
+        data = data if isinstance(data, list) else []
+        cache.put(key, {"version": version, "data": data}, NAMES_FOR)
+        return data
+
+    chunks = await asyncio.gather(*(chunk(entry) for entry in manifest if isinstance(entry, dict)))
+    creators = [creator for part in chunks for creator in part if isinstance(creator, dict) and creator.get("username")]
+    taken = {normal_name(creator["username"]) for creator in creators}
+    renamed = {}
+    for creator in creators:
+        old = normal_name(creator.get("legacyUsername"))
+        if old and old not in taken:  # an old name that is someone's name now stays theirs
+            renamed[old] = normal_name(creator["username"])
+    cache.put(NAMES_KEY, {"renamed": renamed, "at": int(time.time())}, NAMES_FOR)
+    _renamed = renamed
+    return len(renamed)
 
 
 # -- config: image addresses and language names ----------------------------------------------

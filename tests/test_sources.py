@@ -65,6 +65,27 @@ async def test_mediux_movie_and_collection_sets(world):
     assert len(collection.images) == 1 and collection.images[0].extra["tmdb"] == "121"
 
 
+async def test_designers_mediux_renamed_at_its_move_still_count(world):
+    world.mediux.add_creator("prestonf22", legacy="preston.f22")
+    world.mediux.add_creator("drewsoph", legacy="_drewsoph")
+    world.mediux.add_creator("kept", legacy="willtong93")  # an old name that is someone's name now stays theirs
+    world.mediux.add_creator("willtong93")
+    settings.set("designers", [{"source": "any", "name": "Preston.F22"}])
+    settings.set("use_mediux_follows", True)
+    settings.set("mediux_follows", {"follow": ["willtong93"], "hide": ["_drewsoph"]})
+    assert catalog.designer_rank("mediux", "prestonf22") is None  # MediUX' index not read yet
+    assert await mediux.refresh_names() == 2
+    assert catalog.designer_rank("mediux", "prestonf22") == 0
+    assert catalog.designer_rank("tpdb", "preston.f22") == 0 and catalog.designer_rank("tpdb", "prestonf22") is None
+    assert catalog.designer_rank("mediux", "willtong93") == 1 and catalog.designer_rank("mediux", "kept") is None
+    assert catalog.hidden("mediux", "drewsoph") and not catalog.hidden("tpdb", "drewsoph")
+    asked = [path for path in world.mediux.requests if path.startswith("/users/chunks/")]
+    assert await mediux.refresh_names() == 2
+    assert [path for path in world.mediux.requests if path.startswith("/users/chunks/")] == asked  # unchanged: not asked
+    mediux.reset()
+    assert mediux.current_name("Preston.F22 ") == "prestonf22"  # kept in the database
+
+
 async def test_mediux_references_from_the_old_api_still_load(world):
     raw = world.mediux.add_show_set("95396", "Severance", 2022, "willtong93", [1])
     image_id = raw["show_poster"][0]["id"]

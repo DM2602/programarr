@@ -139,17 +139,22 @@ async def load_set(source: str, set_key: str, item: dict, fresh: bool = True) ->
 # -- preferences ---------------------------------------------------------------
 # The designers followed and hidden on MediUX are those read last with a personal token (old MediUX API).
 # The new API shows them only to apps signed in to the account.
+def _name(source: str, name: str | None) -> str:
+    """A designer's name as compared. On MediUX, names from before its move to mediux.io count as today's."""
+    return mediux.current_name(name) if source == "mediux" else (name or "").strip().casefold()
+
+
 def designer_rank(source: str, designer: str | None) -> int | None:
     """Position in your designer list (lower is better); None = not preferred."""
     if not designer:
         return None
-    name = designer.casefold()
+    name = _name(source, designer)
     explicit = settings.get("designers") or []
     for index, entry in enumerate(explicit):
-        if (entry.get("name") or "").strip().casefold() == name and entry.get("source", "any") in ("any", source):
+        if entry.get("source", "any") in ("any", source) and _name(source, entry.get("name")) == name:
             return index
     if source == "mediux" and settings.get("use_mediux_follows"):
-        follows = [n.casefold() for n in (settings.get("mediux_follows") or {}).get("follow", [])]
+        follows = [_name(source, n) for n in (settings.get("mediux_follows") or {}).get("follow", [])]
         if name in follows:
             return len(explicit) + follows.index(name)
     return None
@@ -158,7 +163,7 @@ def designer_rank(source: str, designer: str | None) -> int | None:
 def hidden(source: str, designer: str | None) -> bool:
     if source != "mediux" or not designer:
         return False
-    return designer.casefold() in [n.casefold() for n in (settings.get("mediux_follows") or {}).get("hide", [])]
+    return _name(source, designer) in [_name(source, n) for n in (settings.get("mediux_follows") or {}).get("hide", [])]
 
 
 @dataclass

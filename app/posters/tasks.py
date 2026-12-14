@@ -12,6 +12,7 @@ from ..collections import sync as collection_sync
 from ..overlays import engine as overlays
 from .apply import Assignment
 from ..plex import Plex, PlexError
+from .sources import mediux
 from .sources.base import ImageRef, PosterSet, SourceError, parse_slot_id
 from ..util import event, prune_events
 
@@ -384,12 +385,21 @@ def _prune_uploads() -> None:
                 pass
 
 
+async def refresh_mediux_names() -> None:
+    """MediUX renamed some accounts when it moved to mediux.io: designer names stored before still match."""
+    try:
+        await mediux.refresh_names()
+    except SourceError as exc:
+        event("warning", "mediux", f"Cannot read MediUX' renamed designers: {exc}")
+
+
 async def maintenance() -> dict:
     from ..flows import store as flows  # late imports: lists and flows depend on the media modules
     from ..lists import exclusions, runs
 
     prune_events(60)
     cache.prune()
+    await refresh_mediux_names()
     flows.prune()
     runs.prune()
     await exclusions.sync()  # both ways with Radarr and Sonarr, every six hours with the clean-up
