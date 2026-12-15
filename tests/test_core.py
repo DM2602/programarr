@@ -40,14 +40,20 @@ def test_existing_and_target_names(tmp_path):
     assert paths.target(place, ".jpg", {**naming, "season": "root_plain"}) == show / "Season01.jpg"
     specials = paths.Place("season", show, season=0)
     assert paths.target(specials, ".png", naming) == show / "season-specials-poster.png"
-    # Specials otherwise follow the seasons: Season00 in "Season 00" (preferred over a "Specials" folder).
-    assert paths.target(specials, ".png", {**naming, "season": "root_plain"}) == show / "Season00.png"
-    assert paths.target(specials, ".png", {**naming, "season": "folder"}) == show / "Season00.png"  # no folder yet
+    # Specials are season-specials-poster in every mode; with season folders in "Season 00"
+    # (preferred over a "Specials" folder).
+    assert paths.target(specials, ".png", {**naming, "season": "root_plain"}) == show / "season-specials-poster.png"
+    no_folder = paths.target(specials, ".png", {**naming, "season": "folder"})
+    assert no_folder == show / "season-specials-poster.png"
     (show / "Specials").mkdir()
     (show / "Season 00").mkdir()
-    assert paths.target(specials, ".jpg", {**naming, "season": "folder"}) == show / "Season 00" / "Season00.jpg"
+    in_folder = paths.target(specials, ".jpg", {**naming, "season": "folder"})
+    assert in_folder == show / "Season 00" / "season-specials-poster.jpg"
     from_plex = paths.Place("season", show, season=0, season_folder=show / "Specials")
-    assert paths.target(from_plex, ".jpg", {**naming, "season": "folder"}) == show / "Specials" / "Season00.jpg"
+    in_specials = paths.target(from_plex, ".jpg", {**naming, "season": "folder"})
+    assert in_specials == show / "Specials" / "season-specials-poster.jpg"
+    assert paths.renamed_specials(show / "Season 00" / "Season00.JPG") == show / "Season 00" / "season-specials-poster.jpg"
+    assert paths.renamed_specials(show / "Season 01" / "Season01.jpg") is None
     # An existing file keeps its name and place
     (season_dir / "Season01.jpg").write_bytes(b"x")
     assert paths.existing(place) == [season_dir / "Season01.jpg"]
@@ -167,11 +173,33 @@ async def test_season_posters_use_plex_names(world):
     outcomes = await apply.apply(show, assignments, "manual", "manual")
     assert all(o.ok for o in outcomes)
     names = sorted(Path(o.path).name for o in outcomes)
-    assert names == ["Season00.jpg", "Season01.jpg", "Season02.jpg"]
+    assert names == ["Season01.jpg", "Season02.jpg", "season-specials-poster.jpg"]
     root = world.media / "tv" / "Andor (2022)"
-    assert (root / "Season 01" / "Season01.jpg").exists() and (root / "Season 00" / "Season00.jpg").exists()
+    assert (root / "Season 01" / "Season01.jpg").exists()
+    assert (root / "Season 00" / "season-specials-poster.jpg").exists()
     for n in (0, 1, 2):
         assert world.plex.selected_is_local(world.plex.season_key(show, n))
+
+
+async def test_specials_named_season00_are_renamed(world):
+    show = world.plex.add_show("Andor", 2022, "83867", seasons=[0, 1])
+    other = world.plex.add_show("Severance", 2022, "95396", seasons=[0, 1])
+    await world.enable_libraries()
+    await library.sync()
+    outcomes = await apply.apply(show, [Assignment(f"S:{show}:0", upload_ref("season", 0, "s0"))], "manual", "manual")
+    written = Path(outcomes[0].path)
+    old = written.with_name("Season00.jpg")
+    written.rename(old)  # the name Programarr used until 0.1.1; Plex does not read it
+    foreign = world.media / "tv" / "Severance (2022)" / "Season 00" / "Season00.jpg"
+    foreign.write_bytes(poster_for("foreign"))  # not written by Programarr: stays
+    notes: dict = {"vanished": [], "appeared": []}
+    library.scan_files({show, other}, notes)
+    assert written.exists() and not old.exists() and foreign.exists()
+    slot = db.get().one("SELECT * FROM slots WHERE id=?", (f"S:{show}:0",))
+    assert slot["file"] == str(written) and slot["written_sha1"] == slot["file_sha1"]
+    assert f"S:{show}:0" in notes["appeared"]
+    assert db.get().scalar("SELECT file FROM slots WHERE id=?", (f"S:{other}:0",)) == str(foreign)
+    assert db.get().one("SELECT 1 FROM events WHERE message='Renamed Season00.jpg to season-specials-poster.jpg'")
 
 
 async def test_movie_in_shared_folder_gets_file_name(world):

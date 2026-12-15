@@ -30,7 +30,7 @@ function SettingsForm({ form, children }: { form: Form; children: React.ReactNod
 
 // -- Files -------------------------------------------------------------------------------
 const SEASON_NAMES: Record<string, string> = {
-  root: "season01-poster.jpg in the show folder, specials season-specials-poster.jpg",
+  root: "season01-poster.jpg in the show folder",
   root_plain: "Season01.jpg in the show folder",
   folder: "Season01.jpg in the season folder",
 };
@@ -70,7 +70,7 @@ export function FilesSection({ view }: { view: View }) {
           form={form}
           name="naming_season"
           label="Seasons"
-          hint="Specials: Season00.jpg. Without season folders, in the show folder."
+          hint="Specials: season-specials-poster.jpg. Without season folders, in the show folder."
           options={[
             { value: "auto", label: `Keep current${seasonNow}` },
             { value: "root", label: SEASON_NAMES.root },

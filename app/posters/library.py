@@ -402,7 +402,31 @@ def scan_item(item_key: str, mp: paths.PathMapper | None = None, notes: dict | N
             place = place_for(item, slot["kind"], slot["season"], mp)
         except paths.PathError:
             continue
-        _update_slot_file(slot, paths.current(place, names), notes)
+        path = paths.current(place, names)
+        renamed = path is not None and slot["kind"] == "season" and slot["season"] == 0
+        if renamed:
+            path, renamed = _rename_specials(slot, path)
+        _update_slot_file(slot, path, notes)
+        if renamed and notes is not None and slot["id"] not in notes["appeared"]:
+            notes["appeared"].append(slot["id"])  # Plex reads the new name with the next refresh
+
+
+def _rename_specials(slot: dict, path: Path) -> tuple[Path, bool]:
+    """Specials poster written as Season00.jpg (Programarr until 0.1.1): renamed next to it to
+    season-specials-poster.jpg, the only name Plex reads. Files from elsewhere stay as they are."""
+    new = paths.renamed_specials(path)
+    if new is None or new.exists():
+        return path, False
+    stamp = imaging.read_stamp_file(path)
+    if not (stamp and stamp.get("src")):
+        return path, False
+    try:
+        os.rename(path, new)
+    except OSError as exc:
+        event("warning", "files", f"Cannot rename {path.name}: {exc}", slot["item_key"])
+        return path, False
+    event("info", "files", f"Renamed {path.name} to {new.name}", slot["item_key"])
+    return new, True
 
 
 def _update_slot_file(slot: dict, path: Path | None, notes: dict | None = None) -> None:
