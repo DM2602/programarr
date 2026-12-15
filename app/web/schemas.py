@@ -634,10 +634,26 @@ class Hooks(Model):
 
 
 class Follows(Model):
-    """Designers followed and hidden on MediUX, as last read (old MediUX API)."""
+    """Designers followed and hidden on MediUX, as last read (signed in, or with the old MediUX API)."""
     follow: list[str]
     hide: list[str]
     at: int | None = None  # when they were read
+
+class MediuxSignIn(Model):
+    """A code waiting to be approved on MediUX."""
+    user_code: str
+    verification_uri: str
+    verification_uri_complete: str | None = None
+    expires_at: int
+
+
+class MediuxAccount(Model):
+    connected: bool
+    username: str | None = None
+    connected_at: int | None = None
+    needs_reconnect: bool = False  # MediUX ended the sign-in
+    pending: MediuxSignIn | None = None
+    error: str | None = None  # why the last sign-in failed
 
 
 class NamingDetected(Model):

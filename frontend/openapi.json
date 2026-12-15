@@ -493,6 +493,91 @@
         }
       }
     },
+    "/api/mediux/account": {
+      "get": {
+        "tags": [
+          "system"
+        ],
+        "summary": "Get Mediux Account",
+        "description": "The MediUX account Programarr is signed in to, and a sign-in waiting for approval.",
+        "operationId": "get_mediux_account_api_mediux_account_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MediuxAccount"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "system"
+        ],
+        "summary": "Sign Out Of Mediux",
+        "operationId": "sign_out_of_mediux_api_mediux_account_delete",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MediuxAccount"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/mediux/account/sign-in": {
+      "post": {
+        "tags": [
+          "system"
+        ],
+        "summary": "Sign In To Mediux",
+        "description": "A code to approve at mediux.io/link; Programarr waits for the approval in the background.",
+        "operationId": "sign_in_to_mediux_api_mediux_account_sign_in_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MediuxAccount"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/mediux/follows/refresh": {
+      "post": {
+        "tags": [
+          "system"
+        ],
+        "summary": "Reload Mediux Follows",
+        "description": "The designers the signed-in account follows and hides, read again.",
+        "operationId": "reload_mediux_follows_api_mediux_follows_refresh_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Follows"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/test/{what}": {
       "post": {
         "tags": [
@@ -9312,7 +9397,7 @@
           "at"
         ],
         "title": "Follows",
-        "description": "Designers followed and hidden on MediUX, as last read (old MediUX API)."
+        "description": "Designers followed and hidden on MediUX, as last read (signed in, or with the old MediUX API)."
       },
       "FranchiseApply": {
         "properties": {
@@ -12148,6 +12233,108 @@
           "ratings_at"
         ],
         "title": "MediaView"
+      },
+      "MediuxAccount": {
+        "properties": {
+          "connected": {
+            "type": "boolean",
+            "title": "Connected"
+          },
+          "username": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Username"
+          },
+          "connected_at": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Connected At"
+          },
+          "needs_reconnect": {
+            "type": "boolean",
+            "title": "Needs Reconnect",
+            "default": false
+          },
+          "pending": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MediuxSignIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          }
+        },
+        "type": "object",
+        "required": [
+          "connected",
+          "username",
+          "connected_at",
+          "needs_reconnect",
+          "pending",
+          "error"
+        ],
+        "title": "MediuxAccount"
+      },
+      "MediuxSignIn": {
+        "properties": {
+          "user_code": {
+            "type": "string",
+            "title": "User Code"
+          },
+          "verification_uri": {
+            "type": "string",
+            "title": "Verification Uri"
+          },
+          "verification_uri_complete": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Verification Uri Complete"
+          },
+          "expires_at": {
+            "type": "integer",
+            "title": "Expires At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "user_code",
+          "verification_uri",
+          "verification_uri_complete",
+          "expires_at"
+        ],
+        "title": "MediuxSignIn",
+        "description": "A code waiting to be approved on MediUX."
       },
       "MissingSeason": {
         "properties": {

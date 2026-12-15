@@ -40,6 +40,17 @@ class FakeMediux:
         self.limited = 0  # this many API requests answer 429
         self.retry_after = "0"
         self.next_id = 500
+        # The account side: device flow, tokens, follows and hides (kind "follow" or "hide", username)
+        self.account = {"id": "acc-0000-4000-8000-000000000001", "username": "dominik", "avatar": None,
+                        "scopes": ["relationships:read", "offline_access"]}
+        self.relationships: list[tuple[str, str]] = []
+        self.device_codes: dict[str, dict] = {}  # device code -> {user_code, approved, denied}
+        self.access_tokens: set[str] = set()
+        self.refresh_tokens: set[str] = set()
+        self.revoked: list[str] = []
+        self.auth_forms: list[dict] = []  # forms posted to the sign-in routes
+        self.access_ttl = 3600
+        self.poll_interval = 0  # MediUX asks for 5 s; tests do not wait
         self.app = self._make_api()
         self.images_app = self._make_images()
 
@@ -50,6 +61,66 @@ class FakeMediux:
                    "contentCounts": {"sets": 1, "boxsets": 0, "loadouts": 0, "assets": 1}, "changed": _stamp()}
         self.creators.append(creator)
         return creator
+
+    def approve(self, denied: bool = False) -> str:
+        """The user approves (or denies) the newest code at mediux.io/link; returns its user code."""
+        entry = list(self.device_codes.values())[-1]
+        entry["denied" if denied else "approved"] = True
+        return entry["user_code"]
+
+    def _tokens(self) -> dict:
+        access, refresh = f"at-{self._id()}", f"rt-{self._id()}"
+        self.access_tokens.add(access)
+        self.refresh_tokens.add(refresh)
+        return {"access_token": access, "refresh_token": refresh, "token_type": "Bearer", "expires_in": self.access_ttl,
+                "scope": "relationships:read offline_access"}
+
+    def _auth(self, path: str, form: dict) -> tuple[int, dict]:
+        self.auth_forms.append({"path": path, **form})
+        if form.get("client_id") != "iMTiIKRXJjOSxVjrZuGdLfOiwqbnntkD":
+            return 401, {"error": "invalid_client"}
+        if path == "api/auth/device/code":
+            device = f"dc-{self._id()}"
+            user = f"ABCD-{self._id()}"
+            self.device_codes[device] = {"user_code": user, "approved": False, "denied": False}
+            return 200, {"device_code": device, "user_code": user, "verification_uri": "https://mediux.io/link",
+                         "verification_uri_complete": f"https://mediux.io/link?code={user}", "expires_in": 600,
+                         "interval": self.poll_interval}
+        if path == "api/auth/oauth2/token":
+            if form.get("grant_type") == "refresh_token":
+                old = form.get("refresh_token", "")
+                if old not in self.refresh_tokens:
+                    return 400, {"error": "invalid_grant", "error_description": "Refresh token is not valid"}
+                self.refresh_tokens.discard(old)  # each refresh token works once
+                return 200, self._tokens()
+            entry = self.device_codes.get(form.get("device_code", ""))
+            if entry is None:
+                return 400, {"error": "invalid_grant"}
+            if entry["denied"]:
+                return 400, {"error": "access_denied"}
+            if not entry["approved"]:
+                return 400, {"error": "authorization_pending"}
+            del self.device_codes[form["device_code"]]
+            return 200, self._tokens()
+        if path == "api/auth/oauth2/revoke":
+            self.revoked.append(form.get("token", ""))
+            self.refresh_tokens.discard(form.get("token", ""))
+            return 200, {}
+        return 404, {"error": "not_found"}
+
+    def _signed_in(self, path: str, request: Request) -> Response | None:
+        token = request.headers.get("authorization", "").removeprefix("Bearer ")
+        if token not in self.access_tokens:
+            return Response(json.dumps({"error": {"code": "auth.unauthorized", "message": "Sign in"}}),
+                            status_code=401, media_type="application/json")
+        if path == "account":
+            return Response(json.dumps({"data": self.account}), media_type="application/json")
+        limit = int(request.query_params.get("limit") or 50)
+        start = int(request.query_params.get("after") or 0)
+        rows = self.relationships[start:start + limit]
+        data = [{"kind": kind, "target": {"id": f"u-{name}", "username": name, "avatar": None}} for kind, name in rows]
+        cursor = str(start + limit) if start + limit < len(self.relationships) else None
+        return Response(json.dumps({"data": data, "meta": {"nextCursor": cursor}}), media_type="application/json")
 
     def _id(self) -> str:
         self.next_id += 1
@@ -229,9 +300,17 @@ class FakeMediux:
         app = FastAPI()
         fake = self
 
+        @app.post("/{path:path}")
+        async def auth(path: str, request: Request):
+            form = {key: str(value) for key, value in (await request.form()).items()}
+            status, body = fake._auth(path, form)
+            return Response(json.dumps(body), status_code=status, media_type="application/json")
+
         @app.get("/{path:path}")
         async def api(path: str, request: Request):
             fake.requests.append(f"/{path}")
+            if path in ("account", "relationships"):
+                return fake._signed_in(path, request)
             if fake.limited:
                 fake.limited -= 1
                 return Response(json.dumps({"error": {"code": "request.rateLimited", "message": "Too many requests"}}),

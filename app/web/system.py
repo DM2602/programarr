@@ -17,12 +17,12 @@ from ..lists import exclusions as exclusion_sync
 from ..lists import runs as list_runs
 from ..lists import trakt
 from ..media import mdblist
-from ..posters.sources import fanart, mediux, tmdb, tpdb
+from ..posters.sources import fanart, mediux, mediux_account, tmdb, tpdb
 from ..posters.sources.base import SourceError
 from ..util import event
 from .common import job_row, start_job
-from .schemas import (Job, JobStarted, Libraries, LogPage, Ok, Overview, PathCheck, Saved, SettingsView, Status,
-                      TestBody, TestResult, EnabledBody)
+from .schemas import (Follows, Job, JobStarted, Libraries, LogPage, MediuxAccount, Ok, Overview, PathCheck, Saved, SettingsView,
+                      Status, TestBody, TestResult, EnabledBody)
 
 router = APIRouter(prefix="/api", tags=["system"])
 
@@ -325,6 +325,40 @@ async def setup_finish():
 
 
 # -- connection tests ---------------------------------------------------------------------
+@router.get("/mediux/account", response_model=MediuxAccount)
+async def get_mediux_account():
+    """The MediUX account Programarr is signed in to, and a sign-in waiting for approval."""
+    return mediux_account.status()
+
+
+@router.post("/mediux/account/sign-in", response_model=MediuxAccount)
+async def sign_in_to_mediux():
+    """A code to approve at mediux.io/link; Programarr waits for the approval in the background."""
+    try:
+        return await mediux_account.start()
+    except SourceError as exc:
+        raise HTTPException(502, str(exc)) from exc
+
+
+@router.post("/mediux/follows/refresh", response_model=Follows)
+async def reload_mediux_follows():
+    """The designers the signed-in account follows and hides, read again."""
+    try:
+        read = await mediux_account.refresh_follows()
+    except SourceError as exc:
+        raise HTTPException(502, str(exc)) from exc
+    if read is None:
+        raise HTTPException(409, "Sign in to MediUX first")
+    follows = settings.get("mediux_follows")
+    return {"follow": follows["follow"], "hide": follows["hide"], "at": follows["at"] or None}
+
+
+@router.delete("/mediux/account", response_model=MediuxAccount)
+async def sign_out_of_mediux():
+    await mediux_account.sign_out()
+    return mediux_account.status()
+
+
 @router.post("/test/{what}", response_model=TestResult)
 async def test_connection(what: str, body: TestBody):
     try:

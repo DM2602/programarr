@@ -16,7 +16,7 @@ from .flows import store as flow_store
 from .lists import runs
 from .posters import refsign
 from .posters import tasks as poster_tasks
-from .posters.sources import mediux
+from .posters.sources import mediux, mediux_account
 from .web import auth, collections, flows, franchises, home, hooks, images, lists, overlays, posters, system
 
 DIST_DIR = Path(__file__).resolve().parent / "web" / "dist"
@@ -94,15 +94,17 @@ async def lifespan(app: FastAPI):
     settings.reset_cache()
     refsign.reset()
     mediux.reset()
+    mediux_account.reset()
     runs.recover()
     flow_store.recover()
     jobs.runner.start(scheduler=config.SCHEDULER)
     if config.SCHEDULER:
-        jobs.runner.later(20, poster_tasks.refresh_mediux_names)  # names renamed at MediUX' move, soon after an update
+        jobs.runner.later(20, poster_tasks.refresh_mediux)  # names renamed at MediUX' move, followed designers
     logging.getLogger("programarr").info("Programarr %s started, data in %s", config.VERSION, config.DATA_DIR)
     if config.password_missing():
         logging.getLogger("programarr").warning("No APP_PASSWORD: the web app stays locked. %s.", auth.MISSING)
     yield
+    mediux_account.reset()  # a sign-in waiting for approval ends with the app
     await jobs.runner.stop()
 
 

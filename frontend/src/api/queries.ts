@@ -107,6 +107,14 @@ export function usePending() {
   return useQuery({ queryKey: ["pending"], queryFn: () => unwrap(api.GET("/api/pending")) });
 }
 
+export function useMediuxAccount() {
+  return useQuery({
+    queryKey: ["mediux-account"],
+    queryFn: () => unwrap(api.GET("/api/mediux/account")),
+    refetchInterval: (query) => (query.state.data?.pending ? 2000 : false),
+  });
+}
+
 export function useBackup() {
   return useQuery({ queryKey: ["backup"], queryFn: () => unwrap(api.GET("/api/backup")) });
 }
