@@ -105,6 +105,7 @@ DEFAULTS: dict[str, Any] = {
     # Internal state
     "naming_detected": {},
     "mediux_follows": {"follow": [], "hide": [], "at": 0},
+    "mediux_account": {},  # the MediUX sign-in with its tokens (sources/mediux_account.py)
     "last_sync": 0,
     "last_set_check": 0,
     "last_folder_check": 0,
@@ -127,7 +128,7 @@ SECRETS = {
     "sonarr_key",
 }
 
-INTERNAL = {"naming_detected", "mediux_follows", "last_sync", "last_set_check", "last_folder_check", "tpdb_cookies",
+INTERNAL = {"naming_detected", "mediux_follows", "mediux_account", "last_sync", "last_set_check", "last_folder_check", "tpdb_cookies",
             "discord_avatar_for", "franchise_libraries", "awards_url", "last_schedule_check", "overlay_day"}
 
 _cache: dict[str, Any] | None = None

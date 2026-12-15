@@ -267,6 +267,67 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/mediux/account": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Mediux Account
+         * @description The MediUX account Programarr is signed in to, and a sign-in waiting for approval.
+         */
+        get: operations["get_mediux_account_api_mediux_account_get"];
+        put?: never;
+        post?: never;
+        /** Sign Out Of Mediux */
+        delete: operations["sign_out_of_mediux_api_mediux_account_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/mediux/account/sign-in": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Sign In To Mediux
+         * @description A code to approve at mediux.io/link; Programarr waits for the approval in the background.
+         */
+        post: operations["sign_in_to_mediux_api_mediux_account_sign_in_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/mediux/follows/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reload Mediux Follows
+         * @description The designers the signed-in account follows and hides, read again.
+         */
+        post: operations["reload_mediux_follows_api_mediux_follows_refresh_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/test/{what}": {
         parameters: {
             query?: never;
@@ -3476,7 +3537,7 @@ export interface components {
         };
         /**
          * Follows
-         * @description Designers followed and hidden on MediUX, as last read (old MediUX API).
+         * @description Designers followed and hidden on MediUX, as last read (signed in, or with the old MediUX API).
          */
         Follows: {
             /** Follow */
@@ -4294,6 +4355,37 @@ export interface components {
             rt_audience: number | null;
             /** Ratings At */
             ratings_at: number | null;
+        };
+        /** MediuxAccount */
+        MediuxAccount: {
+            /** Connected */
+            connected: boolean;
+            /** Username */
+            username: string | null;
+            /** Connected At */
+            connected_at: number | null;
+            /**
+             * Needs Reconnect
+             * @default false
+             */
+            needs_reconnect: boolean;
+            pending: components["schemas"]["MediuxSignIn"] | null;
+            /** Error */
+            error: string | null;
+        };
+        /**
+         * MediuxSignIn
+         * @description A code waiting to be approved on MediUX.
+         */
+        MediuxSignIn: {
+            /** User Code */
+            user_code: string;
+            /** Verification Uri */
+            verification_uri: string;
+            /** Verification Uri Complete */
+            verification_uri_complete: string | null;
+            /** Expires At */
+            expires_at: number;
         };
         /** MissingSeason */
         MissingSeason: {
@@ -6063,6 +6155,86 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["JobStarted"];
+                };
+            };
+        };
+    };
+    get_mediux_account_api_mediux_account_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MediuxAccount"];
+                };
+            };
+        };
+    };
+    sign_out_of_mediux_api_mediux_account_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MediuxAccount"];
+                };
+            };
+        };
+    };
+    sign_in_to_mediux_api_mediux_account_sign_in_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MediuxAccount"];
+                };
+            };
+        };
+    };
+    reload_mediux_follows_api_mediux_follows_refresh_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Follows"];
                 };
             };
         };

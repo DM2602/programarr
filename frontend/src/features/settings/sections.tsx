@@ -1,10 +1,10 @@
 import { ArrowDownIcon, ArrowUpIcon, ClipboardDocumentIcon, TrashIcon } from "@heroicons/react/24/outline";
 import { useQueryClient } from "@tanstack/react-query";
-import { useRef, type FormEvent } from "react";
+import { useEffect, useRef, type FormEvent } from "react";
 import { Link } from "react-router";
 import { api, errorText, unwrap, type Schemas } from "../../api/client";
 import { useRunJob } from "../../api/jobs";
-import { useBackup } from "../../api/queries";
+import { useBackup, useMediuxAccount } from "../../api/queries";
 import { Button } from "../../components/Button";
 import { useDialogs } from "../../components/Dialogs";
 import { useToast } from "../../components/Toasts";
@@ -131,6 +131,66 @@ function BackupRows({ form }: { form: Form }) {
 }
 
 // -- Sources -----------------------------------------------------------------------------
+function MediuxAccount() {
+  const { data: account } = useMediuxAccount();
+  const queryClient = useQueryClient();
+  const toast = useToast();
+  const connected = account?.connected ?? false;
+  const waiting = Boolean(account?.pending);
+  const waited = useRef(waiting);
+  useEffect(() => {
+    // Signed in after waiting for the approval: the followed designers were read
+    if (waited.current && !waiting && connected) void queryClient.invalidateQueries({ queryKey: ["settings"] });
+    waited.current = waiting;
+  }, [waiting, connected, queryClient]);
+  const call = async (action: () => Promise<Schemas["MediuxAccount"]>) => {
+    try {
+      queryClient.setQueryData(["mediux-account"], await action());
+    } catch (error) {
+      toast.show(errorText(error), { kind: "error" });
+    }
+  };
+  const signIn = () => call(() => unwrap(api.POST("/api/mediux/account/sign-in")));
+  const signOut = () => call(() => unwrap(api.DELETE("/api/mediux/account")));
+  if (!account) return null;
+  const pending = account.pending;
+  const link = pending ? pending.verification_uri_complete || pending.verification_uri : "";
+  return (
+    <Row label="Account" hint="For the designers you follow and hide">
+      <div className="flex flex-wrap items-center gap-3" data-mediux-account={pending ? "pending" : connected ? "connected" : "signed-out"}>
+        {pending ? (
+          <>
+            <span>
+              Enter <code className="rounded bg-gray-800 px-1.5 py-0.5 font-mono text-base text-white" data-user-code>{pending.user_code}</code> at{" "}
+              <a href={link} target="_blank" rel="noreferrer" className="text-indigo-300 hover:underline">
+                {pending.verification_uri.replace(/^https?:\/\//, "")}
+              </a>
+            </span>
+            <Button size="sm" onClick={signOut} data-action="mediux-cancel">
+              Cancel
+            </Button>
+          </>
+        ) : connected ? (
+          <>
+            <span>Signed in as {account.username}</span>
+            <Button size="sm" onClick={signOut} data-action="mediux-sign-out">
+              Sign out
+            </Button>
+          </>
+        ) : (
+          <>
+            {account.needs_reconnect && <span className="text-yellow-300">MediUX ended the sign-in</span>}
+            <Button size="sm" onClick={signIn} data-action="mediux-sign-in">
+              {account.needs_reconnect ? "Sign in again" : "Sign in to MediUX"}
+            </Button>
+          </>
+        )}
+        {!pending && account.error && <span className="text-red-300">{account.error}</span>}
+      </div>
+    </Row>
+  );
+}
+
 export function SourcesSection({ view }: { view: View }) {
   const form = useSettingsForm(view.values);
   return (
@@ -145,6 +205,7 @@ export function SourcesSection({ view }: { view: View }) {
             { value: "optimized", label: "Optimized (smaller JPEGs)" },
           ]}
         />
+        <MediuxAccount />
         <TestButton what="mediux" label="Test connection" body={() => ({})} />
       </SettingsSection>
       <SettingsSection title="ThePosterDB" description="Downloads require an account.">
@@ -224,6 +285,17 @@ export function ServicesSection({ view }: { view: View }) {
 // -- Automation ------------------------------------------------------------------------------
 function Designers({ form, view }: { form: Form; view: View }) {
   const follows = view.follows;
+  const { data: account } = useMediuxAccount();
+  const queryClient = useQueryClient();
+  const toast = useToast();
+  const reload = async () => {
+    try {
+      const read = await unwrap(api.POST("/api/mediux/follows/refresh"));
+      queryClient.setQueryData(["settings"], (old: View | undefined) => (old ? { ...old, follows: read } : old));
+    } catch (error) {
+      toast.show(errorText(error), { kind: "error" });
+    }
+  };
   const designers = form.get("designers") as Designer[];
   const update = (list: Designer[]) => form.set("designers", list);
   const move = (index: number, by: number) => {
@@ -273,14 +345,21 @@ function Designers({ form, view }: { form: Form; view: View }) {
           Add designer
         </Button>
       </div>
-      {(follows.follow.length > 0 || follows.hide.length > 0) && (
+      {(follows.follow.length > 0 || follows.hide.length > 0 || account?.connected) && (
         <>
           <CheckRow form={form} name="use_mediux_follows" label="Include designers I follow on MediUX" hint="Ranked after the list above. Hidden designers are excluded." />
-          <p className="py-4 text-sm text-gray-400" data-follows>
-            {follows.follow.length ? `You follow ${follows.follow.join(", ")}.` : "You follow nobody on MediUX."}
-            {follows.hide.length ? ` Hidden: ${follows.hide.join(", ")}.` : ""}
-            {follows.at ? ` As of ${new Date(follows.at * 1000).toLocaleDateString()}.` : ""}
-          </p>
+          <div className="flex flex-wrap items-center gap-3 py-4">
+            <p className="text-sm text-gray-400" data-follows>
+              {follows.follow.length ? `You follow ${follows.follow.join(", ")}.` : "You follow nobody on MediUX."}
+              {follows.hide.length ? ` Hidden: ${follows.hide.join(", ")}.` : ""}
+              {follows.at ? ` As of ${new Date(follows.at * 1000).toLocaleDateString()}.` : ""}
+            </p>
+            {account?.connected && (
+              <Button size="sm" onClick={reload} data-action="reload-follows">
+                Reload from MediUX
+              </Button>
+            )}
+          </div>
         </>
       )}
     </SettingsSection>

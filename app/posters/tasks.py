@@ -12,7 +12,7 @@ from ..collections import sync as collection_sync
 from ..overlays import engine as overlays
 from .apply import Assignment
 from ..plex import Plex, PlexError
-from .sources import mediux
+from .sources import mediux, mediux_account
 from .sources.base import ImageRef, PosterSet, SourceError, parse_slot_id
 from ..util import event, prune_events
 
@@ -393,13 +393,26 @@ async def refresh_mediux_names() -> None:
         event("warning", "mediux", f"Cannot read MediUX' renamed designers: {exc}")
 
 
+async def refresh_mediux_follows() -> None:
+    """Signed in to MediUX: the designers the account follows and hides, read again (keeps the sign-in alive)."""
+    try:
+        await mediux_account.refresh_follows()
+    except SourceError as exc:
+        event("warning", "mediux", f"Cannot read followed designers: {exc}")
+
+
+async def refresh_mediux() -> None:
+    await refresh_mediux_names()
+    await refresh_mediux_follows()
+
+
 async def maintenance() -> dict:
     from ..flows import store as flows  # late imports: lists and flows depend on the media modules
     from ..lists import exclusions, runs
 
     prune_events(60)
     cache.prune()
-    await refresh_mediux_names()
+    await refresh_mediux()
     flows.prune()
     runs.prune()
     await exclusions.sync()  # both ways with Radarr and Sonarr, every six hours with the clean-up

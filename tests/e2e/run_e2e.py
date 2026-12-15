@@ -467,6 +467,28 @@ def run_browser(world, keep: bool, shots: Path | None) -> int:
         assert page.locator("text=Reload from MediUX").count() == 0
         steps.ok("MediUX without an account; followed designers as last read", page)
 
+        # 21c
+        from app.posters.sources import mediux_account
+        mediux_account.MIN_POLL = 0.2
+        world.mediux.relationships = [("follow", "willtong93"), ("follow", "designer-two"), ("hide", "hiddenguy")]
+        goto(page, "/settings/sources")
+        page.click("[data-action=mediux-sign-in]")
+        page.wait_for_selector("[data-mediux-account=pending] [data-user-code]")
+        code = page.inner_text("[data-user-code]")
+        assert world.mediux.approve() == code
+        page.wait_for_selector("[data-mediux-account=connected]")
+        assert "Signed in as dominik" in page.inner_text("[data-mediux-account]")
+        goto(page, "/settings/automation")
+        page.wait_for_selector("text=Reload from MediUX")
+        assert "You follow willtong93, designer-two." in page.inner_text("[data-follows]")
+        world.mediux.relationships.append(("follow", "designer-three"))
+        page.click("[data-action=reload-follows]")
+        page.wait_for_selector("[data-follows]:has-text('designer-three')")
+        goto(page, "/settings/sources")
+        page.click("[data-action=mediux-sign-out]")
+        page.wait_for_selector("[data-mediux-account=signed-out]")
+        steps.ok("Sign in to MediUX with a code; followed designers read live", page)
+
         # 22
         top10 = db.get().one("SELECT id, version FROM flows WHERE name='Netflix Switzerland'")
         goto(page, "/flows")
