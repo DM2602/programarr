@@ -15,7 +15,7 @@ You need Docker with Compose, a reachable Plex Media Server and Plex token, and 
 Programarr can write to. Radarr, Sonarr, Discord, and external poster and list providers are optional.
 
 Download the Compose and environment files into a new directory. The example uses the Programarr
-0.1.1 image from GitHub Container Registry for Linux on AMD64 and ARM64.
+0.1.2 image from GitHub Container Registry for Linux on AMD64 and ARM64.
 
 ```sh
 mkdir programarr
@@ -32,7 +32,7 @@ Edit `.env` before starting the service.
 | `PUID` and `PGID` | The user and group IDs that should own written posters. Choose IDs compatible with Plex, Radarr, and Sonarr and give them write access to the mount. The example uses `1000` for both and `UMASK=002`. |
 | `APP_PASSWORD` | A password for the web app. The app stays locked until a password is set or you explicitly configure proxy authentication. |
 | `PROGRAMARR_PORT` | The host port for the web app. The default is `8796`. |
-| `PROGRAMARR_IMAGE_TAG` | The image tag. The example pins `0.1.1`. Use `latest` to follow the newest stable release when you pull. |
+| `PROGRAMARR_IMAGE_TAG` | The image tag. The example pins `0.1.2`. Use `latest` to follow the newest stable release when you pull. |
 | `TZ` | The time zone for schedules, visibility dates, and status labels. The example uses `Europe/Zurich`. |
 
 See the complete settings in [`.env.example`](.env.example) and
