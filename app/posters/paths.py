@@ -193,18 +193,22 @@ def _named(place: Place, ext: str, naming: dict) -> Path:
     if place.kind == "season" and place.season is not None:
         n = place.season
         mode = naming.get("season", "root")
-        if n == 0 and mode == "root":
-            # The show-folder name Plex documents for specials.
-            return place.folder / f"season-specials-poster{ext}"
-        # Specials like every other season: "Season 00" folder, Season00.jpg.
-        if mode == "folder":
-            season_dir = _season_dir(place)
-            # No season folder (all episodes in the show folder): same name, one level up.
-            return (season_dir or place.folder) / f"Season{n:02d}{ext}"
-        if mode == "root_plain":
-            return place.folder / f"Season{n:02d}{ext}"
-        return place.folder / f"season{n:02d}-poster{ext}"
+        # No season folder (all episodes in the show folder): same name, one level up.
+        folder = (_season_dir(place) or place.folder) if mode == "folder" else place.folder
+        if n == 0:
+            # Plex reads specials as season-specials-poster, in the show folder or in "Season 00".
+            return folder / f"season-specials-poster{ext}"
+        if mode in ("folder", "root_plain"):
+            return folder / f"Season{n:02d}{ext}"
+        return folder / f"season{n:02d}-poster{ext}"
     raise PathError("Unknown poster slot")
+
+
+def renamed_specials(path: Path) -> Path | None:
+    """Season00.jpg, the specials name Programarr used until 0.1.1, as Plex reads it."""
+    if path.stem.lower() not in ("season00", "season0"):
+        return None
+    return path.with_name(f"season-specials-poster{path.suffix.lower()}")
 
 
 def _keep_ext(path: Path, ext: str) -> Path:

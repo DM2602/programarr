@@ -326,7 +326,7 @@ class FakePlex:
         if episode:
             folder = self.local(episode["file"]).parent
             if folder != root:
-                inner = ["season-specials-poster", "season00"] if n == 0 else [f"season{n:02d}", f"season{n}"]
+                inner = ["season-specials-poster"] if n == 0 else [f"season{n:02d}", f"season{n}"]
                 return self._first(folder, inner)
         return None
 
