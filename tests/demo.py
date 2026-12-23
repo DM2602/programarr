@@ -1,7 +1,7 @@
 """Run Programarr against simulated services: python -m tests.demo [--port 8796]
 
-Plex, MediUX, ThePosterDB, TMDB, fanart.tv, TVmaze, Discord, FlixPatrol, MDBList and
-Trakt are simulated in the same process. The media folders live under ./demo-data/media.
+Plex, MediUX, ThePosterDB, TMDB, fanart.tv, TVmaze, Discord, FlixPatrol, IMDb, Letterboxd,
+MDBList, Tautulli and Trakt are simulated in the same process. The media folders live under ./demo-data/media.
 """
 from __future__ import annotations
 
@@ -108,6 +108,7 @@ async def build(world) -> None:
     await build_collections(world)
     build_awards(world)
     await build_home(world)
+    build_history(world)
     await build_overlays(world)
 
 
@@ -376,6 +377,18 @@ def build_awards(world) -> None:
     awards.ceremony(emmys, "2024", "primetime emmy", {
         "outstanding drama series": (["tt2788316", "tt5875444"], ["tt2788316"]),
         "outstanding comedy series": (["tt11815682", "tt14452776"], ["tt11815682"])})
+
+
+def build_history(world) -> None:
+    """What was watched on the server, for Tautulli."""
+    keys = {item["title"]: int(key) for key, item in world.plex.items.items()}
+    for kind, title, users, plays, hours in (
+        ("movies", "Dune: Part Two", 4, 6, 14.5), ("movies", "The Grinch", 5, 9, 12.0), ("movies", "Oppenheimer", 2, 2, 5.8),
+        ("movies", "Arrival", 1, 1, 1.9), ("tv", "Severance", 3, 41, 33.2), ("tv", "The Bear", 4, 38, 19.0),
+        ("tv", "Slow Horses", 2, 12, 9.4)):
+        world.tautulli.watched(kind, keys[title], title, 2026, users=users, plays=plays, hours=hours,
+                               section=1 if kind == "movies" else 2)
+    world.tautulli.watched("movies", 990001, "Evening News", 2026, users=6, plays=80, hours=40, section=0, live=1)
 
 
 async def build_lists(world) -> None:

@@ -598,6 +598,7 @@ class SettingsValues(Model):
     trakt_api: str
     flixpatrol_base: str
     flixpatrol_delay: float
+    letterboxd_delay: float
     ratings_days: int
     runs_keep_days: int
     radarr_url: str
@@ -606,6 +607,8 @@ class SettingsValues(Model):
     sonarr_url: str
     sonarr_external_url: str
     sonarr_key: bool
+    tautulli_url: str
+    tautulli_key: bool
     queue_days: int
     franchise_posters: bool
     franchise_label: str

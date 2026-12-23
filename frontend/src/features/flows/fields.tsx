@@ -69,16 +69,17 @@ export function visible(field: NodeField, values: Values): boolean {
   return Object.entries(field.when).every(([key, allowed]) => allowed.includes(String(values[key] ?? "")));
 }
 
-/** Options or suggestions a field loads from Radarr, Sonarr, MDBList or the Plex libraries. */
+/** Options or suggestions a field loads from Radarr, Sonarr, MDBList or the Plex libraries (Tautulli counts by them too). */
 function useDynamic(dynamic: string | null | undefined): { options: Option[]; loading: boolean; error: string | null } {
   const [service, what] = (dynamic ?? "").split(".");
   const arr = service === "radarr" || service === "sonarr" ? service : null;
   const options = useArrOptions(arr ?? "radarr", !!arr);
   const lists = useMdblistLists(service === "mdblist");
-  const libraries = usePlexLibraries(dynamic === "plex.libraries");
+  const libraries = usePlexLibraries(what === "libraries");
   return useMemo(() => {
-    if (dynamic === "plex.libraries") {
+    if (what === "libraries") {
       const list = (libraries.data?.libraries ?? []).map((row) => ({ value: row.key, label: row.title }));
+      if (service === "tautulli") return { options: [{ value: "all", label: "All" }, ...list], loading: libraries.isPending, error: libraries.error?.message ?? null };
       const error = libraries.error?.message ?? (libraries.data && !list.length ? "No libraries selected (Settings › Plex)" : null);
       return { options: list, loading: libraries.isPending, error };
     }
@@ -104,7 +105,7 @@ function useDynamic(dynamic: string | null | undefined): { options: Option[]; lo
       return { options: list, loading: lists.isPending && lists.fetchStatus !== "idle", error: null };
     }
     return { options: [], loading: false, error: null };
-  }, [arr, what, dynamic, options.data, options.error, options.isPending, lists.data, lists.isPending, lists.fetchStatus, libraries.data, libraries.error, libraries.isPending]);
+  }, [arr, service, what, dynamic, options.data, options.error, options.isPending, lists.data, lists.isPending, lists.fetchStatus, libraries.data, libraries.error, libraries.isPending]);
 }
 
 function Label({ htmlFor, children }: { htmlFor?: string; children: string }) {
@@ -113,6 +114,10 @@ function Label({ htmlFor, children }: { htmlFor?: string; children: string }) {
       {children}
     </label>
   );
+}
+
+function Hint({ field }: { field: NodeField }) {
+  return field.hint ? <p className="mt-1 text-xs text-gray-400">{field.hint}</p> : null;
 }
 
 function Toggle({ field, value, onChange }: { field: NodeField; value: unknown; onChange: (value: unknown) => void }) {
@@ -192,6 +197,7 @@ function Tokens({ field, value, onChange }: { field: NodeField; value: unknown; 
         </datalist>
       </div>
       {dynamic.error && field.dynamic?.includes(".") && <p className="mt-1 text-xs text-yellow-200">{dynamic.error}</p>}
+      <Hint field={field} />
     </div>
   );
 }
@@ -289,6 +295,7 @@ export function ConfigField({ field, value, onChange }: { field: NodeField; valu
           data-field={field.key}
           onChange={(event) => onChange(event.target.value === "" ? null : Number(event.target.value))}
         />
+        <Hint field={field} />
       </div>
     );
   }
@@ -304,7 +311,7 @@ export function ConfigField({ field, value, onChange }: { field: NodeField; valu
           data-field={field.key}
           onChange={(event) => onChange(event.target.value)}
         />
-        {field.hint && <p className="mt-1 text-xs text-gray-400">{field.hint}</p>}
+        <Hint field={field} />
       </div>
     );
   }
@@ -329,7 +336,7 @@ export function ConfigField({ field, value, onChange }: { field: NodeField; valu
           ))}
         </datalist>
       )}
-      {field.hint && <p className="mt-1 text-xs text-gray-400">{field.hint}</p>}
+      <Hint field={field} />
     </div>
   );
 }

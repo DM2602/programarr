@@ -68,6 +68,10 @@ DEFAULTS: dict[str, Any] = {
     "trakt_api": "https://api.trakt.tv",
     "flixpatrol_base": "https://flixpatrol.com",
     "flixpatrol_delay": 1.0,
+    "imdb_api": "https://api.graphql.imdb.com/",
+    "imdb_hashes": "https://raw.githubusercontent.com/Kometa-Team/IMDb-Hash/master",  # names of IMDb's stored queries
+    "letterboxd_base": "https://letterboxd.com",
+    "letterboxd_delay": 1.0,
     "ratings_days": 7,
     "runs_keep_days": 60,
     # Radarr and Sonarr (links now, flow outputs in phase 3)
@@ -77,6 +81,9 @@ DEFAULTS: dict[str, Any] = {
     "sonarr_url": "",
     "sonarr_external_url": "",
     "sonarr_key": "",
+    # Tautulli (what was watched, a list source)
+    "tautulli_url": "",
+    "tautulli_key": "",
     # Collections
     "queue_days": 30,  # titles in Radarr or Sonarr wait this long for Plex, 0 = no limit
     "franchise_posters": True,  # posters drawn here for Plex' franchises (with automation on, right away)
@@ -126,10 +133,12 @@ SECRETS = {
     "trakt_client_id",
     "radarr_key",
     "sonarr_key",
+    "tautulli_key",
 }
 
 INTERNAL = {"naming_detected", "mediux_follows", "mediux_account", "last_sync", "last_set_check", "last_folder_check", "tpdb_cookies",
-            "discord_avatar_for", "franchise_libraries", "awards_url", "last_schedule_check", "overlay_day"}
+            "discord_avatar_for", "franchise_libraries", "awards_url", "imdb_api", "imdb_hashes", "letterboxd_base",
+            "last_schedule_check", "overlay_day"}
 
 _cache: dict[str, Any] | None = None
 

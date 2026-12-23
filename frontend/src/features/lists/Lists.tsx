@@ -4,10 +4,11 @@ import { api, unwrap, type Schemas } from "../../api/client";
 import { useRunJob } from "../../api/jobs";
 import { useListSources, useRuns } from "../../api/queries";
 import { Button } from "../../components/Button";
-import { Segmented } from "../../components/Controls";
+import { Segmented, SelectField } from "../../components/Controls";
 import { Badge, Card, Empty, Loading, Notice, PageHeader, Section, Spinner } from "../../components/ui";
 import { timeAgo } from "../../lib/format";
 import { useTitle } from "../../lib/useTitle";
+import { ConfigField, fieldDefaults, visible } from "../flows/fields";
 import { SOURCE_LABELS, type RunBrief } from "./common";
 
 type Source = Schemas["ListSource"];
@@ -16,21 +17,15 @@ type Values = Record<string, unknown>;
 
 const LAST_SOURCE = "programarr.lists.source";
 
-function defaults(source: Source): Values {
-  return Object.fromEntries(source.fields.map((field) => [field.key, field.default ?? (field.type === "multi" ? [] : "")]));
-}
-
-function visible(field: Field, values: Values): boolean {
-  if (!field.when) return true;
-  return Object.entries(field.when).every(([key, allowed]) => allowed.includes(String(values[key])));
-}
-
 function settingsLink(message: string): string {
+  if (message.includes("Settings › Services")) return "/settings/services";
   return message.includes("Settings › Sources") ? "/settings/sources" : "/settings/lists";
 }
 
 function FieldInput({ field, value, onChange }: { field: Field; value: unknown; onChange: (value: unknown) => void }) {
   const id = useId();
+  if (field.type === "tokens" || field.type === "bool" || field.dynamic) return <ConfigField field={field} value={value} onChange={onChange} />;
+  const hint = field.hint ? <p className="mt-1 text-xs text-gray-400">{field.hint}</p> : null;
   const label = (
     <label htmlFor={id} className="mb-1 block text-xs font-semibold text-gray-400">
       {field.label}
@@ -91,6 +86,7 @@ function FieldInput({ field, value, onChange }: { field: Field; value: unknown; 
           value={value === null || value === undefined ? "" : String(value)}
           onChange={(event) => onChange(event.target.value === "" ? "" : Number(event.target.value))}
         />
+        {hint}
       </div>
     );
   }
@@ -115,6 +111,7 @@ function FieldInput({ field, value, onChange }: { field: Field; value: unknown; 
           ))}
         </datalist>
       )}
+      {hint}
     </div>
   );
 }
@@ -127,11 +124,11 @@ function PreviewForm({ sources }: { sources: Source[] }) {
     return sources.some((source) => source.key === stored) ? stored! : sources[0].key;
   });
   const source = sources.find((entry) => entry.key === sourceKey) ?? sources[0];
-  const [values, setValues] = useState<Values>(() => defaults(source));
+  const [values, setValues] = useState<Values>(() => fieldDefaults(source.fields));
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    setValues(defaults(source));
+    setValues(fieldDefaults(source.fields));
     try {
       window.localStorage.setItem(LAST_SOURCE, source.key);
     } catch {
@@ -140,6 +137,7 @@ function PreviewForm({ sources }: { sources: Source[] }) {
   }, [source]);
 
   const fields = useMemo(() => source.fields.filter((field) => visible(field, values)), [source, values]);
+  const choices = sources.map((entry) => ({ value: entry.key, label: entry.label }));
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -153,7 +151,12 @@ function PreviewForm({ sources }: { sources: Source[] }) {
   return (
     <Card className="p-5">
       <form onSubmit={submit} data-preview-form>
-        <Segmented label="Source" value={source.key} onChange={setSourceKey} options={sources.map((entry) => ({ value: entry.key, label: entry.label }))} />
+        <div className="hidden md:block">
+          <Segmented label="Source" value={source.key} onChange={setSourceKey} options={choices} />
+        </div>
+        <div className="md:hidden">
+          <SelectField label="Source" value={source.key} onChange={setSourceKey} options={choices} />
+        </div>
         {source.missing ? (
           <div className="mt-5">
             <Notice>

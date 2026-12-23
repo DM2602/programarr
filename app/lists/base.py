@@ -174,6 +174,10 @@ class Adapter:
     async def fetch(self, params: dict) -> Fetched:
         raise NotImplementedError
 
+    async def identify(self, entry: RawEntry) -> bool:
+        """Look up the IDs of an entry whose title and year leave the match open; True when some were found."""
+        return False
+
     def info(self) -> dict:
         return {
             "key": self.key,

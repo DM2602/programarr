@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import time
+from collections.abc import Callable
 from urllib.parse import urlsplit
 
 import httpx
@@ -27,8 +28,10 @@ def _lock(host: str) -> asyncio.Lock:
     return lock
 
 
-async def page(url: str, delay: float, name: str) -> str:
-    """HTML of a page, one request at a time per host with a pause in between."""
+async def page(url: str, delay: float, name: str, refused: Callable[[int, str], str | None] | None = None) -> str:
+    """HTML of a page, one request at a time per host with a pause in between. refused recognises the
+    site's own no (a private list) by status and page, and says it in words: that is no Cloudflare check,
+    although the page may carry its script."""
     host = urlsplit(url).hostname or ""
     async with _lock(host):
         wait = _last.get(host, 0.0) + max(0.0, delay) - time.monotonic()
@@ -36,10 +39,12 @@ async def page(url: str, delay: float, name: str) -> str:
             await asyncio.sleep(wait)
         try:
             status, text = await _direct(url, host)
-            if http.is_challenge(status, text):
-                status, text = await _flaresolverr(url, host, name)
+            if not (refused and refused(status, text)) and http.is_challenge(status, text):
+                status, text = await _flaresolverr(url, host, name, refused)
         finally:
             _last[host] = time.monotonic()
+    if refused and (message := refused(status, text)):
+        raise SourceError(message)
     if status == 404:
         raise NotFound(f"{name}: page not found ({urlsplit(url).path})")
     if status >= 400:
@@ -62,7 +67,8 @@ async def _direct(url: str, host: str) -> tuple[int, str]:
     return response.status_code, response.text
 
 
-async def _flaresolverr(url: str, host: str, name: str) -> tuple[int, str]:
+async def _flaresolverr(url: str, host: str, name: str,
+                        refused: Callable[[int, str], str | None] | None = None) -> tuple[int, str]:
     endpoint = (settings.get("flaresolverr_url") or "").rstrip("/")
     if not endpoint:
         raise SourceError(f"{name} shows a Cloudflare check. Set up FlareSolverr under Settings › Sources.")
@@ -81,7 +87,7 @@ async def _flaresolverr(url: str, host: str, name: str) -> tuple[int, str]:
         _clearance[host] = (cookies, solution.get("userAgent") or http.BROWSER_UA)
     text = solution.get("response") or ""
     status = int(solution.get("status") or 200)
-    if http.is_challenge(status, text):
+    if not (refused and refused(status, text)) and http.is_challenge(status, text):
         raise SourceError(f"{name} still shows a Cloudflare check")
     return status, text
 

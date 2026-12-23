@@ -180,7 +180,7 @@ def run_browser(world, keep: bool, shots: Path | None) -> int:
         page.keyboard.press("Escape")
         page.wait_for_selector(".picker", state="detached")
         kinds.get_by_text("All", exact=True).click()
-        assert views.count() == 0
+        views.wait_for(state="detached")
         kinds.get_by_text("Shows", exact=True).click()
         page.wait_for_selector(".title-card")
         assert views.get_by_text("Shows", exact=True).get_attribute("aria-pressed") == "true"
@@ -1001,7 +1001,104 @@ def run_browser(world, keep: bool, shots: Path | None) -> int:
         assert movies["Oppenheimer"] == "NEW RELEASE"
         steps.ok("Status band: Sonarr's dates on the show posters, in German with dates as numbers; a new release", page)
 
-        # 38
+        # 39
+        goto(page, "/settings/services")
+        page.click("[data-test=tautulli]")
+        page.wait_for_selector("[data-result=tautulli][data-ok=true]")
+        assert "Connected to Tautulli 2.19.2" in page.inner_text("[data-result=tautulli]")
+        goto(page, "/settings/lists")
+        page.fill("input[name=letterboxd_delay]", "0.25")
+        page.click("[data-action=save]")
+        page.wait_for_selector("[data-result=save][data-ok=true]")
+        assert settings.get("letterboxd_delay") == 0.25
+        settings.set("letterboxd_delay", 0)
+        steps.ok("Tautulli connected, delay between Letterboxd's pages saved", page)
+
+        # 40
+        def preview(source: str) -> list[str]:
+            """Starts the preview; the titles it read, in order."""
+            page.click("[data-action=preview]")
+            page.wait_for_url(re.compile(r"/lists/runs/\d+$"), timeout=30000)
+            page.wait_for_selector(".entry")
+            assert db.get().scalar("SELECT source FROM parser_runs ORDER BY id DESC LIMIT 1") == source
+            return [db.get().scalar("SELECT raw_title FROM parser_entries WHERE run_id=? AND position=?",
+                                    (int(page.url.rsplit("/", 1)[1]), n + 1)) for n in range(page.locator(".entry").count())]
+
+        form = page.locator("[data-preview-form]")
+        goto(page, "/lists")
+        form.locator("button:has-text('IMDb')").click()
+        assert form.locator("select[name=chart] option").all_inner_texts() == [
+            "Top 250 movies", "Top 250 TV shows", "Most popular movies", "Most popular TV shows", "User list or watchlist",
+            "Advanced search", "Keywords"]
+        form.locator("select[name=chart]").select_option("keywords")
+        form.locator("input[data-field=keywords]").fill("christmas")
+        form.locator("input[data-field=keywords]").press("Enter")
+        form.locator("select[name=type]").select_option("both")
+        steps.ok("IMDb keywords in the form", page)
+        assert preview("imdb") == ["Heartland", "Black Doves", "The Grinch"]
+        assert "IMDb movies and shows with christmas" in page.inner_text("h1")
+        assert page.locator(".entry .source-link").first.get_attribute("href") == "https://www.imdb.com/title/tt9000003/"
+        assert page.locator(".entry .source-link").first.inner_text().strip() == "IMDb"
+        steps.ok("IMDb keywords: movies and shows by popularity", page)
+
+        # 41
+        goto(page, "/lists")
+        form.locator("button:has-text('Letterboxd')").click()
+        form.locator("select[name=chart]").select_option("diary")
+        form.locator("input[name=user]").fill("https://letterboxd.com/dominik/")
+        assert preview("letterboxd") == ["Lupin", "Steps", "The Grinch"]
+        assert "2026-12-19" in page.locator(".entry").first.locator(".source-stats").inner_text()
+        steps.ok("Letterboxd: what a member watched last", page)
+
+        # 42
+        goto(page, "/lists")
+        form.locator("button:has-text('Tautulli')").click()
+        library = form.locator("select[data-field=library]")
+        library.locator("option[value='1']").wait_for(state="attached")
+        assert library.input_value() == "all" and library.locator("option").first.inner_text() == "All"
+        library.select_option("1")
+        assert preview("tautulli") == ["The Grinch", "Dune: Part Two", "Oppenheimer", "Arrival"]
+        first = page.locator(".entry").first
+        assert " ".join(first.locator(".source-stats").inner_text().split()) == "5 viewers 9 plays"
+        assert first.locator("a:has-text('In Plex')").count() == 1
+        steps.ok("Tautulli: most popular movies of one library, without live TV", page)
+
+        # 42b
+        goto(page, "/flows")
+        page.click("[data-action=new-flow]")
+        page.fill("[role=dialog] input", "Popular here")
+        page.click("[role=dialog] button[type=submit]")
+        page.wait_for_url(re.compile(r".*/flows/\d+$"))
+        page.click("[data-add-menu=source]")
+        page.wait_for_selector(".add-menu [data-add=letterboxd]")
+        assert [node.get_attribute("data-add") for node in page.locator(".add-menu [data-add]").all()] == [
+            "flixpatrol", "imdb", "letterboxd", "mdblist", "tautulli", "tmdb", "trakt", "awards", "plex_library"]
+        steps.ok("Sources for a flow", page)
+        page.click(".add-menu [data-add=tautulli]")
+        panel = page.locator("[data-panel=tautulli1]")
+        panel.locator("select[data-field=library] option[value='1']").wait_for(state="attached")
+        panel.locator("select[data-field=chart]").select_option("watched")
+        panel.locator("select[data-field=by]").select_option("duration")
+        page.click("[data-action=close-panel]")
+        page.click("[data-add-menu=output]")
+        page.click(".add-menu [data-add=collection]")
+        panel = page.locator("[data-panel=collection1]")
+        panel.locator("select[data-field=library]").select_option("1")
+        panel.locator("input[data-field=name]").fill("{list}")
+        page.click("[data-action=close-panel]")
+        page.wait_for_selector("[data-checks='2']")  # both nodes want a connection
+        drag(page, page.locator("[data-node=tautulli1] .react-flow__handle.source"),
+             page.locator("[data-node=collection1] .react-flow__handle.target"))
+        page.wait_for_selector("[data-checks=ok]")
+        page.click("[data-action=save]")
+        page.wait_for_selector("text=Unsaved", state="detached")
+        page.click("[data-action=dry-run]")
+        page.wait_for_url(re.compile(r".*/flows/runs/\d+$"))
+        page.wait_for_selector(".output-card [data-output=collection1]")
+        assert "Most watched" in page.inner_text(".output-card")
+        steps.ok("Flow from Tautulli to a collection, dry run", page)
+
+        # 43
         visited: set[str] = set()
         for path in MAIN_PAGES:
             goto(page, path)
@@ -1018,7 +1115,7 @@ def run_browser(world, keep: bool, shots: Path | None) -> int:
                 assert not broken, (target, broken)
         steps.ok(f"All links of the main pages work ({len(visited)} pages)", page)
 
-        # 43
+        # 44
         from app import config
 
         config.APP_AUTH = ""  # no password and sign-in not switched off: locked

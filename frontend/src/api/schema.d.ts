@@ -5410,6 +5410,8 @@ export interface components {
             flixpatrol_base: string;
             /** Flixpatrol Delay */
             flixpatrol_delay: number;
+            /** Letterboxd Delay */
+            letterboxd_delay: number;
             /** Ratings Days */
             ratings_days: number;
             /** Runs Keep Days */
@@ -5426,6 +5428,10 @@ export interface components {
             sonarr_external_url: string;
             /** Sonarr Key */
             sonarr_key: boolean;
+            /** Tautulli Url */
+            tautulli_url: string;
+            /** Tautulli Key */
+            tautulli_key: boolean;
             /** Queue Days */
             queue_days: number;
             /** Franchise Posters */

@@ -247,6 +247,9 @@ export function ListsSection({ view }: { view: View }) {
       <SettingsSection title="FlixPatrol" description={<>Cloudflare checks go through FlareSolverr (<Link to="/settings/sources" className="underline underline-offset-2">Sources</Link>).</>}>
         <NumberField form={form} name="flixpatrol_delay" label="Delay between page loads" hint="Seconds" min={0} max={10} step={0.25} />
       </SettingsSection>
+      <SettingsSection title="Letterboxd" description={<>Cloudflare checks go through FlareSolverr (<Link to="/settings/sources" className="underline underline-offset-2">Sources</Link>).</>}>
+        <NumberField form={form} name="letterboxd_delay" label="Delay between page loads" hint="Seconds" min={0} max={10} step={0.25} />
+      </SettingsSection>
       <SettingsSection title="Matching">
         <NumberField form={form} name="ratings_days" label="Refresh ratings after" hint="Days" min={1} max={90} />
         <NumberField form={form} name="runs_keep_days" label="Keep previews and flow runs" hint="Days. The last run of each list and flow is kept." min={1} max={365} />
@@ -273,6 +276,11 @@ export function ServicesSection({ view }: { view: View }) {
     <SettingsForm form={form}>
       <ArrSettings form={form} service="radarr" label="Radarr" port={7878} />
       <ArrSettings form={form} service="sonarr" label="Sonarr" port={8989} />
+      <SettingsSection title="Tautulli">
+        <TextField form={form} name="tautulli_url" label="Address" hint="How this container reaches it, with port" placeholder="http://192.168.1.10:8181" type="url" />
+        <SecretField form={form} name="tautulli_key" label="API key" hint="Tautulli › Settings › Web Interface" />
+        <TestButton what="tautulli" label="Test connection" body={() => ({ value: typed(form, "tautulli_key"), extra: (form.get("tautulli_url") as string) || null })} />
+      </SettingsSection>
       <SettingsSection title="Collections">
         <NumberField form={form} name="queue_days" label="Keep titles queued for" hint="Days, 0 = no limit" min={0} max={3650} />
         <CheckRow form={form} name="franchise_posters" label="Franchise posters" hint="For the movie series Plex collects itself" />

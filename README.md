@@ -62,7 +62,9 @@ docker compose up -d
 | MediUX and ThePosterDB | Poster sets and designer preferences. MediUX sets are public and need no account; signed in to MediUX with a code, the designers you follow and hide there count too. ThePosterDB downloads need an account. Shows that Plex knows only by TVDB ID need a TMDB key to find their MediUX sets. | **Settings › Sources** |
 | TMDB, fanart.tv, and TVmaze | Individual online posters and show metadata. TMDB also provides title matching, charts, and franchise backgrounds. TMDB and fanart.tv take API keys. TVmaze requires no key. | **Settings › Sources** |
 | MDBList and Trakt | Read and maintain MDBList lists, fetch ratings, and compare flow outputs. Trakt charts and lists use a Trakt client ID. | **Settings › Lists** |
+| IMDb and Letterboxd | Charts, public lists and watchlists, IMDb searches and keywords, and what a Letterboxd member watched or liked. No account or key. FlareSolverr (**Settings › Sources**) helps when Letterboxd shows a Cloudflare check. | **Settings › Lists** |
 | Radarr and Sonarr | Flow outputs, import-list exclusions, collection queues, and release or episode status. Enter the service addresses and API keys. Flow outputs require Sonarr v4 for TV. | **Settings › Services** |
+| Tautulli | Lists of what most people watched on your server and what was watched most. Enter the address and API key. | **Settings › Services** |
 | Discord | Notifications for selected events, including poster changes, review items, flow results, and collection arrivals. | **Settings › Notifications** |
 
 ### Remote access and webhooks
@@ -134,10 +136,28 @@ apply them automatically. Scheduled linked-set checks pause while automation is 
 
 ### Preview lists and correct matches
 
-Open **Lists › Lists** to preview FlixPatrol, MDBList, TMDB, Trakt, or Awards. Programarr resolves entries
-against TMDB and records the results. For FlixPatrol, it tries an exact title and year, then allows a
-one-year difference, then searches by title alone. TMDB alternative titles count. Use **Match log** to
-review candidates and fix or skip entries. Those decisions carry forward to future runs.
+Open **Lists › Lists** to preview FlixPatrol, IMDb, Letterboxd, MDBList, Tautulli, TMDB, Trakt, or Awards.
+All of them are also sources for flows. Programarr resolves entries against TMDB and records the results.
+Where a source has no IDs, it tries an exact title and year, then allows a one-year difference, then
+searches by title alone. TMDB alternative titles count. Use **Match log** to review candidates and fix or
+skip entries. Those decisions carry forward to future runs.
+
+**IMDb** reads the Top 250 and most popular charts, public lists and watchlists by their address, advanced
+searches, and titles by keyword. For a search, set the filters on
+[imdb.com](https://www.imdb.com/search/title/) and paste the address of the results. Programarr names any
+filter it cannot use instead of ignoring it. Episodes, games, and podcasts are left out, and watchlists
+start with the newest title.
+
+**Letterboxd** reads popular and highest rated films, public lists by their address, and a member's
+watchlist, recently watched, watched, and liked films. A list address can include a sort order or filter,
+and short `boxd.it` addresses work too. Letterboxd's pages give a title and year. When these leave a match
+open, Programarr opens the film's page once to get its TMDB ID.
+
+**Tautulli** ranks titles by viewers (**Most popular**) or by plays or watch time (**Most watched**) over
+the days you choose, in all libraries or in one. Live TV is left out.
+
+IMDb and Letterboxd offer no open API. Programarr reads what their websites load, so a change there can
+interrupt these lists until an update.
 
 MDBList order is preserved, and the list-position filter ranks movies and shows separately in mixed lists.
 Programarr requests ratings in batches of up to 100. When MDBList requires individual requests, Programarr

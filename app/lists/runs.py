@@ -11,11 +11,15 @@ from ..util import event
 from .awards import Awards
 from .base import Adapter, RawEntry, SourceError
 from .flixpatrol import FlixPatrol
+from .imdb import Imdb
+from .letterboxd import Letterboxd
 from .mdblist import Mdblist
+from .tautulli import Tautulli
 from .tmdb import Tmdb
 from .trakt import Trakt
 
-ADAPTERS: dict[str, Adapter] = {adapter.key: adapter for adapter in (FlixPatrol(), Mdblist(), Tmdb(), Trakt(), Awards())}
+ADAPTERS: dict[str, Adapter] = {adapter.key: adapter for adapter in (
+    FlixPatrol(), Imdb(), Letterboxd(), Mdblist(), Tautulli(), Tmdb(), Trakt(), Awards())}
 STATUSES = ("matched", "uncertain", "failed", "excluded")
 OPEN = ("uncertain", "failed")
 PAGE = 50
@@ -57,9 +61,17 @@ async def preview(source: str, params: dict, flow_run_id: int | None = None) -> 
             label = chosen.describe(params)
             database.update("parser_runs", "id", run_id, {"label": label})
         rows = []
+        unanswered = None  # why the source tells no more IDs
         for index, entry in enumerate(fetched.entries):
             jobs.progress(index, len(fetched.entries), f"Matching {entry.title}")
             fp, match = await normalize.resolve(source, entry)
+            if match.open and not unanswered:
+                try:
+                    if await chosen.identify(entry):
+                        fp, match = await normalize.resolve(source, entry)
+                except SourceError as exc:
+                    unanswered = str(exc)
+                    notes.append(unanswered)
             rows.append((run_id, entry.position, entry.title, entry.year, entry.kind, db.dumps(entry.ids),
                          entry.url, db.dumps(entry.extra), fp, match.method, match.media_id, match.status,
                          match.score, db.dumps(match.candidates), match.error))
@@ -88,7 +100,7 @@ async def preview(source: str, params: dict, flow_run_id: int | None = None) -> 
         _finish(run_id, "error", error="Cancelled" if isinstance(exc, jobs.Cancelled) else f"Error: {exc}")
         raise
     # What the run could not read: an output that removes titles must not take this for the whole list.
-    gaps = [] if fetched.complete else list(fetched.notes)
+    gaps = ([] if fetched.complete else list(fetched.notes)) + ([unanswered] if unanswered else [])
     tmdb_errors = sum(1 for row in rows if row[9] == "error")
     if tmdb_errors:
         notes.append(f"TMDB could not answer for {tmdb_errors} of {len(rows)} titles")

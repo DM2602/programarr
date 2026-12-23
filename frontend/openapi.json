@@ -15347,6 +15347,10 @@
             "type": "number",
             "title": "Flixpatrol Delay"
           },
+          "letterboxd_delay": {
+            "type": "number",
+            "title": "Letterboxd Delay"
+          },
           "ratings_days": {
             "type": "integer",
             "title": "Ratings Days"
@@ -15378,6 +15382,14 @@
           "sonarr_key": {
             "type": "boolean",
             "title": "Sonarr Key"
+          },
+          "tautulli_url": {
+            "type": "string",
+            "title": "Tautulli Url"
+          },
+          "tautulli_key": {
+            "type": "boolean",
+            "title": "Tautulli Key"
           },
           "queue_days": {
             "type": "integer",
@@ -15518,6 +15530,7 @@
           "trakt_api",
           "flixpatrol_base",
           "flixpatrol_delay",
+          "letterboxd_delay",
           "ratings_days",
           "runs_keep_days",
           "radarr_url",
@@ -15526,6 +15539,8 @@
           "sonarr_url",
           "sonarr_external_url",
           "sonarr_key",
+          "tautulli_url",
+          "tautulli_key",
           "queue_days",
           "franchise_posters",
           "franchise_label",

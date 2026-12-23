@@ -15,7 +15,7 @@ from ..flows import schedule as schedules
 from ..flows import store as flow_store
 from ..lists import exclusions as exclusion_sync
 from ..lists import runs as list_runs
-from ..lists import trakt
+from ..lists import tautulli, trakt
 from ..media import mdblist
 from ..posters.sources import fanart, mediux, mediux_account, tmdb, tpdb
 from ..posters.sources.base import SourceError
@@ -148,7 +148,7 @@ async def log(level: str = ""):
 EDITABLE = {key for key in settings.DEFAULTS if key not in settings.INTERNAL} - {"hook_token", "setup_done"}
 URL_KEYS = ("plex_url", "mediux_api", "mediux_site", "tpdb_base", "flaresolverr_url", "base_url", "tmdb_api",
             "tmdb_image", "fanart_api", "tvmaze_api", "mdblist_api", "trakt_api", "flixpatrol_base",
-            "radarr_url", "radarr_external_url", "sonarr_url", "sonarr_external_url")
+            "radarr_url", "radarr_external_url", "sonarr_url", "sonarr_external_url", "tautulli_url")
 CHOICES = {
     "naming_movie": ("auto", "poster", "file"),
     "naming_show": ("auto", "poster", "show", "folder"),
@@ -165,6 +165,7 @@ RANGES: dict[str, tuple[float, float]] = {
     "archive_keep": (0, 1000), "tpdb_pages": (1, 20), "ratings_days": (1, 365), "runs_keep_days": (1, 3650),
     "queue_days": (0, 3650), "poll_minutes": (1, 1440), "folder_check_hours": (0, 720),
     "set_check_hours": (0, 720), "wait_max_days": (0, 3650), "tpdb_delay": (0, 60), "flixpatrol_delay": (0, 60),
+    "letterboxd_delay": (0, 60),
 }
 
 
@@ -394,6 +395,8 @@ async def test_connection(what: str, body: TestBody):
         if what in ("radarr", "sonarr"):
             message = await arr.test(what, url=body.extra or None, key=body.value or None)
             return {"ok": True, "message": message}
+        if what == "tautulli":
+            return {"ok": True, "message": await tautulli.test(url=body.extra or None, key=body.value or None)}
         if what == "discord":
             ok = await notify.send("test", "Programarr is connected", "This is how Programarr messages look.",
                                    webhook=body.value or None)
