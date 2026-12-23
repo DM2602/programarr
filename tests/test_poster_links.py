@@ -57,20 +57,22 @@ async def test_check_set_repairs_an_old_empty_movie_link(world):
     assert (await tasks.check_one(key))["applied"] == 0 and path.read_bytes() == chosen
 
 
-def test_season_rows_filter_show_status_independently(world, client):
+def test_show_status_filters_shows_with_and_without_their_seasons(world, client):
     show, _ = setup_library(world, client)
-    url = "/api/library?type=show&seasons=true&status=unlinked&show_status="
+    url = "/api/library?type=show&status=unlinked&show_status="
     for state in ("ended", "running", None):
         db.get().update("items", "key", show, {"show_status": state})
         for choice in ("ended", "running", "unknown"):
-            data = client.get(url + choice).json()
-            if choice == (state or "unknown"):
-                assert data["total"] == 1 and data["cards"][0]["show_status"] == state
-                assert len(data["cards"][0]["seasons"]) == 2
-            else:
-                assert data["total"] == 0
-    assert client.get("/api/library?type=show&show_status=ended").json()["total"] == 1
+            for seasons in (None, 2):
+                data = client.get(url + choice + ("&seasons=true" if seasons else "")).json()
+                if choice == (state or "unknown"):
+                    assert data["total"] == 1 and data["cards"][0]["show_status"] == state
+                    assert len(data["cards"][0]["seasons"] or []) == (seasons or 0)
+                else:
+                    assert data["total"] == 0
+    # Movies have no status: with them in the list it does not count.
     assert client.get("/api/library?show_status=ended").json()["total"] == 2
+    assert client.get("/api/library?type=movie&show_status=ended").json()["total"] == 1
 
 
 def test_linked_tpdb_set_is_first_complete_and_preserves_variants(world, client):

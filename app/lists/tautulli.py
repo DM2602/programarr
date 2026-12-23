@@ -7,7 +7,8 @@ import httpx
 
 from .. import db, http, settings
 from ..plex import Plex, PlexError, parse_guids, year_of
-from .base import Adapter, Fetched, Field, RawEntry, SourceError, int_or_none
+from .base import Fetched, Field, RawEntry, SourceError, int_or_none
+from .watched import Watched, form
 
 EXTRA_ROWS = 25  # asked for on top: live TV is on Tautulli's lists too and gets left out
 
@@ -52,55 +53,20 @@ async def test(url: str | None = None, key: str | None = None) -> str:
     return f"Connected to Tautulli {str(version or '').removeprefix('v')}".rstrip()
 
 
-class Tautulli(Adapter):
+class Tautulli(Watched):
     key = "tautulli"
     label = "Tautulli"
-    fields: ClassVar[list[Field]] = [
-        Field("chart", "List", "select", options=[("popular", "Most popular"), ("watched", "Most watched")],
-              default="popular"),
-        Field("type", "Type", "select", options=[("movies", "Movies"), ("shows", "Shows")], default="movies"),
-        Field("by", "Rank by", "select", options=[("plays", "Plays"), ("duration", "Watch time")], default="plays",
-              when={"chart": ["watched"]}),
-        Field("days", "Days", "number", default=30, min=1, max=3650),
-        Field("library", "Library", "select", default="all", dynamic="tautulli.libraries"),
-        Field("limit", "Titles", "number", default=20, min=1, max=250),
-    ]
+    fields: ClassVar[list[Field]] = form("tautulli", 3650)
 
     def missing(self) -> str | None:
         return None if configured() else "Set up Tautulli under Settings › Services"
-
-    @staticmethod
-    def _library(params: dict) -> dict | None:
-        """The library behind the choice; Tautulli counts by Plex' library number."""
-        return db.get().one("SELECT key, title, type FROM libraries WHERE key=?", (params["library"],))
-
-    def clean(self, params: dict) -> dict:
-        clean = super().clean(params)
-        if clean["chart"] != "watched":
-            clean["by"] = "plays"
-        if clean["library"] != "all":
-            library = self._library(clean)
-            if library is None:
-                raise SourceError("Library: select one of the libraries under Settings › Plex")
-            if library["type"] != ("movie" if clean["type"] == "movies" else "show"):
-                raise SourceError(f"Library: {library['title']} has no {clean['type']}")
-        return clean
-
-    def describe(self, params: dict) -> str:
-        what = "most popular" if params["chart"] == "popular" else "most watched"
-        days = "1 day" if params["days"] == 1 else f"{params['days']} days"
-        library = self._library(params) if params["library"] != "all" else None
-        return f"Tautulli {what} {params['type']} – {days}" + (f", {library['title']}" if library else "")
-
-    def name(self, params: dict) -> str:
-        return "Most popular" if params["chart"] == "popular" else "Most watched"
 
     async def fetch(self, params: dict) -> Fetched:
         stat = f"{'popular' if params['chart'] == 'popular' else 'top'}_{'movies' if params['type'] == 'movies' else 'tv'}"
         data = await call("get_home_stats", {
             "stat_id": stat, "time_range": params["days"], "stats_type": params["by"],
             "stats_count": params["limit"] + EXTRA_ROWS,
-            "section_id": None if params["library"] == "all" else params["library"],
+            "section_id": None if params["library"] == "all" else params["library"],  # Plex' number for it
         })
         cards = [card for card in (data if isinstance(data, list) else [data]) if isinstance(card, dict)]
         card = next((card for card in cards if card.get("stat_id") == stat), None)

@@ -154,23 +154,23 @@ async def _run_output(collection_id: int, titles: list[Title], arr_titles: dict[
         if title.media_id in in_library:
             row.update(state="in_plex", item_key=in_library[title.media_id])
             if row["item_key"] in in_collection:
-                outcome.put(title.media_id, "present", "In the collection")
+                outcome.put(title.media_id, "present")
             else:
-                outcome.put(title.media_id, "added", "")
+                outcome.put(title.media_id, "added")
         elif title.media_id in asked:
             service = asked[title.media_id]
             queued_at = old.get("queued_at") if old.get("state") == "queued" and old.get("queued_at") else now
             expires = queued_at + days * 86400 if days else None
             if expires is not None and expires < now:
                 row["state"] = "missing"
-                outcome.put(title.media_id, "missing", f"Queued for {days} days, not in Plex")
+                outcome.put(title.media_id, "missing", f"Left the queue after {days} {'day' if days == 1 else 'days'}")
             else:
                 row.update(state="queued", service=service, queued_at=queued_at, expires_at=expires)
                 outcome.put(title.media_id, "queued", f"Added to {arr.label(service)} in this run"
                             if title.media_id in arr_titles else f"In {arr.label(service)}, not in Plex yet")
         else:
             row["state"] = "missing"
-            outcome.put(title.media_id, "missing", "Not in Plex")
+            outcome.put(title.media_id, "missing")
         rows[title.media_id] = row
     next_position = len(target) + 1
     for media_id, old in sorted(current.items(), key=lambda pair: (pair[1]["position"] or 0, pair[0])):

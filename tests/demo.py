@@ -1,7 +1,8 @@
 """Run Programarr against simulated services: python -m tests.demo [--port 8796]
 
 Plex, MediUX, ThePosterDB, TMDB, fanart.tv, TVmaze, Discord, FlixPatrol, IMDb, Letterboxd,
-MDBList, Tautulli and Trakt are simulated in the same process. The media folders live under ./demo-data/media.
+MDBList, Tautulli, Tracearr and Trakt are simulated in the same process. The media folders live under
+./demo-data/media.
 """
 from __future__ import annotations
 
@@ -337,12 +338,13 @@ async def plex_visibility(library_key: str, rating_key: str, recommended: bool, 
 
 def build_awards(world) -> None:
     """Kometa's IMDb award data for the templates under Flows › From template: a few ceremonies with titles of
-    the demo library (Oppenheimer won best picture, Dune and Arrival were nominated, Shōgun won the Emmy);
-    titles TMDB does not know here stay unmatched."""
+    the demo library (Oppenheimer won best picture, Dune and Arrival were nominated, Shōgun won the Emmy) and
+    one that is not in Plex (Anora); titles TMDB does not know here stay unmatched."""
     tmdb, awards = world.tmdb, world.awards
     for kind, tmdb_id, imdb, title, date in [
         ("movie", 872585, "tt15398776", "Oppenheimer", "2023-07-19"), ("movie", 438631, "tt1160419", "Dune", "2021-09-15"),
         ("movie", 693134, "tt15239678", "Dune: Part Two", "2024-02-27"), ("movie", 329865, "tt2543164", "Arrival", "2016-11-10"),
+        ("movie", 1064213, "tt28607951", "Anora", "2024-10-14"),
         ("tv", 126308, "tt2788316", "Shōgun", "2024-02-27"), ("tv", 136315, "tt14452776", "The Bear", "2022-06-23"),
         ("tv", 95396, "tt11280740", "Severance", "2022-02-17"), ("tv", 95480, "tt5875444", "Slow Horses", "2022-04-01"),
     ]:
@@ -380,15 +382,21 @@ def build_awards(world) -> None:
 
 
 def build_history(world) -> None:
-    """What was watched on the server, for Tautulli."""
-    keys = {item["title"]: int(key) for key, item in world.plex.items.items()}
-    for kind, title, users, plays, hours in (
-        ("movies", "Dune: Part Two", 4, 6, 14.5), ("movies", "The Grinch", 5, 9, 12.0), ("movies", "Oppenheimer", 2, 2, 5.8),
-        ("movies", "Arrival", 1, 1, 1.9), ("tv", "Severance", 3, 41, 33.2), ("tv", "The Bear", 4, 38, 19.0),
-        ("tv", "Slow Horses", 2, 12, 9.4)):
-        world.tautulli.watched(kind, keys[title], title, 2026, users=users, plays=plays, hours=hours,
-                               section=1 if kind == "movies" else 2)
+    """What was watched on the server, the same in Tautulli and Tracearr. Tracearr watches a second server too."""
+    items = {item["title"]: (int(key), item) for key, item in world.plex.items.items()}
+    for kind, title, viewers, plays, hours in (
+        ("movie", "Dune: Part Two", "abcd", 6, 14.5), ("movie", "The Grinch", "abcde", 9, 12.0), ("movie", "Oppenheimer", "ab", 2, 5.8),
+        ("movie", "Arrival", "a", 1, 1.9), ("show", "Severance", "abc", 41, 33.2), ("show", "The Bear", "abcd", 38, 19.0),
+        ("show", "Slow Horses", "ab", 12, 9.4)):
+        key, item = items[title]
+        ids = {name: number for name, number in (guid["id"].split("://") for guid in item["guids"])}
+        world.tautulli.watched("movies" if kind == "movie" else "tv", key, title, 2026, users=len(viewers), plays=plays,
+                               hours=hours, section=int(item["section"]))
+        world.tracearr.watched(kind, title, item["year"], viewers, plays, hours, tmdb=int(ids["tmdb"]))
     world.tautulli.watched("movies", 990001, "Evening News", 2026, users=6, plays=80, hours=40, section=0, live=1)
+    world.tracearr.add_server("Cabin", "jellyfin")
+    world.tracearr.watched("movie", "Guarding Stars", 2026, "abcdefg", 9, 15.0, server="Cabin", tmdb=1001)
+    world.tracearr.watched("movie", "Arrival", 2016, "f", 2, 3.8, server="Cabin", tmdb=329865)
 
 
 async def build_lists(world) -> None:

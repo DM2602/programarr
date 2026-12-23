@@ -15,7 +15,7 @@ from ..flows import schedule as schedules
 from ..flows import store as flow_store
 from ..lists import exclusions as exclusion_sync
 from ..lists import runs as list_runs
-from ..lists import tautulli, trakt
+from ..lists import tautulli, tracearr, trakt
 from ..media import mdblist
 from ..posters.sources import fanart, mediux, mediux_account, tmdb, tpdb
 from ..posters.sources.base import SourceError
@@ -148,7 +148,8 @@ async def log(level: str = ""):
 EDITABLE = {key for key in settings.DEFAULTS if key not in settings.INTERNAL} - {"hook_token", "setup_done"}
 URL_KEYS = ("plex_url", "mediux_api", "mediux_site", "tpdb_base", "flaresolverr_url", "base_url", "tmdb_api",
             "tmdb_image", "fanart_api", "tvmaze_api", "mdblist_api", "trakt_api", "flixpatrol_base",
-            "radarr_url", "radarr_external_url", "sonarr_url", "sonarr_external_url", "tautulli_url")
+            "radarr_url", "radarr_external_url", "sonarr_url", "sonarr_external_url", "tautulli_url",
+            "tracearr_url")
 CHOICES = {
     "naming_movie": ("auto", "poster", "file"),
     "naming_show": ("auto", "poster", "show", "folder"),
@@ -397,6 +398,8 @@ async def test_connection(what: str, body: TestBody):
             return {"ok": True, "message": message}
         if what == "tautulli":
             return {"ok": True, "message": await tautulli.test(url=body.extra or None, key=body.value or None)}
+        if what == "tracearr":
+            return {"ok": True, "message": await tracearr.test(url=body.extra or None, key=body.value or None)}
         if what == "discord":
             ok = await notify.send("test", "Programarr is connected", "This is how Programarr messages look.",
                                    webhook=body.value or None)

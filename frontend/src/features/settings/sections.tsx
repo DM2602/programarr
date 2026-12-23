@@ -281,6 +281,11 @@ export function ServicesSection({ view }: { view: View }) {
         <SecretField form={form} name="tautulli_key" label="API key" hint="Tautulli › Settings › Web Interface" />
         <TestButton what="tautulli" label="Test connection" body={() => ({ value: typed(form, "tautulli_key"), extra: (form.get("tautulli_url") as string) || null })} />
       </SettingsSection>
+      <SettingsSection title="Tracearr">
+        <TextField form={form} name="tracearr_url" label="Address" hint="How this container reaches it, with port" placeholder="http://192.168.1.10:3000" type="url" />
+        <SecretField form={form} name="tracearr_key" label="API key" hint="Tracearr › Settings › Data & API › API" />
+        <TestButton what="tracearr" label="Test connection" body={() => ({ value: typed(form, "tracearr_key"), extra: (form.get("tracearr_url") as string) || null })} />
+      </SettingsSection>
       <SettingsSection title="Collections">
         <NumberField form={form} name="queue_days" label="Keep titles queued for" hint="Days, 0 = no limit" min={0} max={3650} />
         <CheckRow form={form} name="franchise_posters" label="Franchise posters" hint="For the movie series Plex collects itself" />

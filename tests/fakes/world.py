@@ -20,6 +20,7 @@ from .others import FakeDiscord, FakeFanart, FakeFlareSolverr, FakeTmdb, FakeTvm
 from .plex import FakePlex
 from .tautulli import FakeTautulli
 from .tpdb import FakeTpdb
+from .tracearr import FakeTracearr
 
 DISCORD_URL = "https://discord.test/api/webhooks/1/abc"
 
@@ -53,6 +54,7 @@ class World:
         self.imdb.hashes = {file: digest for _, _, _, file, digest in imdb.STORED.values()}
         self.letterboxd = FakeLetterboxd()
         self.tautulli = FakeTautulli()
+        self.tracearr = FakeTracearr()
         self.radarr = FakeArr("radarr", "radarr-key")
         self.sonarr = FakeArr("sonarr", "sonarr-key")
         self.flare = FakeFlareSolverr({"tpdb.test": self.tpdb.app, "flixpatrol.test": self.flixpatrol.app,
@@ -79,6 +81,7 @@ class World:
             "letterboxd.test": self.letterboxd.app,
             "boxd.it": self.letterboxd.short_app,
             "tautulli.test": self.tautulli.app,
+            "tracearr.test": self.tracearr.app,
             "radarr.test": self.radarr.app,
             "sonarr.test": self.sonarr.app,
         }
@@ -119,6 +122,8 @@ class World:
             "letterboxd_delay": 0,
             "tautulli_url": "http://tautulli.test:8181",
             "tautulli_key": self.tautulli.key,
+            "tracearr_url": "http://tracearr.test:3000",
+            "tracearr_key": self.tracearr.key,
             "radarr_url": "http://radarr.test:7878",
             "radarr_external_url": "https://radarr.example.ch",
             "radarr_key": self.radarr.key,

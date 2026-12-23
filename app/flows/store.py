@@ -347,10 +347,11 @@ def run_titles(run_id: int, show: str = "all", q: str = "", page: int = 1) -> di
 
     def step_view(step: dict) -> dict:
         info = infos.get(step["node_id"]) or {}
+        port_label, detail = _port_label(info, step["port"]), step["detail"] or ""
         return {"node": step["node_id"], "type": info.get("type", ""),
                 "label": info.get("name") or info.get("label", step["node_id"]),
                 "category": info.get("category", ""), "port": step["port"],
-                "port_label": _port_label(info, step["port"]), "detail": step["detail"] or ""}
+                "port_label": port_label, "detail": "" if detail == port_label else detail}  # "Not in Plex" once is enough
 
     rows = []
     for media_id in picked:

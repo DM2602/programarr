@@ -609,6 +609,8 @@ class SettingsValues(Model):
     sonarr_key: bool
     tautulli_url: str
     tautulli_key: bool
+    tracearr_url: str
+    tracearr_key: bool
     queue_days: int
     franchise_posters: bool
     franchise_label: str
@@ -947,6 +949,10 @@ class MdblistListView(Model):
 
 class MdblistLists(Model):
     lists: list[MdblistListView]
+
+
+class TracearrServers(Model):
+    servers: list[str]
 
 
 class ArrLink(Model):

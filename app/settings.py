@@ -81,9 +81,11 @@ DEFAULTS: dict[str, Any] = {
     "sonarr_url": "",
     "sonarr_external_url": "",
     "sonarr_key": "",
-    # Tautulli (what was watched, a list source)
+    # Tautulli and Tracearr (what was watched, list sources)
     "tautulli_url": "",
     "tautulli_key": "",
+    "tracearr_url": "",
+    "tracearr_key": "",
     # Collections
     "queue_days": 30,  # titles in Radarr or Sonarr wait this long for Plex, 0 = no limit
     "franchise_posters": True,  # posters drawn here for Plex' franchises (with automation on, right away)
@@ -134,6 +136,7 @@ SECRETS = {
     "radarr_key",
     "sonarr_key",
     "tautulli_key",
+    "tracearr_key",
 }
 
 INTERNAL = {"naming_detected", "mediux_follows", "mediux_account", "last_sync", "last_set_check", "last_folder_check", "tpdb_cookies",

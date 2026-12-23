@@ -16,11 +16,9 @@ import { COLLECTION_TYPE, ModeBadge, NodeIcon, OUTCOME_TONES, OutputFacts, outco
 type Step = Schemas["TraceStep"];
 type Row = Schemas["FlowTitle"];
 
-function stepText(step: Step, dry: boolean): string {
+function stepText(step: Step): string {
   if (step.category === "source") return step.port ? `${step.label} ${step.detail}`.trim() : `${step.label}: ${step.detail}`;
-  if (step.category === "output") return `${step.label}: ${outcomeLabel(step.port ?? "", dry, step.type)}`;
-  const detail = step.detail && step.detail !== step.port_label ? ` (${step.detail})` : "";
-  return `${step.label}: ${step.port_label}${detail}`;
+  return `${step.label}: ${step.port_label}${step.detail ? ` (${step.detail})` : ""}`;
 }
 
 function MediaPills({ media }: { media: Media[] }) {
@@ -158,39 +156,86 @@ function NodeList({ nodes, dry }: { nodes: RunNode[]; dry: boolean }) {
   );
 }
 
-function TitleRow({ row, dry }: { row: Row; dry: boolean }) {
+/** Where the title comes from: its lists side by side, each filter after the one before. */
+function Path({ steps }: { steps: Step[] }) {
+  return (
+    <p className="mt-1 flex flex-wrap items-center gap-x-1 gap-y-0.5 text-xs text-gray-400">
+      {steps.map((step, index) => (
+        <span key={step.node} className={`inline-flex items-center gap-1 ${steps[index + 1]?.category === "source" ? "mr-2" : ""}`}>
+          {step.category === "source" ? (
+            <NodeIcon type={step.type} category="source" className="h-3.5 w-3.5" />
+          ) : (
+            index > 0 && <ChevronRightIcon className="h-3.5 w-3.5 text-gray-600" aria-hidden="true" />
+          )}
+          <span className={step.port === "no_match" || step.port === null ? "text-gray-500" : ""}>{stepText(step)}</span>
+        </span>
+      ))}
+    </p>
+  );
+}
+
+/** What happens to the title: each state once, then the outputs it holds for (named if the flow has several) and why. */
+function Outcomes({ steps, dry, named }: { steps: Step[]; dry: boolean; named: boolean }) {
+  const states = new Map<string, Step[]>();
+  for (const step of steps) {
+    const label = outcomeLabel(step.port ?? "", dry, step.type);
+    states.set(label, [...(states.get(label) ?? []), step]);
+  }
+  return (
+    <ul className="mt-2 space-y-1 xl:mt-0 xl:w-[38%] xl:shrink-0">
+      {[...states].map(([label, outputs]) => {
+        const port = outputs[0].port ?? "";
+        return (
+          <li key={label} className="flex items-start gap-2 text-xs leading-[22px]" data-outcome={port}>
+            <span className="shrink-0 sm:w-[7.25rem]">
+              <Badge tone={OUTCOME_TONES[port] ?? "gray"} title={port === "missing" && !dry ? "Goes in once it is in Plex" : undefined}>
+                {label}
+              </Badge>
+            </span>
+            <div className="min-w-0">
+              {outputs.map((step) => (
+                <p key={step.node} className="flex flex-wrap items-center gap-x-2">
+                  {named && (
+                    <span className="inline-flex min-w-0 items-start gap-1.5 text-gray-200">
+                      <NodeIcon type={step.type} category="output" className="mt-1 h-3.5 w-3.5" />
+                      {step.label}
+                    </span>
+                  )}
+                  {step.detail && <span className="text-gray-400">{step.detail}</span>}
+                </p>
+              ))}
+            </div>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+const LEFT_OUT = ["missing", "skipped"];
+
+function TitleRow({ row, dry, named }: { row: Row; dry: boolean; named: boolean }) {
   const media = row.media;
-  const path = row.steps.filter((step) => step.category !== "output");
+  const leftOut = row.outcomes.every((step) => LEFT_OUT.includes(step.port ?? ""));
   return (
     <div className="flow-title flex gap-3 px-4 py-3" data-title={media.title}>
-      <img src={media.poster ?? POSTER_FALLBACK} alt="" loading="lazy" className="h-[60px] w-10 shrink-0 rounded bg-gray-700 object-cover" />
-      <div className="min-w-0 flex-1">
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-          <KindIcon kind={media.kind} />
-          <span className="font-semibold text-gray-100">{media.title}</span>
-          {media.year && <span className="text-sm text-gray-400">{media.year}</span>}
-          <Ratings media={media} />
+      <img
+        src={media.poster ?? POSTER_FALLBACK}
+        alt=""
+        loading="lazy"
+        className={`h-[60px] w-10 shrink-0 rounded bg-gray-700 object-cover ${leftOut ? "opacity-50 grayscale" : ""}`}
+      />
+      <div className="min-w-0 flex-1 xl:flex xl:items-center xl:gap-6">
+        <div className="min-w-0 xl:flex-1">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <KindIcon kind={media.kind} />
+            <span className="font-semibold text-gray-100">{media.title}</span>
+            {media.year && <span className="text-sm text-gray-400">{media.year}</span>}
+            <Ratings media={media} />
+          </div>
+          <Path steps={row.steps.filter((step) => step.category !== "output")} />
         </div>
-        <p className="mt-1 flex flex-wrap items-center gap-x-1 text-xs text-gray-400">
-          {path.map((step, index) => (
-            <span key={step.node} className="inline-flex items-center gap-1">
-              {index > 0 && <ChevronRightIcon className="h-3.5 w-3.5 text-gray-600" aria-hidden="true" />}
-              <span className={step.port === "no_match" || step.port === null ? "text-gray-500" : ""}>{stepText(step, dry)}</span>
-            </span>
-          ))}
-        </p>
-        {row.outcomes.length > 0 && (
-          <ul className="mt-1.5 space-y-1">
-            {row.outcomes.map((step) => (
-              <li key={step.node} className="flex flex-wrap items-center gap-2 text-xs text-gray-300" data-outcome={step.port}>
-                <Badge tone={OUTCOME_TONES[step.port ?? ""] ?? "gray"}>
-                  {step.label}: {outcomeLabel(step.port ?? "", dry, step.type)}
-                </Badge>
-                {step.detail && <span className="text-gray-400">{step.detail}</span>}
-              </li>
-            ))}
-          </ul>
-        )}
+        {row.outcomes.length > 0 && <Outcomes steps={row.outcomes} dry={dry} named={named} />}
       </div>
     </div>
   );
@@ -252,7 +297,7 @@ function Titles({ run, show, setShow }: { run: FlowRunDetail; show: string; setS
         ) : titles.data.rows.length ? (
           <Card className="divide-y divide-gray-700">
             {titles.data.rows.map((row) => (
-              <TitleRow key={row.media.id} row={row} dry={run.dry_run} />
+              <TitleRow key={row.media.id} row={row} dry={run.dry_run} named={outputs.length > 1} />
             ))}
           </Card>
         ) : (

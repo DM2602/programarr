@@ -1245,6 +1245,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/lists/tracearr/servers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Tracearr Servers
+         * @description Names of the media servers Tracearr watches.
+         */
+        get: operations["tracearr_servers_api_lists_tracearr_servers_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/exclusions": {
         parameters: {
             query?: never;
@@ -5432,6 +5452,10 @@ export interface components {
             tautulli_url: string;
             /** Tautulli Key */
             tautulli_key: boolean;
+            /** Tracearr Url */
+            tracearr_url: string;
+            /** Tracearr Key */
+            tracearr_key: boolean;
             /** Queue Days */
             queue_days: number;
             /** Franchise Posters */
@@ -5760,6 +5784,11 @@ export interface components {
             port_label: string;
             /** Detail */
             detail: string;
+        };
+        /** TracearrServers */
+        TracearrServers: {
+            /** Servers */
+            servers: string[];
         };
         /** UrlBody */
         UrlBody: {
@@ -7870,6 +7899,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MdblistLists"];
+                };
+            };
+        };
+    };
+    tracearr_servers_api_lists_tracearr_servers_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TracearrServers"];
                 };
             };
         };

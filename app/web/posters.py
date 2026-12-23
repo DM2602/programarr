@@ -32,7 +32,7 @@ async def library_page(type: str = "", status: str = "all", q: str = "", library
     if type in ("movie", "show"):
         sql += " AND i.type=?"
         params.append(type)
-    if type == "show" and seasons:
+    if type == "show":
         if show_status in ("ended", "running"):
             sql += " AND i.show_status=?"
             params.append(show_status)

@@ -25,6 +25,7 @@ export const SOURCE_LABELS: Record<string, string> = {
   mdblist: "MDBList",
   tautulli: "Tautulli",
   tmdb: "TMDB",
+  tracearr: "Tracearr",
   trakt: "Trakt",
   awards: "Awards",
 };
@@ -149,13 +150,13 @@ function Chip({ icon, title, children }: { icon: ReactNode; title: string; child
 }
 
 const COUNTS: [string, typeof UserGroupIcon, string, string, string][] = [
-  ["viewers", UserGroupIcon, "viewer", "viewers", "Who watched it, by Tautulli"],
-  ["plays", PlayIcon, "play", "plays", "How often it was played, by Tautulli"],
-  ["hours", ClockIcon, "hour", "hours", "How long it was played, by Tautulli"],
+  ["viewers", UserGroupIcon, "viewer", "viewers", "People who watched it"],
+  ["plays", PlayIcon, "play", "plays", "Times it was played"],
+  ["hours", ClockIcon, "hour", "hours", "Hours it was played"],
 ];
 
-/** What the source counts: days in the TOP 10, points and originals (FlixPatrol), viewers and plays (Tautulli),
- *  the day a film was watched (Letterboxd). */
+/** What the source counts: days in the TOP 10, points and originals (FlixPatrol), viewers and plays (Tautulli,
+ *  Tracearr), the day a film was watched (Letterboxd). */
 export function SourceStats({ entry }: { entry: Entry }) {
   const extra = extraOf(entry);
   const days = daysOf(extra);

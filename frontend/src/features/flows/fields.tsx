@@ -1,6 +1,6 @@
 import { XMarkIcon } from "@heroicons/react/20/solid";
 import { useEffect, useId, useMemo, useState, type KeyboardEvent } from "react";
-import { useArrOptions, useMdblistLists, usePlexLibraries } from "../../api/queries";
+import { useArrOptions, useMdblistLists, usePlexLibraries, useTracearrServers } from "../../api/queries";
 import type { NodeField } from "./common";
 
 type Values = Record<string, unknown>;
@@ -69,17 +69,21 @@ export function visible(field: NodeField, values: Values): boolean {
   return Object.entries(field.when).every(([key, allowed]) => allowed.includes(String(values[key] ?? "")));
 }
 
-/** Options or suggestions a field loads from Radarr, Sonarr, MDBList or the Plex libraries (Tautulli counts by them too). */
+const ALL: Option = { value: "all", label: "All" };
+
+/** Options or suggestions a field loads from Radarr, Sonarr, MDBList, Tracearr or the Plex libraries. Where a source
+ *  counts what was watched, all of them is a choice too. */
 function useDynamic(dynamic: string | null | undefined): { options: Option[]; loading: boolean; error: string | null } {
   const [service, what] = (dynamic ?? "").split(".");
   const arr = service === "radarr" || service === "sonarr" ? service : null;
   const options = useArrOptions(arr ?? "radarr", !!arr);
   const lists = useMdblistLists(service === "mdblist");
   const libraries = usePlexLibraries(what === "libraries");
+  const servers = useTracearrServers(dynamic === "tracearr.servers");
   return useMemo(() => {
     if (what === "libraries") {
       const list = (libraries.data?.libraries ?? []).map((row) => ({ value: row.key, label: row.title }));
-      if (service === "tautulli") return { options: [{ value: "all", label: "All" }, ...list], loading: libraries.isPending, error: libraries.error?.message ?? null };
+      if (service !== "plex") return { options: [ALL, ...list], loading: libraries.isPending, error: libraries.error?.message ?? null };
       const error = libraries.error?.message ?? (libraries.data && !list.length ? "No libraries selected (Settings › Plex)" : null);
       return { options: list, loading: libraries.isPending, error };
     }
@@ -104,8 +108,12 @@ function useDynamic(dynamic: string | null | undefined): { options: Option[]; lo
       const list = (lists.data?.lists ?? []).map((row) => ({ value: `${row.user}/${row.slug}`, label: `${row.name} (${row.user}/${row.slug})` }));
       return { options: list, loading: lists.isPending && lists.fetchStatus !== "idle", error: null };
     }
+    if (dynamic === "tracearr.servers") {
+      const list = (servers.data?.servers ?? []).map((name) => ({ value: name, label: name }));
+      return { options: [ALL, ...list], loading: servers.isPending, error: servers.error?.message ?? null };
+    }
     return { options: [], loading: false, error: null };
-  }, [arr, service, what, dynamic, options.data, options.error, options.isPending, lists.data, lists.isPending, lists.fetchStatus, libraries.data, libraries.error, libraries.isPending]);
+  }, [arr, service, what, dynamic, options.data, options.error, options.isPending, lists.data, lists.isPending, lists.fetchStatus, libraries.data, libraries.error, libraries.isPending, servers.data, servers.error, servers.isPending]);
 }
 
 function Label({ htmlFor, children }: { htmlFor?: string; children: string }) {
@@ -222,7 +230,7 @@ function DynamicSelect({ field, value, onChange }: { field: NodeField; value: un
         disabled={loading && !options.length}
         onChange={(event) => onChange(field.dynamic?.endsWith("profiles") ? Number(event.target.value) : event.target.value)}
       >
-        {!known && <option value={current}>{current ? `${current} (not found)` : loading ? "Loading…" : "Choose"}</option>}
+        {!known && <option value={current}>{current ? (loading || error ? current : `${current} (not found)`) : loading ? "Loading…" : "Choose"}</option>}
         {options.map((option) => (
           <option key={option.value} value={option.value}>
             {option.label}

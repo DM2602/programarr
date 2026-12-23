@@ -211,6 +211,16 @@ export function useMdblistLists(enabled: boolean) {
   });
 }
 
+export function useTracearrServers(enabled: boolean) {
+  return useQuery({
+    queryKey: ["tracearr-servers"],
+    queryFn: () => unwrap(api.GET("/api/lists/tracearr/servers")),
+    enabled,
+    staleTime: 60_000,
+    retry: false,
+  });
+}
+
 // -- flows -------------------------------------------------------------------------------
 const running = (status: string | null | undefined) => status === "running";
 

@@ -167,14 +167,20 @@ def run_browser(world, keep: bool, shots: Path | None) -> int:
         assert views.count() == 0
         kinds.get_by_text("Shows", exact=True).click()
         assert views.get_by_text("Shows", exact=True).get_attribute("aria-pressed") == "true"
+        # Among shows the badge on the poster tells the status; the filter stays when switching to the seasons.
+        severance = page.locator(".title-card[data-title='Severance']")
+        severance.get_by_text("Ended", exact=True).wait_for()
+        page.select_option("#show-status", "ended")
+        page.locator(".title-card[data-title='Slow Horses']").wait_for(state="detached")
+        assert severance.count() == 1 and severance.get_by_text("Show", exact=True).count() == 0
+        steps.ok("Library: shows with their status, only ended ones", page)
         views.get_by_text("Seasons", exact=True).click()
         rows = page.get_by_test_id("season-rows")
+        rows.locator("section", has_text="Severance").get_by_text("Ended", exact=True).wait_for()
+        assert page.input_value("#show-status") == "ended" and rows.locator("section", has_text="Slow Horses").count() == 0
+        page.select_option("#show-status", "")
         row = rows.locator("section", has_text="Slow Horses")
         row.get_by_text("Season 1", exact=True).wait_for()
-        page.select_option("#show-status", "ended")
-        row.wait_for(state="detached")
-        rows.locator("section", has_text="Severance").get_by_text("Ended", exact=True).wait_for()
-        page.select_option("#show-status", "")
         row.locator("[data-action=pick-set]").click()
         page.wait_for_selector(".picker[data-open] .set-block")
         page.keyboard.press("Escape")
@@ -830,6 +836,15 @@ def run_browser(world, keep: bool, shots: Path | None) -> int:
         # Dune: Part Two won for its visual effects in 2025: the only title of that ceremony in the library.
         card = page.locator(".output-card").filter(has=page.locator("[data-output=collection-4]"))
         assert card.locator("[data-outcome=added]").inner_text().strip() == "1 to add"
+        # Anora won three times and is not in Plex: said once, next to the collections it would go into.
+        assert card.locator("[data-outcome=missing]").inner_text().strip() == "1 not in Plex"
+        card.locator("[data-outcome=missing]").click()
+        wait_for(lambda: page.locator(".flow-title").count() == 1, what="the title that is not in Plex")
+        anora = page.locator(".flow-title[data-title='Anora']")
+        assert anora.locator("[data-outcome]").count() == 1 and anora.inner_text().count("Not in Plex") == 1
+        assert " ".join(anora.locator("[data-outcome=missing]").inner_text().split()) == (
+            "Not in Plex Oscars Best Picture Winners Oscars Best Director Winners Oscars Winners 2025")
+        steps.ok("Dry run of the Oscars: a winner that is not in Plex", page)
         # A clone is a dry run of its own.
         goto(page, "/flows")
         page.locator(".flow-row", has=page.locator("a", has_text=re.compile(r"^Oscars$"))).locator("[data-action=clone]").click()
@@ -1006,13 +1021,16 @@ def run_browser(world, keep: bool, shots: Path | None) -> int:
         page.click("[data-test=tautulli]")
         page.wait_for_selector("[data-result=tautulli][data-ok=true]")
         assert "Connected to Tautulli 2.19.2" in page.inner_text("[data-result=tautulli]")
+        page.click("[data-test=tracearr]")
+        page.wait_for_selector("[data-result=tracearr][data-ok=true]")
+        assert "Connected to Tracearr 3.4.0" in page.inner_text("[data-result=tracearr]")
         goto(page, "/settings/lists")
         page.fill("input[name=letterboxd_delay]", "0.25")
         page.click("[data-action=save]")
         page.wait_for_selector("[data-result=save][data-ok=true]")
         assert settings.get("letterboxd_delay") == 0.25
         settings.set("letterboxd_delay", 0)
-        steps.ok("Tautulli connected, delay between Letterboxd's pages saved", page)
+        steps.ok("Tautulli and Tracearr connected, delay between Letterboxd's pages saved", page)
 
         # 40
         def preview(source: str) -> list[str]:
@@ -1063,6 +1081,18 @@ def run_browser(world, keep: bool, shots: Path | None) -> int:
         assert first.locator("a:has-text('In Plex')").count() == 1
         steps.ok("Tautulli: most popular movies of one library, without live TV", page)
 
+        # 42a
+        goto(page, "/lists")
+        form.locator("button:has-text('Tracearr')").click()
+        server = form.locator("select[data-field=server]")
+        server.locator("option[value=Cabin]").wait_for(state="attached")
+        assert server.input_value() == "all" and server.locator("option").all_inner_texts() == ["All", "Attic", "Cabin"]
+        server.select_option("Cabin")
+        assert preview("tracearr") == ["Guarding Stars", "Arrival"]
+        assert "Tracearr most popular movies on Cabin – 30 days" in page.inner_text("h1")
+        assert " ".join(page.locator(".entry").first.locator(".source-stats").inner_text().split()) == "7 viewers 9 plays 15 hours"
+        steps.ok("Tracearr: most popular movies of one server", page)
+
         # 42b
         goto(page, "/flows")
         page.click("[data-action=new-flow]")
@@ -1072,7 +1102,7 @@ def run_browser(world, keep: bool, shots: Path | None) -> int:
         page.click("[data-add-menu=source]")
         page.wait_for_selector(".add-menu [data-add=letterboxd]")
         assert [node.get_attribute("data-add") for node in page.locator(".add-menu [data-add]").all()] == [
-            "flixpatrol", "imdb", "letterboxd", "mdblist", "tautulli", "tmdb", "trakt", "awards", "plex_library"]
+            "flixpatrol", "imdb", "letterboxd", "mdblist", "tautulli", "tmdb", "tracearr", "trakt", "awards", "plex_library"]
         steps.ok("Sources for a flow", page)
         page.click(".add-menu [data-add=tautulli]")
         panel = page.locator("[data-panel=tautulli1]")

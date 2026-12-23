@@ -1,9 +1,9 @@
-"""IMDb, Letterboxd and Tautulli as list sources."""
+"""IMDb, Letterboxd, Tautulli and Tracearr as list sources."""
 import pytest
 from fastapi.testclient import TestClient
 
 from app import cache, config, db, settings
-from app.lists import imdb, letterboxd, runs, scrape, tautulli
+from app.lists import imdb, letterboxd, runs, scrape, tautulli, tracearr
 from app.lists.base import RawEntry, SourceError
 from app.media import normalize
 
@@ -431,6 +431,111 @@ async def test_tautulli_ids_of_the_old_plex_agents(sites):
     assert entry == RawEntry(position=1, title="Lupin", year=None, kind="show", ids={"tvdb": 383365})
 
 
+# -- Tracearr --------------------------------------------------------------------------------------
+
+@pytest.fixture
+async def watched(sites):
+    """Two libraries in Plex; Tracearr watches that server and a Jellyfin with some of the same titles."""
+    plex, history = sites.plex, sites.tracearr
+    plex.add_movie("Der Grinch", 2018, "360920", "tt2709692")
+    plex.add_movie("Guarding Stars", 2026, "1001")
+    plex.add_show("Lupin", 2021, "96677", "383365")
+    await sites.enable_libraries()
+    from app.posters import library
+    await library.sync()
+    history.add_server("Cabin", "jellyfin")
+    history.watched("movie", "The Grinch", 2018, "ab", 4, 6.2, tmdb=360920, imdb="tt2709692")
+    history.watched("movie", "The Grinch", 2018, "bc", 2, 3.0, server="Cabin", tmdb=360920, imdb="tt2709692")
+    history.watched("movie", "Guarding Stars", 2026, "a", 9, 12.0, tmdb=1001)
+    history.watched("movie", "Steps", 2026, "ad", 2, 3.0, tmdb=1002)
+    history.watched("movie", "Heartland", 2026, "d", 1, 1.5, server="Cabin")  # Tracearr knows no IDs
+    history.watched("show", "Black Doves", 2024, "a", 6, 9.5, tmdb=2003)
+    history.watched("show", "Lupin", 2021, "ab", 10, 8.0, tvdb=383365)
+    return sites
+
+
+async def test_tracearr_most_popular_movies(watched):
+    result, run, rows = await read("tracearr", {"chart": "popular"})
+    assert run["label"] == "Tracearr most popular movies – 30 days" and result["outcome"] == "ok"
+    # By viewers over all servers, each person once; the title decides where Tracearr has no ID.
+    assert [(row["raw_title"], row["method"], row["tmdb_id"]) for row in rows] == [
+        ("The Grinch", "id", 360920), ("Steps", "id", 1002), ("Guarding Stars", "id", 1001), ("Heartland", "exact", 1003)]
+    assert db.loads(rows[0]["extra"]) == {"viewers": 3, "plays": 6, "hours": 9.2}
+    assert db.loads(rows[0]["raw_ids"]) == {"tmdb": 360920, "imdb": "tt2709692"}
+    assert watched.tracearr.queries == [{"path": "top-media", "media_type": "movie", "days": "30", "sort": "viewers", "pageSize": "1000"}]
+    _, run, rows = await read("tracearr", {"chart": "popular", "server": "Cabin", "days": 1})
+    assert run["label"] == "Tracearr most popular movies on Cabin – 1 day" and titles(rows) == ["The Grinch", "Heartland"]
+    assert watched.tracearr.queries[-1]["server_id"] == watched.tracearr.servers[1]["server_id"]
+
+
+async def test_tracearr_most_watched(watched):
+    _, _, rows = await read("tracearr", {"chart": "watched", "limit": 2})
+    assert titles(rows) == ["Guarding Stars", "The Grinch"] and watched.tracearr.queries[-1]["sort"] == "plays"
+    _, run, rows = await read("tracearr", {"chart": "watched", "type": "shows", "by": "duration"})
+    assert run["label"] == "Tracearr most watched shows – 30 days" and watched.tracearr.queries[-1]["sort"] == "watch_time"
+    assert [(row["raw_title"], row["tmdb_id"]) for row in rows] == [("Black Doves", 2003), ("Lupin", 96677)]
+    # One library: its titles only, and as many as asked for.
+    _, run, rows = await read("tracearr", {"chart": "watched", "library": "1", "limit": 2})
+    assert run["label"] == "Tracearr most watched movies – 30 days, Filme" and titles(rows) == ["Guarding Stars", "The Grinch"]
+    _, _, rows = await read("tracearr", {"chart": "watched", "type": "shows", "library": "2"})
+    assert titles(rows) == ["Lupin"]
+    for params, message in (({"library": "2"}, "Library: Serien has no movies"), ({"days": 366}, "Days: 1–365"),
+                            ({"server": ""}, "Server: select one")):
+        with pytest.raises(SourceError, match=message):
+            runs.prepare("tracearr", params)
+
+
+async def test_tracearr_ranks_titles_with_the_same_number(sites, monkeypatch):
+    """Tracearr orders them by its own IDs, which says nothing; read page by page the rank is the same."""
+    history = sites.tracearr
+    for title, viewers, plays, hours, day in (("Again", "a", 1, 2.0, "2026-12-01"), ("Twice", "a", 2, 3.0, "2026-12-02"),
+                                              ("One evening", "a", 1, 2.0, "2026-12-22"), ("Together", "ab", 2, 4.0, "2026-12-03")):
+        history.watched("movie", title, 2026, viewers, plays, hours, day=day)
+    ranked = ["Together", "Twice", "One evening", "Again"]  # more plays or viewers first, then the last one watched
+    for chart, sort in (("popular", "viewers"), ("watched", "plays")):
+        assert [row["title"] for row in history._top("movie", sort, None)] != ranked
+        found = await tracearr.Tracearr().fetch(runs.prepare("tracearr", {"chart": chart}))
+        assert [entry.title for entry in found.entries] == ranked
+    monkeypatch.setattr(tracearr, "PAGE", 3)
+    found = await tracearr.Tracearr().fetch(runs.prepare("tracearr", {"limit": 3}))
+    assert [entry.title for entry in found.entries] == ranked[:3]
+    assert [query.get("cursor") is None for query in history.queries[-2:]] == [True, False]
+
+
+async def test_tracearr_problems(watched):
+    fake = watched.tracearr
+
+    async def message(params: dict | None = None) -> str:
+        return (await read("tracearr", params or {}))[0]["message"]
+
+    fake.top_media = False
+    assert await message() == "Tracearr 3.1.4 or newer is required"
+    fake.top_media = True
+    fake.failure = (503, {"error": "Service Unavailable", "message": "Tracearr is starting up.", "maintenance": True})
+    assert await message() == "Tracearr is starting up."
+    fake.failure = (403, {"statusCode": 403, "error": "Forbidden", "message": "API key is not associated with an owner account"})
+    assert await message() == "Tracearr: API key is not associated with an owner account"
+    fake.failure = (429, {"statusCode": 429, "error": "Too Many Requests", "message": "Rate limit exceeded, retry in 1 minute"})
+    assert await message() == "Tracearr: too many requests, try again in a minute"
+    fake.failure = (200, {"data": None})
+    assert await message() == "Tracearr sent no statistics"
+    fake.failure = (200, ["something", "else"])
+    assert await message() == "Tracearr sent no API answer, check the address"
+    fake.failure = None
+    assert await message({"server": "Garage"}) == "Tracearr has no server named Garage"
+    fake.add_server("Attic", "emby")
+    assert await message({"server": "Attic"}) == "Tracearr has 2 servers named Attic, give each its own name"
+    for key in ("trr_pub_wrong", "trr_pub_0123…"):  # the second one copied from a shortened view
+        settings.set("tracearr_key", key)
+        assert await message() == "Tracearr rejects the API key"
+    settings.set("tracearr_url", "https://plex.test")
+    settings.set("tracearr_key", fake.key)
+    assert (await message()).startswith("Tracearr returned 4")
+    settings.set("tracearr_url", "")
+    with pytest.raises(SourceError, match="Set up Tracearr under Settings › Services"):
+        runs.prepare("tracearr", {})
+
+
 # -- in the app ------------------------------------------------------------------------------------
 
 async def test_checked_settings_stay_as_they_are(server):
@@ -442,6 +547,7 @@ async def test_checked_settings_stay_as_they_are(server):
         ("letterboxd", {"chart": "list", "list": "https://letterboxd.com/Dominik/list/snow-days/by/rating/page/2/"}),
         ("letterboxd", {"chart": "list", "list": "https://boxd.it/Xy1"}), ("letterboxd", {"chart": "diary", "user": "@Dominik"}),
         ("letterboxd", {}), ("tautulli", {"chart": "watched", "type": "shows", "by": "duration", "library": "2"}), ("tautulli", {}),
+        ("tracearr", {"chart": "popular", "by": "duration", "server": "Attic", "library": "1"}), ("tracearr", {}),
     ):
         clean = runs.prepare(source, params)
         assert runs.prepare(source, clean) == clean and runs.adapter(source).ref(clean).startswith(f"{source}:")
@@ -462,8 +568,22 @@ def test_settings_and_connection_test(sites):
         assert client.post("/api/test/tautulli", json={}).json() == {"ok": True, "message": "Connected to Tautulli 2.19.2"}
         wrong = client.post("/api/test/tautulli", json={"value": "nope", "extra": "http://tautulli.test:8181/"}).json()
         assert wrong == {"ok": False, "message": "Tautulli rejects the API key"}
+        assert {field["key"]: field["dynamic"] for field in sources["tracearr"]["fields"]}["server"] == "tracearr.servers"
+        assert client.get("/api/lists/tracearr/servers").json() == {"servers": ["Attic"]}
+        assert values["tracearr_url"] == "http://tracearr.test:3000" and values["tracearr_key"] is True
+        assert client.post("/api/test/tracearr", json={}).json() == {"ok": True, "message": "Connected to Tracearr 3.4.0"}
+        wrong = client.post("/api/test/tracearr", json={"value": "trr_pub_no", "extra": "http://tracearr.test:3000/"}).json()
+        assert wrong == {"ok": False, "message": "Tracearr rejects the API key"}
+        sites.tracearr.top_media = False  # the connection works, but the lists would not
+        old = client.post("/api/test/tracearr", json={}).json()
+        assert old == {"ok": False, "message": "Tracearr 3.1.4 or newer is required"}
         assert client.post("/api/settings", json={"letterboxd_delay": 61}).status_code == 400
-        saved = client.post("/api/settings", json={"tautulli_url": " http://tautulli:8181/ ", "tautulli_key": False,
-                                                   "imdb_api": "https://evil.test"}).json()["saved"]
-        assert saved == ["tautulli_key", "tautulli_url"] and settings.get("tautulli_url") == "http://tautulli:8181"
-        assert client.get("/api/lists/sources").json()["sources"][4]["missing"] == "Set up Tautulli under Settings › Services"
+        saved = client.post("/api/settings", json={
+            "tautulli_url": " http://tautulli:8181/ ", "tautulli_key": False, "tracearr_url": "http://tracearr:3000/",
+            "tracearr_key": False, "imdb_api": "https://evil.test"}).json()["saved"]
+        assert saved == ["tautulli_key", "tautulli_url", "tracearr_key", "tracearr_url"]
+        assert settings.get("tautulli_url") == "http://tautulli:8181" and settings.get("tracearr_url") == "http://tracearr:3000"
+        missing = {row["key"]: row["missing"] for row in client.get("/api/lists/sources").json()["sources"]}
+        assert missing["tautulli"] == "Set up Tautulli under Settings › Services"
+        assert missing["tracearr"] == "Set up Tracearr under Settings › Services"
+        assert client.get("/api/lists/tracearr/servers").status_code == 502

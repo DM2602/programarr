@@ -151,10 +151,10 @@ function PreviewForm({ sources }: { sources: Source[] }) {
   return (
     <Card className="p-5">
       <form onSubmit={submit} data-preview-form>
-        <div className="hidden md:block">
+        <div className="hidden xl:block">
           <Segmented label="Source" value={source.key} onChange={setSourceKey} options={choices} />
         </div>
-        <div className="md:hidden">
+        <div className="xl:hidden">
           <SelectField label="Source" value={source.key} onChange={setSourceKey} options={choices} />
         </div>
         {source.missing ? (

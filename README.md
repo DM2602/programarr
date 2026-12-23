@@ -64,7 +64,7 @@ docker compose up -d
 | MDBList and Trakt | Read and maintain MDBList lists, fetch ratings, and compare flow outputs. Trakt charts and lists use a Trakt client ID. | **Settings › Lists** |
 | IMDb and Letterboxd | Charts, public lists and watchlists, IMDb searches and keywords, and what a Letterboxd member watched or liked. No account or key. FlareSolverr (**Settings › Sources**) helps when Letterboxd shows a Cloudflare check. | **Settings › Lists** |
 | Radarr and Sonarr | Flow outputs, import-list exclusions, collection queues, and release or episode status. Enter the service addresses and API keys. Flow outputs require Sonarr v4 for TV. | **Settings › Services** |
-| Tautulli | Lists of what most people watched on your server and what was watched most. Enter the address and API key. | **Settings › Services** |
+| Tautulli or Tracearr | Lists of what most people watched on your server and what was watched most. Enter the address and API key. Tracearr has to be version 3.1.4 or newer. | **Settings › Services** |
 | Discord | Notifications for selected events, including poster changes, review items, flow results, and collection arrivals. | **Settings › Notifications** |
 
 ### Remote access and webhooks
@@ -90,8 +90,8 @@ tokens private. If you rotate the token in Programarr, update all configured web
 Use **Posters › Library** to select a set, pick individual artwork, upload an image, or paste a link.
 Under **Shows**, switch to **Seasons** for one row per show. Scroll sideways to compare its posters,
 click a season to change its artwork, or use the button on the right to pick a whole set. Switching
-back to **Shows** from **All** or **Movies** opens the show grid. The **Show status** filter in
-**Seasons** combines **Ended**, **Running**, or **Unknown** with the usual library filters.
+back to **Shows** from **All** or **Movies** opens the show grid. Both views mark each show as **Ended**,
+**Running**, or **Unknown**, and the **Show status** filter combines with the usual library filters.
 
 The picker shows the linked set first and loads its full ThePosterDB page, including alternative
 posters for the show and each season. Pick an image and use **Apply to** to change one poster.
@@ -136,11 +136,11 @@ apply them automatically. Scheduled linked-set checks pause while automation is 
 
 ### Preview lists and correct matches
 
-Open **Lists › Lists** to preview FlixPatrol, IMDb, Letterboxd, MDBList, Tautulli, TMDB, Trakt, or Awards.
-All of them are also sources for flows. Programarr resolves entries against TMDB and records the results.
-Where a source has no IDs, it tries an exact title and year, then allows a one-year difference, then
-searches by title alone. TMDB alternative titles count. Use **Match log** to review candidates and fix or
-skip entries. Those decisions carry forward to future runs.
+Open **Lists › Lists** to preview FlixPatrol, IMDb, Letterboxd, MDBList, Tautulli, TMDB, Tracearr, Trakt,
+or Awards. All of them are also sources for flows. Programarr resolves entries against TMDB and records the
+results. Where a source has no IDs, it tries an exact title and year, then allows a one-year difference,
+then searches by title alone. TMDB alternative titles count. Use **Match log** to review candidates and fix
+or skip entries. Those decisions carry forward to future runs.
 
 **IMDb** reads the Top 250 and most popular charts, public lists and watchlists by their address, advanced
 searches, and titles by keyword. For a search, set the filters on
@@ -153,8 +153,9 @@ watchlist, recently watched, watched, and liked films. A list address can includ
 and short `boxd.it` addresses work too. Letterboxd's pages give a title and year. When these leave a match
 open, Programarr opens the film's page once to get its TMDB ID.
 
-**Tautulli** ranks titles by viewers (**Most popular**) or by plays or watch time (**Most watched**) over
-the days you choose, in all libraries or in one. Live TV is left out.
+**Tautulli** and **Tracearr** rank titles by viewers (**Most popular**) or by plays or watch time (**Most
+watched**) over the days you choose, in all libraries or in one. Live TV is left out. Tracearr counts over
+all the servers it watches, or over one of them, and goes back up to a year.
 
 IMDb and Letterboxd offer no open API. Programarr reads what their websites load, so a change there can
 interrupt these lists until an update.

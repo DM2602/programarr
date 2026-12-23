@@ -16,10 +16,11 @@ from .letterboxd import Letterboxd
 from .mdblist import Mdblist
 from .tautulli import Tautulli
 from .tmdb import Tmdb
+from .tracearr import Tracearr
 from .trakt import Trakt
 
 ADAPTERS: dict[str, Adapter] = {adapter.key: adapter for adapter in (
-    FlixPatrol(), Imdb(), Letterboxd(), Mdblist(), Tautulli(), Tmdb(), Trakt(), Awards())}
+    FlixPatrol(), Imdb(), Letterboxd(), Mdblist(), Tautulli(), Tmdb(), Tracearr(), Trakt(), Awards())}
 STATUSES = ("matched", "uncertain", "failed", "excluded")
 OPEN = ("uncertain", "failed")
 PAGE = 50

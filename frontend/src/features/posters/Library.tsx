@@ -9,6 +9,7 @@ import { Pager } from "../../components/Pager";
 import { Segmented, SelectField } from "../../components/Controls";
 import { useTitle } from "../../lib/useTitle";
 import { PickerDrawer } from "./Picker";
+import { SHOW_STATUS, ShowStatus } from "./ShowStatus";
 
 const FLAGS: Record<string, { label: string; tone: Tone }> = {
   problem: { label: "Plex", tone: "red" },
@@ -17,7 +18,8 @@ const FLAGS: Record<string, { label: string; tone: Tone }> = {
   new: { label: "New", tone: "green" },
 };
 
-export function TitleCard({ card }: { card: Schemas["Card"] }) {
+/** Among shows only, the badge tells whether the show has ended instead of its type. */
+export function TitleCard({ card, showsOnly = false }: { card: Schemas["Card"]; showsOnly?: boolean }) {
   const flag = card.flag ? FLAGS[card.flag] : null;
   const meta = [card.year, card.designer ? `${card.designer} (${card.source_label})` : card.complete ? "complete" : card.files ? "no set" : null]
     .filter(Boolean)
@@ -34,7 +36,11 @@ export function TitleCard({ card }: { card: Schemas["Card"] }) {
           className={`h-full w-full object-cover ${card.has_file ? "" : "opacity-60 grayscale-[35%]"}`}
         />
         <div className="absolute inset-x-0 top-0 flex items-start justify-between gap-1 p-2">
-          <Badge tone={card.type === "movie" ? "blue" : "purple"}>{card.type === "movie" ? "Movie" : "Show"}</Badge>
+          {showsOnly ? (
+            <ShowStatus status={card.show_status} icon={false} />
+          ) : (
+            <Badge tone={card.type === "movie" ? "blue" : "purple"}>{card.type === "movie" ? "Movie" : "Show"}</Badge>
+          )}
           {flag && <Badge tone={flag.tone}>{flag.label}</Badge>}
         </div>
         {card.complete && (
@@ -51,13 +57,6 @@ export function TitleCard({ card }: { card: Schemas["Card"] }) {
   );
 }
 
-const SHOW_STATUS = [
-  { value: "", label: "All" },
-  { value: "ended", label: "Ended" },
-  { value: "running", label: "Running" },
-  { value: "unknown", label: "Unknown" },
-];
-
 type Pick = (itemKey: string, slotId: string) => void;
 
 function SeasonRow({ card, onPick }: { card: Schemas["Card"]; onPick: Pick }) {
@@ -66,13 +65,13 @@ function SeasonRow({ card, onPick }: { card: Schemas["Card"]; onPick: Pick }) {
     <section className="min-w-0 py-4" aria-label={card.title}>
       <div className="mb-3 flex items-center justify-between gap-3">
         <div className="min-w-0">
-          <h2 className="truncate text-base font-semibold text-gray-100">
-            <Link className="hover:underline" to={`/item/${card.key}`}>{card.title}</Link>
-            {card.year && <span className="ml-2 text-sm font-normal text-gray-400">{card.year}</span>}
-            <span className="ml-2 text-xs font-medium text-gray-400">
-              {SHOW_STATUS.find((option) => option.value === card.show_status)?.label ?? "Unknown"}
-            </span>
-          </h2>
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <h2 className="max-w-full truncate text-base font-semibold text-gray-100">
+              <Link className="hover:underline" to={`/item/${card.key}`}>{card.title}</Link>
+            </h2>
+            {card.year && <span className="text-sm text-gray-400">{card.year}</span>}
+            <ShowStatus status={card.show_status} />
+          </div>
           {card.designer && <p className="truncate text-xs text-gray-400">{card.designer} ({card.source_label})</p>}
         </div>
         <Button size="sm" variant="primary" onClick={() => onPick(card.key, `s:${card.key}`)} data-action="pick-set">
@@ -112,10 +111,11 @@ export function Library() {
   useTitle("Library");
   const [params, setParams] = useSearchParams();
   const [picking, setPicking] = useState<{ itemKey: string; slotId: string } | null>(null);
-  const seasons = params.get("type") === "show" && params.get("view") === "seasons";
+  const showsOnly = params.get("type") === "show";
+  const seasons = showsOnly && params.get("view") === "seasons";
   const query = {
     seasons,
-    show_status: seasons ? params.get("show_status") ?? "" : "",
+    show_status: showsOnly ? params.get("show_status") ?? "" : "",
     type: params.get("type") ?? "",
     status: params.get("status") ?? "all",
     q: params.get("q") ?? "",
@@ -148,8 +148,16 @@ export function Library() {
 
   return (
     <>
-      <PageHeader title="Library" subtitle={subtitle} />
-      <div className="mb-6 flex flex-wrap items-end gap-3">
+      <PageHeader
+        title="Library"
+        subtitle={
+          <span className="inline-flex items-center gap-2">
+            {subtitle}
+            {isFetching && !isPending && <Spinner className="h-4 w-4" />}
+          </span>
+        }
+      />
+      <div className="mb-6 flex flex-wrap items-end gap-x-2 gap-y-3">
         <Segmented
           label="Type"
           value={query.type}
@@ -160,18 +168,18 @@ export function Library() {
             { value: "show", label: "Shows" },
           ]}
         />
-        {query.type === "show" && (
+        {showsOnly && (
           <Segmented
             label="View"
             value={seasons ? "seasons" : "shows"}
-            onChange={(view) => update({ view: view === "seasons" ? view : "", show_status: "" })}
+            onChange={(view) => update({ view: view === "seasons" ? view : "" })}
             options={[
               { value: "shows", label: "Shows" },
               { value: "seasons", label: "Seasons" },
             ]}
           />
         )}
-        {seasons && (
+        {showsOnly && (
           <SelectField
             label="Show status"
             id="show-status"
@@ -217,7 +225,6 @@ export function Library() {
             <XMarkIcon className="h-4 w-4" />
           </button>
         )}
-        {isFetching && !isPending && <Spinner className="h-5 w-5 text-gray-400" />}
       </div>
 
       {isPending || (isFetching && seasons && data?.cards.some((card) => !card.seasons)) ? (
@@ -235,7 +242,7 @@ export function Library() {
           ) : (
             <div className="grid grid-cols-[repeat(auto-fill,minmax(9.5rem,1fr))] gap-x-4 gap-y-6" data-testid="library-grid">
               {data.cards.map((card) => (
-                <TitleCard key={card.key} card={card} />
+                <TitleCard key={card.key} card={card} showsOnly={showsOnly} />
               ))}
             </div>
           )}

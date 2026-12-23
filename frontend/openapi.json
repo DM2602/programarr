@@ -2855,6 +2855,28 @@
         }
       }
     },
+    "/api/lists/tracearr/servers": {
+      "get": {
+        "tags": [
+          "lists"
+        ],
+        "summary": "Tracearr Servers",
+        "description": "Names of the media servers Tracearr watches.",
+        "operationId": "tracearr_servers_api_lists_tracearr_servers_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TracearrServers"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/exclusions": {
       "get": {
         "tags": [
@@ -15391,6 +15413,14 @@
             "type": "boolean",
             "title": "Tautulli Key"
           },
+          "tracearr_url": {
+            "type": "string",
+            "title": "Tracearr Url"
+          },
+          "tracearr_key": {
+            "type": "boolean",
+            "title": "Tracearr Key"
+          },
           "queue_days": {
             "type": "integer",
             "title": "Queue Days"
@@ -15541,6 +15571,8 @@
           "sonarr_key",
           "tautulli_url",
           "tautulli_key",
+          "tracearr_url",
+          "tracearr_key",
           "queue_days",
           "franchise_posters",
           "franchise_label",
@@ -16372,6 +16404,22 @@
           "detail"
         ],
         "title": "TraceStep"
+      },
+      "TracearrServers": {
+        "properties": {
+          "servers": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Servers"
+          }
+        },
+        "type": "object",
+        "required": [
+          "servers"
+        ],
+        "title": "TracearrServers"
       },
       "UrlBody": {
         "properties": {
