@@ -15,7 +15,7 @@ You need Docker with Compose, a reachable Plex Media Server and Plex token, and 
 Programarr can write to. Radarr, Sonarr, Discord, and external poster and list providers are optional.
 
 Download the Compose and environment files into a new directory. The example uses the Programarr
-0.1.2 image from GitHub Container Registry for Linux on AMD64 and ARM64.
+0.1.3 image from GitHub Container Registry for Linux on AMD64 and ARM64.
 
 ```sh
 mkdir programarr
@@ -32,7 +32,7 @@ Edit `.env` before starting the service.
 | `PUID` and `PGID` | The user and group IDs that should own written posters. Choose IDs compatible with Plex, Radarr, and Sonarr and give them write access to the mount. The example uses `1000` for both and `UMASK=002`. |
 | `APP_PASSWORD` | A password for the web app. The app stays locked until a password is set or you explicitly configure proxy authentication. |
 | `PROGRAMARR_PORT` | The host port for the web app. The default is `8796`. |
-| `PROGRAMARR_IMAGE_TAG` | The image tag. The example pins `0.1.2`. Use `latest` to follow the newest stable release when you pull. |
+| `PROGRAMARR_IMAGE_TAG` | The image tag. The example pins `0.1.3`. Use `latest` to follow the newest stable release when you pull. |
 | `TZ` | The time zone for schedules, visibility dates, and status labels. The example uses `Europe/Zurich`. |
 
 See the complete settings in [`.env.example`](.env.example) and
@@ -61,7 +61,7 @@ docker compose up -d
 | --- | --- | --- |
 | MediUX and ThePosterDB | Poster sets and designer preferences. MediUX sets are public and need no account; signed in to MediUX with a code, the designers you follow and hide there count too. ThePosterDB downloads need an account. Shows that Plex knows only by TVDB ID need a TMDB key to find their MediUX sets. | **Settings › Sources** |
 | TMDB, fanart.tv, and TVmaze | Individual online posters and show metadata. TMDB also provides title matching, charts, and franchise backgrounds. TMDB and fanart.tv take API keys. TVmaze requires no key. | **Settings › Sources** |
-| MDBList and Trakt | MDBList lists, ratings, and comparisons for flow outputs. Trakt charts and lists use a Trakt client ID. | **Settings › Lists** |
+| MDBList and Trakt | Read and maintain MDBList lists, fetch ratings, and compare flow outputs. Trakt charts and lists use a Trakt client ID. | **Settings › Lists** |
 | Radarr and Sonarr | Flow outputs, import-list exclusions, collection queues, and release or episode status. Enter the service addresses and API keys. Flow outputs require Sonarr v4 for TV. | **Settings › Services** |
 | Discord | Notifications for selected events, including poster changes, review items, flow results, and collection arrivals. | **Settings › Notifications** |
 
@@ -86,6 +86,9 @@ tokens private. If you rotate the token in Programarr, update all configured web
 ## Posters
 
 Use **Posters › Library** to select a set, pick individual artwork, upload an image, or paste a link.
+Under **Shows**, switch to **Seasons** for one row per show. Scroll sideways to compare its posters,
+click a season to change its artwork, or use the button on the right to pick a whole set. Switching
+back to **Shows** from **All** or **Movies** opens the show grid.
 **Match existing** can identify artwork already on disk and link it to its set. **Review** collects titles
 that need a decision, and **Pending** shows seasons waiting for artwork from a linked set. **History**
 shows changes and can restore archived posters.
@@ -129,9 +132,10 @@ MDBList order is preserved, and the list-position filter ranks movies and shows 
 Programarr requests ratings in batches of up to 100. When MDBList requires individual requests, Programarr
 limits each refresh to 150 titles and picks up the rest in later runs, within your account quota.
 
-**Awards** reads Oscar, Golden Globe, and Emmy winners or nominees from Kometa's daily copy of IMDb award
-data. Choose the latest ceremony, an earlier edition, a year, or all years, then filter by category
-presets or keywords. The source data is cached for a day. [Kometa IMDb-Awards data
+**Awards** reads all 32 events tracked by Kometa's IMDb-Awards project, including BAFTA, Cannes,
+Berlinale, the National Film Registry and the Filmfare Awards. Choose a year, all years or a recent
+ceremony, then filter by category or keyword. **Latest** follows the most recent published results
+for the selected side, so announced nominees can appear before winners. The source data is cached for a day. [Kometa IMDb-Awards data
 (MIT)](https://github.com/Kometa-Team/IMDb-Awards)
 
 **Lists › Exclusions** syncs with Radarr's movie and Sonarr's show import-list exclusions in both
@@ -150,9 +154,17 @@ collection as they become available.
   branches, with a **No match** branch for everything else.
 - **Send** eligible titles to Radarr or Sonarr with the node's quality profile, root folder, tags, and
   per-run limit. Existing titles keep their settings and tags. Sonarr needs a TVDB ID, which Programarr
-  can get from TMDB, the source list, MDBList, or Sonarr's lookup by TMDB or IMDb ID.
+  can get from TMDB, the source list, MDBList, or Sonarr's lookup by TMDB or IMDb ID. If a service
+  is unreachable during a flow, Programarr retries the request after one and three seconds. After
+  three unsuccessful attempts the flow ends with an error. Earlier steps are never replayed.
+- **MDBList** creates a private static list by default and reuses its ID across runs and renames.
+  You can also choose an existing static list you own. **Append** keeps other titles. **Mirror**
+  removes titles outside the result, so check the dry run first. An incomplete source leaves the list
+  unchanged. The optional description stays in the flow. Programarr sends it to MDBList and warns if
+  it cannot confirm the change. The [public API](https://api.mdblist.com/docs/) only documents name
+  and privacy as editable metadata.
 - **Preview** each title's outcome before choosing **Go live**. Dry runs show planned changes without
-  writing to Plex, Radarr, or Sonarr. Compare an Arr output against an MDBList list when replacing import
+  writing to Plex, MDBList, Radarr, or Sonarr. Compare an Arr output against an MDBList list when replacing import
   lists. Cloned flows start in dry run, and the editor prompts before leaving with unsaved changes.
 - **Schedule** a manual run, an interval such as `every:6h` between 15 minutes and 30 days, or five-field
   cron such as `0 6 * * *` in the container's time zone. Run history defaults to 60 days, with each flow's
@@ -164,17 +176,20 @@ Add a **Plex collection** output to keep a collection in one Plex library. Use *
 that drop out of a complete result, or **Append** to keep existing Plex members while adding new ones.
 Incomplete source results preserve mirror membership. A collection can follow list order, release date, or
 title and have a maximum size. Name templates support tokens such as `{list}`, `{month}`, and `{year}`.
-Awards uses the ceremony year.
+Awards uses the ceremony year. The optional **Sort title** accepts the same tokens. For example,
+`01 - {list}` puts a collection near the top when sorting alphabetically without changing its display
+name. An explicit sort title takes precedence over featured order. Clear it and run the flow live to
+restore the featured order or Plex's default.
 
 The **Plex library** source lets you build genre, decade, or rating collections from titles you already
-have. **Flows › From template** builds editable Oscars, Golden Globes, and Emmys flows based on Kometa's
-award collections. Each template includes the relevant all-time best picture, director, or series
-collections plus winners from the last five ceremonies. Templates start in dry run and run daily once
+have. **Flows › From template** builds editable flows for all 16 of Kometa's default award collections.
+Each template includes all-time highlights and winners from the last five ceremonies. Templates start in dry run and run daily once
 scheduled. Live flows check for collection name conflicts in the same library.
 
 **Collections › Queue** tracks titles that Radarr or Sonarr already has, including requests added earlier
 in the same flow. They wait up to 30 days by default and join the collection in order once a Plex sync
-detects them. Set the wait under **Settings › Services**. A title already in another Plex library of the
+detects them. Live flows need no second run. Plex sync runs every 15 minutes by default.
+Set the queue lifetime under **Settings › Services**. A title already in another Plex library of the
 same kind is skipped and does not count toward the limit. Programarr also picks up missing titles that
 arrive through another route.
 

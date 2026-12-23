@@ -9,7 +9,7 @@ from ..lists import runs as list_runs
 from ..media import store as media_store
 from . import graph as graphs
 from . import schedule
-from .nodes import COLLECTION_OUTCOMES, OUTCOMES, TYPES
+from .nodes import COLLECTION_OUTCOMES, OUTCOMES, TYPES, MdblistOutput
 
 PAGE = 50
 ARR_PORTS = tuple(OUTCOMES)  # totals of the Radarr and Sonarr outputs
@@ -101,7 +101,13 @@ def update(flow_id: int, *, name: str | None = None, graph: dict | None = None, 
             values["updated_at"] = db.now()
             database.update("flows", "id", flow_id, values)
         if graph is not None:  # also for the same graph again: repairs definitions that drifted
-            collection_store.write_definitions(conn, flow_id, graphs.normalise(graph))
+            collection_store.write_definitions(conn, flow_id, clean)
+            # Forget removed outputs locally, leaving the remote lists untouched. The editor can
+            # reuse node IDs, and a new output must never mirror into a removed node's old list.
+            managed = {node["id"] for node in clean["nodes"] if node["type"] == MdblistOutput.key}
+            for row in database.query("SELECT node_id FROM mdblist_outputs WHERE flow_id=?", (flow_id,)):
+                if row["node_id"] not in managed:
+                    conn.execute("DELETE FROM mdblist_outputs WHERE flow_id=? AND node_id=?", (flow_id, row["node_id"]))
     return get(flow_id)
 
 
@@ -188,6 +194,7 @@ def run_brief(row: dict, flow_name: str | None = None) -> dict:
         "titles": int(stats.get("titles") or 0),
         **_totals(stats),
         "collections": _collection_totals(stats),
+        "mdblist": stats.get("mdblist"),
     }
 
 
@@ -220,6 +227,8 @@ def _port_label(node: dict, port: str | None) -> str:
         return ", ".join(_port_label(node, part) for part in port.split(","))
     node_type = TYPES.get(node.get("type", ""))
     if node_type is not None and node_type.category == "output":
+        if isinstance(node_type, MdblistOutput):
+            return {"present": "In the list", "removed": "Removed"}.get(port, OUTCOMES.get(port, port))
         labels = COLLECTION_OUTCOMES if node_type.key == collection_store.NODE_TYPE else OUTCOMES
         return labels.get(port, port)
     labels = node.get("ports") or {}
@@ -390,8 +399,8 @@ def recent_adds(limit: int = 16) -> list[dict]:
         "COALESCE(r.finished_at, r.started_at) AS at FROM flow_trace t "
         "JOIN flow_runs r ON r.id=t.run_id JOIN flows f ON f.id=r.flow_id "
         "WHERE t.port='added' AND r.dry_run=0 "
-        "AND COALESCE(json_extract(r.stats, '$.nodes.\"' || t.node_id || '\".type'), '') != ? "
-        "ORDER BY r.id DESC, t.rowid DESC LIMIT ?", (collection_store.NODE_TYPE, limit * 3))
+        "AND COALESCE(json_extract(r.stats, '$.nodes.\"' || t.node_id || '\".type'), '') NOT IN (?, ?) "
+        "ORDER BY r.id DESC, t.rowid DESC LIMIT ?", (collection_store.NODE_TYPE, MdblistOutput.key, limit * 3))
     seen: set[int] = set()
     picked = []
     for row in rows:

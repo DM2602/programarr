@@ -11,6 +11,7 @@ import argparse
 import asyncio
 import io
 import json
+import logging
 import os
 import re
 import sys
@@ -80,7 +81,7 @@ def start_server(data_root: Path):
         if server.started:
             break
         time.sleep(0.1)
-    return world, server
+    return world, server, thread
 
 
 class Steps:
@@ -159,6 +160,27 @@ def run_browser(world, keep: bool, shots: Path | None) -> int:
         wait_for(lambda: page.locator(".title-card").count() == 1, what="search result")
         assert page.locator(".title-card").first.get_attribute("data-title") == "Slow Horses"
         steps.ok("Library: filter Not linked and search", page)
+
+        goto(page, "/library")
+        kinds = page.get_by_role("group", name="Type", exact=True)
+        views = page.get_by_role("group", name="View", exact=True)
+        assert views.count() == 0
+        kinds.get_by_text("Shows", exact=True).click()
+        assert views.get_by_text("Shows", exact=True).get_attribute("aria-pressed") == "true"
+        views.get_by_text("Seasons", exact=True).click()
+        rows = page.get_by_test_id("season-rows")
+        row = rows.locator("section", has_text="Slow Horses")
+        row.get_by_text("Season 1", exact=True).wait_for()
+        row.locator("[data-action=pick-set]").click()
+        page.wait_for_selector(".picker[data-open] .set-block")
+        page.keyboard.press("Escape")
+        page.wait_for_selector(".picker", state="detached")
+        kinds.get_by_text("All", exact=True).click()
+        assert views.count() == 0
+        kinds.get_by_text("Shows", exact=True).click()
+        page.wait_for_selector(".title-card")
+        assert views.get_by_text("Shows", exact=True).get_attribute("aria-pressed") == "true"
+        steps.ok("Season rows, direct set picker and default show view", page)
 
         # 3
         bear = key_of("The Bear")
@@ -324,7 +346,7 @@ def run_browser(world, keep: bool, shots: Path | None) -> int:
         # 13
         goto(page, "/match")
         page.click("[data-action=adopt]")
-        lotr_folder = world.media / "movies" / "Der Herr der Ringe: Die Gefährten (2001)"
+        lotr_folder = world.media / "movies" / "Der Herr der Ringe Die Gefährten (2001)"
         wait_for(lambda: (lotr_folder / "poster.jpg").exists(), what="adopted poster")
         lotr = db.get().scalar("SELECT key FROM items WHERE title LIKE 'Der Herr der Ringe%'")
         wait_for(lambda: world.plex.selected_is_local(lotr), what="Plex showing the adopted file")
@@ -546,6 +568,16 @@ def run_browser(world, keep: bool, shots: Path | None) -> int:
         page.click(".add-menu [data-add=tmdb]")
         page.wait_for_selector("[data-panel=tmdb1]")
         page.click("[data-action=close-panel]")
+        page.click("[data-add-menu=output]")
+        page.click(".add-menu [data-add=mdblist_output]")
+        panel = page.locator("[data-panel=mdblist_output1]")
+        panel.locator("select[data-field=target] option[value='11']").wait_for(state="attached")
+        assert panel.locator("select[data-field=target]").input_value() == "managed"
+        panel.locator("input[data-field=name]").fill("Trending movies")
+        panel.locator("textarea[data-field=description]").fill("Tonight's picks")
+        panel.locator("[data-action=remove-node]").click()
+        page.wait_for_selector("[data-panel=mdblist_output1]", state="detached")
+        steps.ok("MDBList output offers an owned list, a new list and a description", page)
         page.click("[data-add-menu=output]")
         page.click(".add-menu [data-add=radarr]")
         page.wait_for_selector("[data-panel=radarr1] select[data-field=root_folder] option[value='/data/movies']",
@@ -994,11 +1026,16 @@ def main() -> int:
     parser.add_argument("--shots", type=Path, default=None, help="save a screenshot after each step")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="programarr-e2e-") as tmp:
-        world, server = start_server(Path(tmp))
+        world, server, thread = start_server(Path(tmp))
         try:
             return run_browser(world, args.keep, args.shots)
         finally:
             server.should_exit = True
+            thread.join(timeout=10)
+            from app import db
+
+            db.get().close()
+            logging.shutdown()
 
 
 if __name__ == "__main__":

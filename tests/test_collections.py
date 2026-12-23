@@ -352,6 +352,36 @@ async def test_titles_added_in_the_same_run_are_queued(plex_world):
     made = world.plex.find_collection(f"Trending {month()}")
     assert made["sort"] == 1 and not any(call.startswith("move") for call in world.plex.collection_calls)
 
+    world.plex.add_movie("Heartland", 2026, "1003")
+    summary = await tasks.sync_and_process()
+    assert summary["queue"]["arrived"] == 1
+    assert set(world.plex.collection_titles(made["ratingKey"])) == {"Heartland", "The Grinch"}
+    assert db.get().scalar("SELECT COUNT(*) FROM flow_runs") == 1
+
+
+async def test_custom_sort_title_overrides_featured_and_clears(plex_world):
+    from app.collections import home
+
+    flow_id = store.create("Trending", trending({"sort_title": "01 - Picks {year}"}))
+    store.update(flow_id, dry_run=False)
+    await engine.run(flow_id)
+    row = collections.for_node(flow_id, "col")
+    made = plex_world.plex.collections[row["plex_key"]]
+    expected = f"01 - Picks {datetime.now().year}"
+    assert made["titleSort"] == expected and "titleSort" in made["locked"]
+    home.save_featured("1", [row["id"]])
+    await home.apply_featured("1")
+    assert made["titleSort"] == expected
+    store.update(flow_id, graph=trending())
+    await engine.run(flow_id, dry_run=True)
+    assert made["titleSort"] == expected
+    await engine.run(flow_id)
+    assert made["titleSort"] == f"!01 Trending {month()}"
+    home.save_featured("1", [])
+    await home.apply_featured("1")
+    assert "titleSort" not in made["locked"]
+    assert made["titleSort"] == f"Trending {month()}"
+
 
 async def test_arr_output_loads_a_failed_index_only_once(plex_world, monkeypatch):
     world = plex_world

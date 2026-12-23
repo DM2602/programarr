@@ -1,5 +1,6 @@
 """Sync from Plex, file names, writing, archive, locks and Plex verification."""
 import io
+import os
 import sqlite3
 from pathlib import Path
 
@@ -113,7 +114,7 @@ async def test_scan_files_and_naming_detection(world):
     await world.enable_libraries()
     await library.sync()
     slot = db.get().one("SELECT * FROM slots WHERE id=?", (f"S:{show}:1",))
-    assert slot["file"].endswith("Season 01/Season01.jpg") and slot["source"] == "extern"
+    assert Path(slot["file"]).as_posix().endswith("Season 01/Season01.jpg") and slot["source"] == "extern"
     detected = settings.get("naming_detected")
     assert detected["season"] == "folder" and detected["show"] == "poster"
     assert library.naming()["season"] == "folder"
@@ -296,7 +297,7 @@ def test_scheduler_due(world):
 
 def test_fresh_database_and_backup_before_upgrade(tmp_path, monkeypatch):
     database = db.Database(tmp_path / "programarr.db")
-    assert database.scalar("PRAGMA user_version") == db.SCHEMA_VERSION == 13
+    assert database.scalar("PRAGMA user_version") == db.SCHEMA_VERSION == 14
     database.close()
     # A file from version 1: copied before the migration, data kept, the list and flow tables added.
     path = tmp_path / "old.db"
@@ -457,7 +458,9 @@ def test_write_works_when_share_refuses_chmod(tmp_path, monkeypatch):
 def test_write_error_names_step_and_user(tmp_path):
     with pytest.raises(paths.PathError) as info:
         paths.write_atomic(tmp_path / "missing" / "show.jpg", b"x")
-    assert "create file" in str(info.value) and "UID" in str(info.value)
+    assert "create file" in str(info.value)
+    if os.name == "posix":
+        assert "UID" in str(info.value)
 
 
 def test_query_in_runs_in_chunks(tmp_path, monkeypatch):

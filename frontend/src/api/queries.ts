@@ -2,6 +2,7 @@ import { keepPreviousData, useQueries, useQuery } from "@tanstack/react-query";
 import { api, unwrap } from "./client";
 
 export type LibraryParams = {
+  seasons?: boolean;
   type: string;
   status: string;
   q: string;

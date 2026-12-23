@@ -69,6 +69,10 @@ def test_setup_then_read_endpoints(world, client):
     assert [card["title"] for card in library["cards"]] == ["Dune", "Severance"]
     assert library["filters"][0] == {"key": "all", "label": "All"} and library["libraries"]
     assert client.get("/api/library?type=show&status=unlinked&q=sev").json()["total"] == 1
+    assert all(card["seasons"] is None for card in client.get("/api/library?seasons=true").json()["cards"])
+    seasons = client.get("/api/library?type=show&seasons=true&q=sev").json()["cards"][0]["seasons"]
+    assert [poster["id"] for poster in seasons] == [f"S:{show}:1", f"S:{show}:2"]
+    assert all(client.get(poster["thumb"]).status_code == 200 for poster in seasons)
     assert client.get("/api/library?q=nothing").json()["cards"] == []
     detail = client.get(f"/api/items/{show}").json()
     assert detail["item"]["title"] == "Severance" and detail["seasons"] == 2 and detail["binding"] is None

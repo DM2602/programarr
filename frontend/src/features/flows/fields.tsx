@@ -74,7 +74,7 @@ function useDynamic(dynamic: string | null | undefined): { options: Option[]; lo
   const [service, what] = (dynamic ?? "").split(".");
   const arr = service === "radarr" || service === "sonarr" ? service : null;
   const options = useArrOptions(arr ?? "radarr", !!arr);
-  const lists = useMdblistLists(dynamic === "mdblist.lists");
+  const lists = useMdblistLists(service === "mdblist");
   const libraries = usePlexLibraries(dynamic === "plex.libraries");
   return useMemo(() => {
     if (dynamic === "plex.libraries") {
@@ -90,6 +90,14 @@ function useDynamic(dynamic: string | null | undefined): { options: Option[]; lo
       if (data && what === "root_folders") list = data.root_folders.map((row) => ({ value: row.path, label: row.path }));
       if (data && what === "tags") list = data.tags.map((row) => ({ value: row.label, label: row.label }));
       return { options: list, loading: options.isPending, error };
+    }
+    if (dynamic === "mdblist.static") {
+      const owned = (lists.data?.lists ?? []).filter((row) => !row.dynamic).map((row) => ({ value: String(row.id), label: row.name }));
+      return {
+        options: [{ value: "managed", label: "Create once, then update" }, ...owned],
+        loading: lists.isPending,
+        error: lists.error?.message ?? null,
+      };
     }
     if (dynamic === "mdblist.lists") {
       const list = (lists.data?.lists ?? []).map((row) => ({ value: `${row.user}/${row.slug}`, label: `${row.name} (${row.user}/${row.slug})` }));
@@ -281,6 +289,22 @@ export function ConfigField({ field, value, onChange }: { field: NodeField; valu
           data-field={field.key}
           onChange={(event) => onChange(event.target.value === "" ? null : Number(event.target.value))}
         />
+      </div>
+    );
+  }
+  if (field.key === "description") {
+    return (
+      <div>
+        <Label htmlFor={id}>{field.label}</Label>
+        <textarea
+          id={id}
+          className="field-input"
+          rows={3}
+          value={String(value ?? "")}
+          data-field={field.key}
+          onChange={(event) => onChange(event.target.value)}
+        />
+        {field.hint && <p className="mt-1 text-xs text-gray-400">{field.hint}</p>}
       </div>
     );
   }

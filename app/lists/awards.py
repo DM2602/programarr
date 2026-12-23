@@ -1,4 +1,4 @@
-"""Awards: winners and nominees of the Oscars, Golden Globes and Emmys.
+"""Winners and nominees from Kometa's IMDb-Awards event_ids.yml.
 
 The titles come from IMDb's award pages as Kometa collects them every day into IMDb IDs
 (github.com/Kometa-Team/IMDb-Awards, MIT): per ceremony, award and category the nominees and the winners.
@@ -24,11 +24,68 @@ EVENTS = {
     "oscars": ("Oscars", "ev0000003", "Oscars Winners {year}"),
     "golden": ("Golden Globes", "ev0000292", "Golden Globe {year}"),
     "emmys": ("Emmys", "ev0000223", "Emmys {year}"),
+    "berlinale": ("Berlinale", "ev0000091", "Berlinale {year}"),
+    "bafta": ("BAFTA", "ev0000123", "BAFTA {year}"),
+    "choice": ("Critics Choice Awards", "ev0000133", "Critics Choice Awards {year}"),
+    "cannes": ("Cannes", "ev0000147", "Cannes {year}"),
+    "cesar": ("César", "ev0000157", "César {year}"),
+    "nfr": ("National Film Registry", "ev0000468", "National Film Registry {year}"),
+    "pca": ("People's Choice Awards", "ev0000530", "People's Choice Awards {year}"),
+    "razzie": ("Razzie", "ev0000558", "Razzie {year}"),
+    "sag": ("Screen Actors Guild Awards", "ev0000598", "Screen Actors Guild Awards {year}"),
+    "spirit": ("Independent Spirit Awards", "ev0000349", "Independent Spirit Awards {year}"),
+    "sundance": ("Sundance Film Festival", "ev0000631", "Sundance Film Festival {year}"),
+    "tiff": ("Toronto International Film Festival", "ev0000659", "Toronto International Film Festival {year}"),
+    "venice": ("Venice", "ev0000681", "Venice {year}"),
+    "filmfare": ("Filmfare Awards", "ev0000245", "Filmfare Awards {year}"),
+    "german": ("German Film Awards", "ev0000280", "German Film Awards {year}"),
+    "hong_kong": ("Hong Kong Film Awards", "ev0000329", "Hong Kong Film Awards {year}"),
+    "iifa": ("IIFA Awards", "ev0000361", "IIFA Awards {year}"),
+    "zee_cine": ("Zee Cine Awards", "ev0000415", "Zee Cine Awards {year}"),
+    "national_india": ("National Film Awards, India", "ev0000467", "National Film Awards, India {year}"),
+    "ita": ("Indian Television Academy Awards, India", "ev0001931", "Indian Television Academy Awards, India {year}"),
+    "feffs": ("Strasbourg European Fantastic Film Festival", "ev0002467", "Strasbourg European Fantastic Film Festival {year}"),
+    "zee_rishtey": ("Zee Rishtey Awards", "ev0005699", "Zee Rishtey Awards {year}"),
+    "kids_india": ("Nickelodeon Kids' Choice Awards, India", "ev0005770", "Nickelodeon Kids' Choice Awards, India {year}"),
+    "melbourne": ("Indian Film Festival Of Melbourne", "ev0011808", "Indian Film Festival Of Melbourne {year}"),
+    "filmfare_ott": ("Filmfare OTT Awards", "ev0035513", "Filmfare OTT Awards {year}"),
+    "choice_india": ("Critics’ Choice Shorts and Series (India)", "ev0036701", "Critics’ Choice Shorts and Series (India) {year}"),
+    "iconic_gold": ("Iconic Gold Awards", "ev0057191", "Iconic Gold Awards {year}"),
+    "bfja": ("Bollywood Film Journalist Awards", "ev0060658", "Bollywood Film Journalist Awards {year}"),
+    "international_iconic": ("International Iconic Awards", "ev0073358", "International Iconic Awards {year}"),
+}
+
+# Kometa's other all-time collections filter on the award, the category or both.
+# event -> (collection name, award names, category names). Empty matches all.
+HIGHLIGHTS = {
+    "berlinale": ("Berlinale Golden Bears", ["golden berlin bear"], []),
+    "cannes": ("Cannes Golden Palm Winners", ["palme d'or"], []),
+    "nfr": ("National Film Registry All Time", [], []),
+    "pca": ("People's Choice Award Winners", [], [
+        "all-time favorite tv program", "favorite all-time motion picture", "favorite motion picture",
+        "favorite movie", "favorite non-musical motion picture", "favorite overall motion picture",
+        "favorite tv show", "the movie of 2022", "the show of 2021"]),
+    "razzie": ("Razzies Golden Raspberry Winners", [], ["worst picture"]),
+    "sag": ("Screen Actors Guild Award Winners", [], [
+        "outstanding performance by a cast", "outstanding performance by a cast in a motion picture",
+        "outstanding performance by a cast in a theatrical motion picture",
+        "outstanding performance by an ensemble in a comedy series",
+        "outstanding performance by an ensemble in a drama series",
+        "outstanding performance by the cast of a theatrical motion picture"]),
+    "sundance": ("Sundance Grand Jury Winners", ["grand jury prize"], []),
+    "tiff": ("Toronto People's Choice Award Winners", ["people's choice award", "grolsch people's choice award"],
+             ["best film", "people's choice award", "grolsch people's choice award", "gala or special presentations"]),
+    "venice": ("Venice Golden Lions", ["golden lion", "international critics award", "grand international award"],
+               ["golden lion", "best feature film", "best film", "grand international award"]),
 }
 
 # The categories behind Kometa's «Best Picture Winners», «Best Director Winners» and «Best in Category Winners».
 PRESETS: dict[str, tuple[str, str, dict[str, list[str]]]] = {
     "picture": ("Best picture", "Best Picture", {
+        "bafta": ["best film", "best film from any source"],
+        "cesar": ["best film (meilleur film)"],
+        "choice": ["best picture"],
+        "spirit": ["best feature"],
         "oscars": ["best motion picture of the year", "best picture", "best picture, production",
                    "best picture, unique and artistic production"],
         "golden": ["best animated feature film", "best animated film", "best foreign film", "best foreign language film",
@@ -38,6 +95,7 @@ PRESETS: dict[str, tuple[str, str, dict[str, list[str]]]] = {
                    "best motion picture - musical or comedy", "best motion picture - non-english language",
                    "best motion picture, musical or comedy", "best picture"],
     }),
+    "highlight": ("Kometa highlights", "Highlights", {key: row[2] for key, row in HIGHLIGHTS.items()}),
     "director": ("Best director", "Best Director", {
         "oscars": ["best achievement in directing", "best director", "best director, comedy picture",
                    "best director, dramatic picture"],
@@ -96,9 +154,12 @@ async def event_data(event_id: str) -> dict:
     return data
 
 
-def ceremonies(data: dict) -> list[str]:
-    """The ceremonies with results, newest first (a coming one is listed empty)."""
-    held = [year for year, ceremony in data.items() if ceremony]
+def ceremonies(data: dict, result: str) -> list[str]:
+    """Upcoming ceremonies may already list nominees, with no winners yet."""
+    side = "winner" if result == "winners" else "nominee"
+    held = [year for year, ceremony in data.items()
+            if any((people or {}).get(side) for categories in ceremony.values()
+                   for people in (categories or {}).values())]
     return sorted(held, key=lambda year: (year[:4], year), reverse=True)
 
 
@@ -115,7 +176,7 @@ class Awards(Adapter):
         Field("categories", "Categories", "select", default="all",
               options=[("all", "All"), *((key, value[0]) for key, value in PRESETS.items()), ("words", "Containing")]),
         Field("words", "Words", "tokens", default=[], when={"categories": ["words"]}, placeholder="screenplay",
-              hint="Categories whose name contains one of them"),
+              hint="Awards or categories whose name contains one of them"),
         Field("result", "Titles", "select", default="winners", options=[("winners", "Winners"), ("nominees", "Nominees")]),
     ]
 
@@ -162,6 +223,8 @@ class Awards(Adapter):
         winners = params["result"] == "winners"
         preset = PRESETS.get(params["categories"])
         if params["editions"] == "all":
+            if params["categories"] == "highlight" and winners:
+                return HIGHLIGHTS[params["event"]][0]
             if preset:
                 return f"{event} {preset[1]} {'Winners' if winners else 'Nominees'}"
             return f"{event} {'Winners' if winners else 'Nominees'}"
@@ -181,11 +244,12 @@ class Awards(Adapter):
         preset = PRESETS.get(params["categories"])
         if preset:
             wanted = set(preset[2][params["event"]])
-            return lambda name: name in wanted
+            awards = HIGHLIGHTS[params["event"]][1] if params["categories"] == "highlight" else []
+            return lambda award, name: (not awards or award in awards) and (not wanted or name in wanted)
         if params["categories"] == "words":
             words = [word.lower() for word in params.get("words") or []]
-            return lambda name: any(word in name for word in words)
-        return lambda name: True
+            return lambda award, name: any(word in name or word in award for word in words)
+        return lambda award, name: True
 
     @staticmethod
     def _chosen(params: dict, held: list[str]) -> list[str]:
@@ -208,13 +272,13 @@ class Awards(Adapter):
         event_id = EVENTS[params["event"]][1]
         held = _parsed.get(event_id)
         data = held[1] if held else cache.get(f"awards:{event_id}")
-        chosen = self._chosen(params, ceremonies(data)) if data else []
+        chosen = self._chosen(params, ceremonies(data, params["result"])) if data else []
         return chosen[0][:4] if len(chosen) == 1 else ""
 
     async def fetch(self, params: dict) -> Fetched:
         event, event_id, _ = EVENTS[params["event"]]
         data = await event_data(event_id)
-        held = ceremonies(data)
+        held = ceremonies(data, params["result"])
         if not held:
             raise SourceError(f"IMDb awards has no {event} results")
         chosen = self._chosen(params, held)
@@ -230,7 +294,7 @@ class Awards(Adapter):
             for award, categories in (data.get(ceremony) or {}).items():
                 for category, people in (categories or {}).items():
                     name = str(category or award).lower()
-                    if not wanted(name):
+                    if not wanted(str(award).lower(), name):
                         continue
                     for imdb_id in (people or {}).get(side) or []:
                         imdb_id = str(imdb_id)

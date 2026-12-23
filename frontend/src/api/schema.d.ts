@@ -2589,6 +2589,8 @@ export interface components {
             source_label: string | null;
             /** Files */
             files: number;
+            /** Seasons */
+            seasons: components["schemas"]["SeasonPoster"][] | null;
         };
         /** Changed */
         Changed: {
@@ -3361,6 +3363,7 @@ export interface components {
             /** Failed */
             failed: number;
             collections: components["schemas"]["CollectionTotals"] | null;
+            mdblist: components["schemas"]["MdblistTotals"] | null;
         };
         /** FlowRunDetail */
         FlowRunDetail: {
@@ -3403,6 +3406,7 @@ export interface components {
             /** Failed */
             failed: number;
             collections: components["schemas"]["CollectionTotals"] | null;
+            mdblist: components["schemas"]["MdblistTotals"] | null;
             /** Notes */
             notes: string[];
             /** Current */
@@ -4313,6 +4317,17 @@ export interface components {
             /** Lists */
             lists: components["schemas"]["MdblistListView"][];
         };
+        /** MdblistTotals */
+        MdblistTotals: {
+            /** Added */
+            added: number;
+            /** Removed */
+            removed: number;
+            /** Present */
+            present: number;
+            /** Failed */
+            failed: number;
+        };
         /** MediaSearch */
         MediaSearch: {
             /** Results */
@@ -5186,6 +5201,17 @@ export interface components {
              * @enum {string}
              */
             state: "on" | "off" | "paused";
+        };
+        /** SeasonPoster */
+        SeasonPoster: {
+            /** Id */
+            id: string;
+            /** Label */
+            label: string;
+            /** Thumb */
+            thumb: string;
+            /** Has File */
+            has_file: boolean;
         };
         /** SetSummary */
         SetSummary: {
@@ -6283,6 +6309,7 @@ export interface operations {
                 library_key?: string;
                 sort?: string;
                 page?: number;
+                seasons?: boolean;
             };
             header?: never;
             path?: never;

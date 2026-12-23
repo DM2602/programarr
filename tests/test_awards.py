@@ -71,6 +71,28 @@ async def test_ceremonies_categories_and_names(ceremonies):
     assert len(ceremonies.awards.requests) == requests
 
 
+async def test_latest_with_nominees_but_no_winners(ceremonies):
+    ceremonies.awards.ceremony(OSCARS, "2027", "oscar", {"best picture": ([picture(7)], [])})
+    assert await ids(categories="picture") == [picture(1)]
+    assert SOURCE.name(params()) == "Oscars Winners 2026"
+    assert await ids(result="nominees") == [picture(7)]
+    assert SOURCE.values(params(result="nominees")) == {"year": "2027"}
+
+
+async def test_other_kometa_events_and_filters(ceremonies):
+    assert len({row[1] for row in awards.EVENTS.values()}) == 32
+    for key, (name, event_id, _) in awards.EVENTS.items():
+        ceremonies.awards.ceremony(event_id, "2028", "test", {"test": ([picture(1)], [picture(1)])})
+        assert await ids(event=key) == [picture(1)], name
+    ceremonies.awards.ceremony("ev0000147", "2029", "palme d'or", {"feature": ([picture(2)], [picture(2)])})
+    ceremonies.awards.ceremony("ev0000147", "2029", "jury prize", {"feature": ([picture(3)], [picture(3)])})
+    ceremonies.awards.ceremony("ev0000123", "2029", "bafta", {"best film": ([picture(4)], [picture(4)])})
+    awards._parsed.clear()
+    db.get().execute("DELETE FROM cache WHERE key LIKE 'awards:%'")
+    assert await ids(event="cannes", categories="highlight") == [picture(2)]
+    assert await ids(event="bafta", categories="picture") == [picture(4)]
+
+
 async def test_wrong_choices(ceremonies):
     with pytest.raises(SourceError, match="Best series: only for Emmys"):
         params(categories="series")
@@ -97,7 +119,11 @@ async def test_template_flow(ceremonies):
             world.plex.add_movie(title, 2024 - index, str(tmdb_id))
     await world.enable_libraries()
     await library.sync()
-    assert [template["key"] for template in templates.infos()] == ["oscars", "golden", "emmys"]
+    assert {template["key"] for template in templates.infos()} == {
+        "oscars", "golden", "emmys", "bafta", "berlinale", "cannes", "cesar", "choice", "nfr",
+        "pca", "razzie", "sag", "spirit", "sundance", "tiff", "venice"}
+    for template in templates.infos():
+        assert graph.check(templates.build(template["key"])[1]).ok
     name, flow_graph, schedule = templates.build("oscars")
     assert (name, schedule, len(flow_graph["nodes"])) == ("Oscars", "every:1d", 14)
     assert not graph.check(flow_graph).problems

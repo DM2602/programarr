@@ -26,7 +26,7 @@ HISTORY_PAGE = 60
 # -- library ------------------------------------------------------------------------------
 @router.get("/library", response_model=LibraryPage)
 async def library_page(type: str = "", status: str = "all", q: str = "", library_key: str = "",  # noqa: A002
-                       sort: str = "title", page: int = 1):
+                       sort: str = "title", page: int = 1, seasons: bool = False):
     sql = views.LIBRARY_SQL
     params: list = []
     if type in ("movie", "show"):
@@ -49,6 +49,8 @@ async def library_page(type: str = "", status: str = "all", q: str = "", library
     pages = max(1, math.ceil(total / PAGE_SIZE))
     page = min(max(1, page), pages)
     cards = [views.card_view(row) for row in rows[(page - 1) * PAGE_SIZE: page * PAGE_SIZE]]
+    if type == "show" and seasons:
+        views.add_season_posters(cards)
     any_items = db.get().scalar("SELECT 1 FROM items WHERE gone=0 LIMIT 1", (), 0)
     return {
         "cards": cards,

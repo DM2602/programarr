@@ -1,12 +1,15 @@
 """Radarr and Sonarr API v3: requests, the connection test and where a title stands there."""
 from __future__ import annotations
 
+import asyncio
+from contextlib import contextmanager
+from contextvars import ContextVar
 from typing import Any
 from urllib.parse import quote
 
 import httpx
 
-from .. import http, settings
+from .. import http, jobs, settings
 
 SERVICES = {
     "radarr": {"label": "Radarr", "kind": "movie"},
@@ -20,6 +23,24 @@ class ArrError(Exception):
     def __init__(self, message: str, status: int | None = None):
         super().__init__(message)
         self.status = status
+
+
+class FlowUnavailable(Exception):
+    """The service stayed offline through both retries. Stop even if a caller handles ArrError."""
+
+
+_FLOW = ContextVar("arr_flow", default=False)
+RETRY_DELAYS = (1, 3)
+
+
+@contextmanager
+def flow_requests():
+    """Keep the retry budget local to this run, including exclusion and collection lookups."""
+    token = _FLOW.set(True)
+    try:
+        yield
+    finally:
+        _FLOW.reset(token)
 
 
 def for_kind(kind: str) -> str:
@@ -57,6 +78,33 @@ def _problem(name: str, response: httpx.Response) -> str:
 
 async def request(service: str, method: str, path: str, params: dict | None = None, body: Any = None,
                   url: str | None = None, key: str | None = None, timeout: float = 15.0) -> Any:
+    delays = RETRY_DELAYS if _FLOW.get() else ()
+    for attempt in range(len(delays) + 1):
+        try:
+            if attempt and method == "POST":
+                # A response can be lost after the server committed an add. Check its unique key
+                # before repeating the POST, including tags and import-list exclusions.
+                field = "label" if path == "/tag" else "tmdbId" if service == "radarr" else "tvdbId"
+                rows = await _once(service, "GET", path, None, None, url, key, timeout)
+                if not isinstance(rows, list) or field not in (body or {}):
+                    raise ArrError(f"{label(service)}: could not verify the previous add")
+                existing = next((row for row in rows if row.get(field) == body[field]), None)
+                if existing is not None:
+                    return existing
+            return await _once(service, method, path, params, body, url, key, timeout)
+        except ArrError as exc:
+            if not delays or not (isinstance(exc.__cause__, httpx.TransportError)
+                                  or exc.status in (408, 502, 503, 504)):
+                raise
+            if attempt == len(delays):
+                raise FlowUnavailable(f"{label(service)} unreachable after {attempt + 1} attempts: {exc}") from exc
+            jobs.progress(message=f"{label(service)} unreachable, retry {attempt + 1}/{len(delays)}")
+            await asyncio.sleep(delays[attempt])
+            jobs.progress()
+
+
+async def _once(service: str, method: str, path: str, params: dict | None, body: Any,
+                url: str | None, key: str | None, timeout: float) -> Any:
     name = label(service)
     base = (url or settings.get(f"{service}_url") or "").rstrip("/")
     key = key or settings.get(f"{service}_key")

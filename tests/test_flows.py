@@ -2,9 +2,11 @@
 import time
 from datetime import date, datetime, timedelta
 
+import httpx
 import pytest
 
 from app import db, settings
+from app.arr import client as arr_client
 from app.arr import library
 from app.flows import engine, graph, schedule, store
 from app.flows.nodes import TYPES, ConfigError, Title
@@ -413,6 +415,62 @@ async def test_failing_source_and_unreachable_radarr(lists):
     scrape.reset()
     result = await engine.run(flow_id)
     assert result["failed"] == 8 and set(trace(result["run"], "radarr").values()) == {("failed", "Radarr rejects the API key")}
+
+
+@pytest.mark.parametrize("service", ["radarr", "sonarr"])
+@pytest.mark.parametrize("recover", [True, False])
+async def test_flow_retries_only_the_unreachable_request(lists, monkeypatch, service, recover):
+    monkeypatch.setattr(arr_client, "RETRY_DELAYS", (0, 0))
+    request = httpx.AsyncClient.request
+    attempts = []
+
+    async def flaky(self, method, url, **kwargs):
+        if method == "GET" and service in str(url) and str(url).endswith(("/movie", "/series")):
+            attempts.append(method)
+            if len(attempts) == 1:
+                raise httpx.ConnectError("offline")
+            if len(attempts) == 2 or not recover:
+                return httpx.Response(503)
+        return await request(self, method, url, **kwargs)
+
+    monkeypatch.setattr(httpx.AsyncClient, "request", flaky)
+    lists.radarr.add_movie(360920, "The Grinch", "the-grinch-360920")
+    lists.radarr.know(1001, "Guarding Stars", 2026)
+    lists.sonarr.know(480001, "The Law of Beasts", 2026)
+    flow = top10()
+    flow["nodes"][0]["config"] = {**NETFLIX_CH, "limit": 1}
+    flow_id = store.create("Retries", flow)
+    result = await engine.run(flow_id, dry_run=False)
+    assert attempts == ["GET"] * 3
+    if recover:
+        assert result["outcome"] == "ok", result
+        assert getattr(lists, service).added
+    else:
+        assert result["outcome"] == "error"
+        assert f"{service.title()} unreachable after 3 attempts" in result["message"]
+    # A retry never replays earlier writes to the other service.
+    assert len({row["tmdbId"] for row in lists.radarr.added}) == len(lists.radarr.added)
+
+
+async def test_retry_recovers_a_lost_add_response_without_posting_twice(lists, monkeypatch):
+    monkeypatch.setattr(arr_client, "RETRY_DELAYS", (0, 0))
+    request = httpx.AsyncClient.request
+    posts = []
+
+    async def lost_response(self, method, url, **kwargs):
+        response = await request(self, method, url, **kwargs)
+        if method == "POST" and str(url).endswith("/api/v3/movie"):
+            posts.append(url)
+            raise httpx.ReadTimeout("response lost")
+        return response
+
+    monkeypatch.setattr(httpx.AsyncClient, "request", lost_response)
+    lists.radarr.know(1001, "Guarding Stars", 2026)
+    flow = top10()
+    flow["nodes"][0]["config"] = {**NETFLIX_CH, "limit": 1, "sections": ["movies"]}
+    result = await engine.run(store.create("Lost response", flow), dry_run=False)
+    assert result["outcome"] == "ok" and result["added"] == 1
+    assert len(posts) == len(lists.radarr.added) == 1
 
 
 async def test_errors_are_reported_once(lists):

@@ -183,6 +183,13 @@ class Overview(Model):
 
 
 # -- library ---------------------------------------------------------------------------
+class SeasonPoster(Model):
+    id: str
+    label: str
+    thumb: str
+    has_file: bool
+
+
 class Card(Model):
     key: str
     title: str
@@ -196,6 +203,7 @@ class Card(Model):
     designer: str | None = None
     source_label: str | None = None
     files: int
+    seasons: list[SeasonPoster] | None = None
 
 
 class FilterOption(Model):
@@ -1018,6 +1026,13 @@ class CollectionTotals(Model):
     failed: int
 
 
+class MdblistTotals(Model):
+    added: int
+    removed: int
+    present: int
+    failed: int
+
+
 class FlowRunBrief(Model):
     id: int
     flow_id: int
@@ -1036,6 +1051,7 @@ class FlowRunBrief(Model):
     skipped: int
     failed: int
     collections: CollectionTotals | None = None
+    mdblist: MdblistTotals | None = None
 
 
 class FlowView(Model):
