@@ -51,6 +51,13 @@ export function TitleCard({ card }: { card: Schemas["Card"] }) {
   );
 }
 
+const SHOW_STATUS = [
+  { value: "", label: "All" },
+  { value: "ended", label: "Ended" },
+  { value: "running", label: "Running" },
+  { value: "unknown", label: "Unknown" },
+];
+
 type Pick = (itemKey: string, slotId: string) => void;
 
 function SeasonRow({ card, onPick }: { card: Schemas["Card"]; onPick: Pick }) {
@@ -62,6 +69,9 @@ function SeasonRow({ card, onPick }: { card: Schemas["Card"]; onPick: Pick }) {
           <h2 className="truncate text-base font-semibold text-gray-100">
             <Link className="hover:underline" to={`/item/${card.key}`}>{card.title}</Link>
             {card.year && <span className="ml-2 text-sm font-normal text-gray-400">{card.year}</span>}
+            <span className="ml-2 text-xs font-medium text-gray-400">
+              {SHOW_STATUS.find((option) => option.value === card.show_status)?.label ?? "Unknown"}
+            </span>
           </h2>
           {card.designer && <p className="truncate text-xs text-gray-400">{card.designer} ({card.source_label})</p>}
         </div>
@@ -105,6 +115,7 @@ export function Library() {
   const seasons = params.get("type") === "show" && params.get("view") === "seasons";
   const query = {
     seasons,
+    show_status: seasons ? params.get("show_status") ?? "" : "",
     type: params.get("type") ?? "",
     status: params.get("status") ?? "all",
     q: params.get("q") ?? "",
@@ -142,7 +153,7 @@ export function Library() {
         <Segmented
           label="Type"
           value={query.type}
-          onChange={(type) => update({ type, view: "" })}
+          onChange={(type) => update({ type, view: "", show_status: "" })}
           options={[
             { value: "", label: "All" },
             { value: "movie", label: "Movies" },
@@ -153,11 +164,20 @@ export function Library() {
           <Segmented
             label="View"
             value={seasons ? "seasons" : "shows"}
-            onChange={(view) => update({ view: view === "seasons" ? view : "" })}
+            onChange={(view) => update({ view: view === "seasons" ? view : "", show_status: "" })}
             options={[
               { value: "shows", label: "Shows" },
               { value: "seasons", label: "Seasons" },
             ]}
+          />
+        )}
+        {seasons && (
+          <SelectField
+            label="Show status"
+            id="show-status"
+            value={query.show_status}
+            onChange={(show_status) => update({ show_status })}
+            options={SHOW_STATUS}
           />
         )}
         <SelectField

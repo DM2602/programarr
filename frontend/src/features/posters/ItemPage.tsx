@@ -164,6 +164,7 @@ function SetCard({ detail, onPick }: { detail: Detail; onPick: () => void }) {
           {binding.designer}, {binding.source_label}
         </p>
         <p className="mt-1 text-sm text-gray-400">{state}</p>
+        {binding.note && binding.state !== "gone" && <p className="mt-1 text-sm text-amber-300">{binding.note}</p>}
         <div className="mt-4 flex flex-wrap gap-2">
           <Button size="sm" variant="primary" onClick={onPick}>
             Change set

@@ -248,12 +248,37 @@ async def gather_ranked(item: dict, fresh: bool = False, complete_preferred: boo
                 to_complete.append(index)
         for index in to_complete:
             try:
-                found.tpdb[index] = await complete_tpdb(item, found.tpdb[index])
+                found.tpdb[index] = await complete_tpdb(item, found.tpdb[index], fresh=fresh)
             except SourceError as exc:
                 found.errors["tpdb"] = str(exc)
                 break
         sets = found.all()
     return rank_sets(item, sets, seasons), found
+
+
+async def picker_sets(item: dict, bound: dict | None, fresh: bool = False) -> tuple[list[Ranked], Found]:
+    """Pin the complete linked set in the picker only, leaving automation rankings alone."""
+    ranked, found = await gather_ranked(item, fresh=fresh)
+    if not bound:
+        return ranked, found
+    source, key = bound["source"], bound["set_key"]
+    linked = next((r for r in ranked if r.set.source == source and r.set.set_key == key), None)
+    if linked:
+        ranked.remove(linked)
+    # The title page may omit the set, season posters or alternate covers.
+    if not linked or not linked.set.complete:
+        item = db.get().one("SELECT * FROM items WHERE key=?", (item["key"],)) or item
+        try:
+            full = await load_set(source, key, item, fresh=fresh)
+            if full and full.images:
+                linked = rank_sets(item, [full], present_seasons(item["key"]))[0]
+            else:
+                found.errors.setdefault(source, "No matching posters found in the linked set.")
+        except SourceError as exc:
+            found.errors[source] = str(exc)
+    if linked:
+        ranked.insert(0, linked)
+    return ranked, found
 
 
 def title_of(item: dict) -> str:

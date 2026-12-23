@@ -357,16 +357,17 @@ async def check_sets(item_keys: list[str] | None = None) -> dict:
         rows = database.query("SELECT b.item_key FROM bindings b JOIN items i ON i.key=b.item_key WHERE i.gone=0 "
                               f"AND NOT {status.DONE_SQL}")
         item_keys = [row["item_key"] for row in rows]
-    totals = {"checked": 0, "applied": 0, "changed": 0, "waiting": 0, "gave_up": 0}
+    totals = {"checked": 0, "applied": 0, "changed": 0, "waiting": 0, "gave_up": 0, "failed": 0}
     for index, key in enumerate(item_keys):
         jobs.progress(index, len(item_keys), "Checking sets…")
         try:
             result = await binding.check_binding(key)
         except Exception as exc:  # noqa: BLE001
+            totals["failed"] += 1
             event("warning", "set", f"Set check failed: {exc}", key)
             continue
         totals["checked"] += 1
-        for name in ("applied", "changed", "waiting", "gave_up"):
+        for name in ("applied", "changed", "waiting", "gave_up", "failed"):
             totals[name] += result.get(name, 0)
     if full:
         settings.set("last_set_check", db.now())
@@ -446,8 +447,11 @@ def _slot_decided(item_key: str, slot: str) -> None:
 
 
 async def apply_image(item_key: str, slot: str, ref: dict, mode: str = "manual") -> dict:
-    outcomes = await apply.apply(item_key, [Assignment(slot, ImageRef.from_dict(ref))], "manual", mode)
+    image = ImageRef.from_dict(ref)
+    outcomes = await apply.apply(item_key, [Assignment(slot, image)], "manual", mode)
     if outcomes and outcomes[0].ok:
+        if mode == "set":
+            binding.record_choice(item_key, slot, image)
         _slot_decided(item_key, slot)
     return {"outcomes": [o.public() for o in outcomes]}
 
@@ -476,8 +480,11 @@ async def keep_current(item_key: str, slot: str) -> dict:
     return {"kept": 1, "message": "File kept" if had_file else "Plex poster kept as file"}
 
 
-async def bind_set(item_key: str, poster_set: dict, replace_all: bool = True, review_id: int | None = None) -> dict:
-    result = await binding.bind(item_key, PosterSet.from_dict(poster_set), origin="manual", replace_all=replace_all)
+async def bind_set(item_key: str, poster_set: dict, replace_all: bool = True, review_id: int | None = None,
+                   image_index: int | None = None) -> dict:
+    selected = PosterSet.from_dict(poster_set)
+    choice = selected.images[image_index] if image_index is not None else None
+    result = await binding.bind(item_key, selected, origin="manual", replace_all=replace_all, choice=choice)
     result.pop("image", None)
     if review_id and result["written"]:
         reviews.resolve(review_id)
@@ -485,7 +492,8 @@ async def bind_set(item_key: str, poster_set: dict, replace_all: bool = True, re
 
 
 async def check_one(item_key: str) -> dict:
-    return await binding.check_binding(item_key)
+    library.scan_files({item_key})
+    return await binding.check_binding(item_key, manual=True)
 
 
 async def detect_library(scope: str = "shows") -> dict:

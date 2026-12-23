@@ -235,6 +235,7 @@ def card_view(row: dict, now: int | None = None) -> dict:
         "has_file": bool(row.get("main_file")),
         "flag": flag,
         "complete": bool(row.get("done")),
+        "show_status": row.get("show_status"),
         "designer": row.get("b_designer"),
         "source_label": source_name(row["b_source"]) if row.get("b_source") else None,
         "files": row.get("files") or 0,

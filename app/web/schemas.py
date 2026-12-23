@@ -204,6 +204,7 @@ class Card(Model):
     source_label: str | None = None
     files: int
     seasons: list[SeasonPoster] | None = None
+    show_status: str | None = None
 
 
 class FilterOption(Model):
@@ -396,6 +397,7 @@ class ApplyBody(Body):
 
 class BindBody(Body):
     token: str
+    image_index: int | None = None
     replace_all: bool = True
     review: int | None = None
 

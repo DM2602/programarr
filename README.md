@@ -88,7 +88,18 @@ tokens private. If you rotate the token in Programarr, update all configured web
 Use **Posters › Library** to select a set, pick individual artwork, upload an image, or paste a link.
 Under **Shows**, switch to **Seasons** for one row per show. Scroll sideways to compare its posters,
 click a season to change its artwork, or use the button on the right to pick a whole set. Switching
-back to **Shows** from **All** or **Movies** opens the show grid.
+back to **Shows** from **All** or **Movies** opens the show grid. The **Show status** filter in
+**Seasons** combines **Ended**, **Running**, or **Unknown** with the usual library filters.
+
+The picker shows the linked set first and loads its full ThePosterDB page, including alternative
+posters for the show and each season. Pick an image and use **Apply to** to change one poster.
+Later checks keep that variant while it remains available.
+
+In **Review**, applying a movie set replaces the current poster. If an earlier version linked a
+movie without writing its poster, open the movie and click **Check set** to repair the link.
+Scheduled checks leave existing files alone in this case. If the poster changed after linking,
+use **Change set** to explicitly replace it.
+
 **Match existing** can identify artwork already on disk and link it to its set. **Review** collects titles
 that need a decision, and **Pending** shows seasons waiting for artwork from a linked set. **History**
 shows changes and can restore archived posters.

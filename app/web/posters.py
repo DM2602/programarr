@@ -26,12 +26,18 @@ HISTORY_PAGE = 60
 # -- library ------------------------------------------------------------------------------
 @router.get("/library", response_model=LibraryPage)
 async def library_page(type: str = "", status: str = "all", q: str = "", library_key: str = "",  # noqa: A002
-                       sort: str = "title", page: int = 1, seasons: bool = False):
+                       sort: str = "title", page: int = 1, seasons: bool = False, show_status: str = ""):
     sql = views.LIBRARY_SQL
     params: list = []
     if type in ("movie", "show"):
         sql += " AND i.type=?"
         params.append(type)
+    if type == "show" and seasons:
+        if show_status in ("ended", "running"):
+            sql += " AND i.show_status=?"
+            params.append(show_status)
+        elif show_status == "unknown":
+            sql += " AND COALESCE(i.show_status, '') NOT IN ('ended','running')"
     if library_key:
         sql += " AND i.library_key=?"
         params.append(library_key)
@@ -113,9 +119,8 @@ async def item_detail(key: str):
 @router.get("/items/{key}/sets", response_model=SetsResponse)
 async def item_sets(key: str, fresh: bool = False):
     item = item_or_404(key)
-    ranked, found = await catalog.gather_ranked(item, fresh=fresh, complete_top=0)
-    item = item_or_404(key)
     bound = binding.get(key)
+    ranked, found = await catalog.picker_sets(item, bound, fresh=fresh)
     return {
         "type": item["type"],
         "sets": [views.set_view(entry, bound) for entry in ranked],
@@ -198,8 +203,10 @@ async def item_bind(key: str, body: BindBody):
         poster_set = refsign.poster_set(body.token)
     except SourceError as exc:
         raise HTTPException(400, str(exc)) from exc
+    if body.image_index is not None and not 0 <= body.image_index < len(poster_set.images):
+        raise HTTPException(400, "The selected poster is not in this set")
     return start_job("bind", f"Apply set: {item['title']}", tasks.bind_set, key, poster_set.to_dict(),
-                     body.replace_all, body.review)
+                     body.replace_all, body.review, body.image_index)
 
 
 @router.post("/items/{key}/unbind", response_model=Ok)

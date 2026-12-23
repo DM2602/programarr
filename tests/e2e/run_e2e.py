@@ -171,6 +171,10 @@ def run_browser(world, keep: bool, shots: Path | None) -> int:
         rows = page.get_by_test_id("season-rows")
         row = rows.locator("section", has_text="Slow Horses")
         row.get_by_text("Season 1", exact=True).wait_for()
+        page.select_option("#show-status", "ended")
+        row.wait_for(state="detached")
+        rows.locator("section", has_text="Severance").get_by_text("Ended", exact=True).wait_for()
+        page.select_option("#show-status", "")
         row.locator("[data-action=pick-set]").click()
         page.wait_for_selector(".picker[data-open] .set-block")
         page.keyboard.press("Escape")
@@ -237,6 +241,12 @@ def run_browser(world, keep: bool, shots: Path | None) -> int:
         page.locator(".picker [data-action=apply-set]").first.click()
         wait_for(lambda: binding_of(slow), what="Slow Horses linked")
         page.wait_for_selector("[data-testid=linked-set] >> text=Slow Horses")
+        page.locator(".set-card").get_by_text("Change set", exact=True).click()
+        page.wait_for_selector(".picker[data-open] .set-block[data-bound]")
+        assert page.locator(".picker .set-block").first.get_attribute("data-bound") == "true"
+        page.keyboard.press("Escape")
+        page.wait_for_selector(".picker", state="detached")
+        steps.ok("Reopening the picker puts the linked set first", page)
         goto(page, "/pending")
         page.wait_for_selector(".pending-list")
         listing = page.inner_text(".pending-list")
@@ -261,13 +271,22 @@ def run_browser(world, keep: bool, shots: Path | None) -> int:
         steps.ok("New title applied from Review", page)
 
         # 11b
+        # A manual poster is already on disk when the user picks a replacement in Review.
+        from app import imaging
+        from app.posters import library
+        from tests.fakes.images import poster_for
+
         oppenheimer = key_of("Oppenheimer")
+        old = imaging.stamp(poster_for("old", "OLD"), ".jpg", {"src": "upload", "mode": "manual"})
+        (world.media / "movies" / "Oppenheimer (2023)" / "poster.jpg").write_bytes(old)
+        library.scan_files({oppenheimer})
+        assert db.get().scalar("SELECT mode FROM slots WHERE item_key=?", (oppenheimer,)) == "manual"
         goto(page, "/review?kind=new_item")
         movie_card = page.locator(".review-card").filter(has=page.locator(f'h2 a[href="/item/{oppenheimer}"]'))
         tiles = movie_card.locator(".candidate")
         tiles.first.wait_for()
         assert tiles.count() >= 4, "movie posters side by side"
-        assert tiles.first.locator("[data-action=review-keep-plex]").count() == 1, "Plex poster first"
+        assert tiles.first.locator("[data-action=review-keep-plex]").count() == 1, "Current poster first"
         movie_card.locator("[data-action=review-pick]").click()
         page.wait_for_selector(".picker[data-open] .set-tile")
         page.keyboard.press("Escape")
@@ -280,7 +299,10 @@ def run_browser(world, keep: bool, shots: Path | None) -> int:
         designer = tiles.nth(1).locator(".font-semibold").inner_text()
         tiles.nth(1).locator("[data-action=review-bind]").click()
         wait_for(lambda: (binding_of(oppenheimer) or {}).get("designer") == designer, what="Oppenheimer linked")
-        steps.ok("Movie in Review: Plex poster, sets side by side, more in the picker, enlarged on hover, one applied", page)
+        saved = Path(db.get().scalar("SELECT file FROM slots WHERE item_key=?", (oppenheimer,)))
+        assert saved.read_bytes() != old and world.plex.selected_is_local(oppenheimer)
+        assert imaging.read_stamp_file(saved)["set"] == binding_of(oppenheimer)["set_key"]
+        steps.ok("Applying a movie set in Review replaces an existing manual file and refreshes Plex", page)
 
         # 9
         goto(page, "/settings/automation")

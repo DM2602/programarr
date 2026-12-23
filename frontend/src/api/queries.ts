@@ -3,6 +3,7 @@ import { api, unwrap } from "./client";
 
 export type LibraryParams = {
   seasons?: boolean;
+  show_status?: string;
   type: string;
   status: string;
   q: string;
@@ -70,11 +71,11 @@ export function useItemMissing(key: string, enabled: boolean) {
   });
 }
 
-export function useSets(key: string, enabled: boolean) {
+export function useSets(queryKey: readonly ["sets", string, string?, string?]) {
+  const [, key] = queryKey;
   return useQuery({
-    queryKey: ["sets", key],
+    queryKey,
     queryFn: () => unwrap(api.GET("/api/items/{key}/sets", { params: { path: { key } } })),
-    enabled,
     staleTime: 5 * 60_000,
   });
 }

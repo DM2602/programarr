@@ -81,28 +81,60 @@ def _mark_waiting(item: dict, poster_set: PosterSet) -> list[int]:
     return waiting
 
 
+def _slot_image(poster_set: PosterSet, row: dict | None, kind: str, season: int | None) -> ImageRef | None:
+    preferred = None
+    if row and row["source"] == poster_set.source and row["set_key"] == poster_set.set_key:
+        preferred = row["image_id"]
+    return poster_set.image_for(kind, season, preferred)
+
+
+def record_choice(item_key: str, slot: str, image: ImageRef) -> None:
+    """A variant picked from the linked set becomes the baseline for future checks."""
+    bound = get(item_key)
+    if not bound or bound["source"] != image.source or bound["set_key"] != image.set_key:
+        return
+    snapshot = bound["snapshot"]
+    snapshot[slot] = image.version()
+    snapshot.get("_notified", {}).pop(slot, None)
+    db.get().update("bindings", "item_key", item_key, {"snapshot": db.dumps(snapshot)})
+
+
 async def bind(item_key: str, poster_set: PosterSet, origin: str = "manual", replace_all: bool = True,
-               only_slots: list[str] | None = None) -> dict:
+               only_slots: list[str] | None = None, choice: ImageRef | None = None) -> dict:
     """Bind a title to a set and write all images the set has for it."""
     database = db.get()
     item = database.one("SELECT * FROM items WHERE key=?", (item_key,))
     if not item:
         raise SourceError("Title not found")
     if poster_set.source == "tpdb" and not poster_set.complete:
+        # The movie tile already shows the exact poster to write. A full set may order variants differently.
+        if item["type"] == "movie":
+            choice = choice or poster_set.image_for("movie")
         poster_set = await catalog.complete_tpdb(item, poster_set)
     assignments: list[Assignment] = []
     snapshot: dict = {}
     for slot, kind, season in _alive_slots(item):
         if only_slots is not None and slot not in only_slots:
             continue
-        image = poster_set.image_for(kind, season)
+        row = database.one("SELECT * FROM slots WHERE id=?", (slot,))
+        if choice and choice.kind == kind and choice.season == season:
+            image = choice
+        else:
+            image = _slot_image(poster_set, row, kind, season)
         if image is None:
             continue
-        row = database.one("SELECT * FROM slots WHERE id=?", (slot,))
-        if not replace_all and row and row["file"] and row["mode"] in ("manual", "extern"):
-            continue
+        if not replace_all and row and row["file"]:
+            if row["mode"] in ("manual", "extern") or row["source"] == "extern":
+                continue
         assignments.append(Assignment(slot, image))
         snapshot[slot] = image.version()
+    if item["type"] == "movie" and not assignments:
+        # Unlike a show waiting for future seasons, a movie needs a successful write.
+        message = ("Existing poster kept. Apply the set to replace it." if poster_set.image_for("movie")
+                   else "This set has no matching movie poster.")
+        event("warning", "set", f"{item['title']}: {message}", item_key)
+        outcome = apply.Outcome(slot_id("movie", item_key), False, message)
+        return {"outcomes": [outcome.public()], "written": 0, "failed": 1, "waiting": [], "image": None}
     mode = "set" if followable(poster_set) else "manual"
     outcomes = await apply.apply(item_key, assignments, origin, mode) if assignments else []
     ok = [o for o in outcomes if o.ok]
@@ -221,7 +253,7 @@ async def handle_new_season(item_key: str, number: int) -> str:
     return "review"
 
 
-async def check_binding(item_key: str) -> dict:
+async def check_binding(item_key: str, *, manual: bool = False) -> dict:
     """Look at a bound set again: fill pending seasons, report changed images."""
     database = db.get()
     item = database.one("SELECT * FROM items WHERE key=?", (item_key,))
@@ -229,11 +261,17 @@ async def check_binding(item_key: str) -> dict:
     result = {"applied": 0, "changed": 0, "waiting": 0, "gave_up": 0}
     if not item or not bound or item.get("gone"):
         return result
+
+    def problem(message: str) -> dict:
+        if bound["note"] != message:
+            event("warning", "set", f"{item['title']}: {message}", item_key)
+        database.update("bindings", "item_key", item_key, {"checked_at": db.now(), "note": message})
+        return {**result, "failed": 1, "message": message}
+
     try:
         poster_set = await catalog.load_set(bound["source"], bound["set_key"], item, fresh=True)
     except SourceError as exc:
-        database.update("bindings", "item_key", item_key, {"checked_at": db.now(), "note": str(exc)[:300]})
-        return result
+        return problem(str(exc)[:300])
     if poster_set is None:
         if bound["state"] != "gone":
             database.update("bindings", "item_key", item_key, {"state": "gone", "note": "Set no longer available",
@@ -241,7 +279,7 @@ async def check_binding(item_key: str) -> dict:
             await notify.send("error", f"Set gone: {item['title']}",
                               f"The linked set \"{bound['set_title']}\" is no longer available at {bound['source']}.",
                               item_key=item_key)
-        return result
+        return problem("Set no longer available")
     snapshot = bound["snapshot"]
     notified = snapshot.get("_notified", {})
     to_apply: list[Assignment] = []
@@ -251,7 +289,19 @@ async def check_binding(item_key: str) -> dict:
         row = database.one("SELECT * FROM slots WHERE id=?", (slot,))
         if not row:
             continue
-        image = poster_set.image_for(kind, season)
+        image = _slot_image(poster_set, row, kind, season)
+        previous = snapshot.get(slot)
+        if kind == "movie" and not previous:
+            # Older versions could store a link after skipping a protected poster in Review.
+            if not image:
+                return problem("The linked set has no matching movie poster.")
+            last_change = max(row["applied_at"] or 0, int(row["file_mtime"] or 0))
+            if last_change > (bound["bound_at"] or 0):
+                return problem("A newer poster was kept. Use Change set to replace it.")
+            if row["file"] and not manual:
+                return problem("Set linked without applying a poster. Use Check set to apply it.")
+            to_apply.append(Assignment(slot, image))
+            continue
         if row["mode"] == "manual" or (row["mode"] == "extern" and row["file"]):
             continue
         if image is None:
@@ -266,7 +316,6 @@ async def check_binding(item_key: str) -> dict:
                 else:
                     database.update("slots", "id", slot, {"wait_checked_at": db.now()})
             continue
-        previous = snapshot.get(slot)
         if row["waiting"] or not row["file"]:
             to_apply.append(Assignment(slot, image))
         elif previous and not image.same_version(previous) and row["set_key"] == poster_set.set_key:
@@ -277,6 +326,9 @@ async def check_binding(item_key: str) -> dict:
                                 "old_image": row["image_id"]})
     if to_apply:
         outcomes = await apply.apply(item_key, to_apply, "set_update", "set")
+        failures = [o for o in outcomes if not o.ok]
+        if failures:
+            result.update(failed=len(failures), message=failures[0].message)
         for outcome, assignment in zip(outcomes, to_apply):
             if outcome.ok:
                 snapshot[assignment.slot_id] = assignment.ref.version()
@@ -299,7 +351,8 @@ async def check_binding(item_key: str) -> dict:
     snapshot["_notified"] = notified
     database.update("bindings", "item_key", item_key, {
         "snapshot": db.dumps(snapshot), "checked_at": db.now(), "set_updated": poster_set.updated,
-        "set_title": poster_set.title, "set_url": poster_set.url or bound.get("set_url"), "state": "ok", "note": None,
+        "set_title": poster_set.title, "set_url": poster_set.url or bound.get("set_url"), "state": "ok",
+        "note": result.get("message"),
     })
     return result
 
@@ -312,14 +365,24 @@ async def accept_changes(review_id: int, take: bool) -> dict:
     bound = get(item_key)
     changes = review["data"].get("changes", [])
     result = {"written": 0}
+    failed = set()
     if take and changes:
         assignments = [Assignment(change["slot"], ImageRef.from_dict(change["new"])) for change in changes]
         outcomes = await apply.apply(item_key, assignments, "set_update", "set")
         result["written"] = sum(1 for o in outcomes if o.ok)
+        failed = {o.slot_id for o in outcomes if not o.ok}
+        if failed:
+            result.update(failed=len(failed), message=next(o.message for o in outcomes if not o.ok))
     if bound:
         snapshot = bound["snapshot"]
         for change in changes:
-            snapshot[change["slot"]] = ImageRef.from_dict(change["new"]).version()
+            if change["slot"] not in failed:
+                snapshot[change["slot"]] = ImageRef.from_dict(change["new"]).version()
         db.get().update("bindings", "item_key", item_key, {"snapshot": db.dumps(snapshot)})
-    reviews.resolve(review_id)
+    if failed:
+        remaining = [change for change in changes if change["slot"] in failed]
+        db.get().update("reviews", "id", review_id, {"data": db.dumps({**review["data"], "changes": remaining}),
+                                                     "reason": result["message"]})
+    else:
+        reviews.resolve(review_id)
     return result

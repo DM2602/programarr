@@ -82,11 +82,15 @@ class PosterSet:
     complete: bool = True  # False while only part of the set is known (TPDB item page)
     extra: dict = field(default_factory=dict)
 
-    def image_for(self, kind: str, season: int | None = None) -> ImageRef | None:
+    def image_for(self, kind: str, season: int | None = None, preferred: str | None = None) -> ImageRef | None:
+        """Keep a selected variant when several images cover the same slot."""
+        first = None
         for image in self.images:
             if image.kind == kind and (kind != "season" or image.season == season):
-                return image
-        return None
+                if not preferred or image.image_id == preferred:
+                    return image
+                first = first or image
+        return first
 
     def seasons(self) -> set[int]:
         return {img.season for img in self.images if img.kind == "season" and img.season is not None}

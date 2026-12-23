@@ -91,7 +91,7 @@ function MovieSetTile({ set, title, chosen, onChoose, onApplySet }: {
   const image = movieImage(set)!;
   const setTitle = set.title && !set.title.startsWith(title) ? set.title : null;
   return (
-    <div className="set-tile flex min-w-0 flex-col" data-set={set.set_key}>
+    <div className="set-tile flex min-w-0 flex-col" data-set={set.set_key} data-bound={set.bound || undefined}>
       <ImageChoice image={image} context={`Poster from ${set.title} by ${set.designer}`} chosen={chosen} onChoose={onChoose} width="w-full" showCaption={false} />
       <div className="mt-2 flex items-center gap-1">
         <span className="min-w-0 flex-1 truncate text-sm font-semibold text-gray-100" title={set.designer}>
@@ -131,7 +131,6 @@ function SetBlock({ itemKey, set, data, slot, itemType, chosen, onChoose, onAppl
   const stripRef = useRef<HTMLDivElement>(null);
   const toast = useToast();
   const [loading, setLoading] = useState(false);
-  const firstMatch = set.images.findIndex((image) => matchesSlot(slot, image));
 
   // Long sets scroll sideways: bring the poster being changed into view.
   useLayoutEffect(() => {
@@ -154,7 +153,7 @@ function SetBlock({ itemKey, set, data, slot, itemType, chosen, onChoose, onAppl
   };
 
   return (
-    <section className="set-block border-b border-gray-700 py-5 first:pt-1 last:border-b-0" data-set={set.set_key}>
+    <section className="set-block border-b border-gray-700 py-5 first:pt-1 last:border-b-0" data-set={set.set_key} data-bound={set.bound || undefined}>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <h3 className="font-semibold text-gray-100">{set.designer || "Unknown designer"}</h3>
@@ -194,7 +193,7 @@ function SetBlock({ itemKey, set, data, slot, itemType, chosen, onChoose, onAppl
         </div>
       </div>
       <div ref={stripRef} className="scroll-x mt-3 flex gap-3 overflow-x-auto pb-2">
-        {set.images.map((image, index) => (
+        {set.images.map((image) => (
           <ImageChoice
             key={image.token}
             image={image}
@@ -202,7 +201,7 @@ function SetBlock({ itemKey, set, data, slot, itemType, chosen, onChoose, onAppl
             context={`${imageCaption(image)} from ${set.title} by ${set.designer}`}
             chosen={chosen}
             onChoose={onChoose}
-            match={index === firstMatch}
+            match={matchesSlot(slot, image)}
           />
         ))}
       </div>
@@ -219,7 +218,8 @@ function SetsTab({ detail, slot, chosen, onChoose, onApplySet }: {
 }) {
   const key = detail.item.key;
   const queryClient = useQueryClient();
-  const { data, isPending, error, isFetching } = useSets(key, true);
+  const queryKey = ["sets", key, detail.binding?.source, detail.binding?.set_key] as const;
+  const { data, isPending, error, isFetching } = useSets(queryKey);
   const [searching, setSearching] = useState(false);
   if (isPending) return <Loading text="Searching sets…" />;
   if (error || !data) return <Notice tone="red">{error?.message ?? "Cannot load sets"}</Notice>;
@@ -228,13 +228,13 @@ function SetsTab({ detail, slot, chosen, onChoose, onApplySet }: {
     setSearching(true);
     try {
       const fresh = await unwrap(api.GET("/api/items/{key}/sets", { params: { path: { key }, query: { fresh: true } } }));
-      queryClient.setQueryData(["sets", key], fresh);
+      queryClient.setQueryData(queryKey, fresh);
     } finally {
       setSearching(false);
     }
   };
   const replace = (index: number, set: SetView) => {
-    queryClient.setQueryData<Schemas["SetsResponse"]>(["sets", key], (old) => (old ? { ...old, sets: old.sets.map((s, i) => (i === index ? set : s)) } : old));
+    queryClient.setQueryData<Schemas["SetsResponse"]>(queryKey, (old) => (old ? { ...old, sets: old.sets.map((s, i) => (i === index ? set : s)) } : old));
   };
 
   return (
@@ -472,7 +472,9 @@ export function Picker({ detail, slotId, onClose }: { detail: Detail; slotId: st
   };
   const applySet = (set: SetView) => {
     close();
-    void run(() => unwrap(api.POST("/api/items/{key}/bind", { params: { path: { key } }, body: { token: set.token, replace_all: true } })), `Applying set ${set.title}…`);
+    const index = set.images.findIndex((image) => image.token === chosen?.image.token);
+    const body = { token: set.token, replace_all: true, image_index: index >= 0 ? index : undefined };
+    void run(() => unwrap(api.POST("/api/items/{key}/bind", { params: { path: { key } }, body })), `Applying set ${set.title}…`);
   };
 
   const body = {

@@ -2499,6 +2499,8 @@ export interface components {
         BindBody: {
             /** Token */
             token: string;
+            /** Image Index */
+            image_index?: number | null;
             /**
              * Replace All
              * @default true
@@ -2591,6 +2593,8 @@ export interface components {
             files: number;
             /** Seasons */
             seasons: components["schemas"]["SeasonPoster"][] | null;
+            /** Show Status */
+            show_status: string | null;
         };
         /** Changed */
         Changed: {
@@ -6310,6 +6314,7 @@ export interface operations {
                 sort?: string;
                 page?: number;
                 seasons?: boolean;
+                show_status?: string;
             };
             header?: never;
             path?: never;
