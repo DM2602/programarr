@@ -109,7 +109,7 @@ them. **No match** takes the rest.
 - Sonarr needs a TVDB ID. Programarr gets it from TMDB, the list, MDBList, or Sonarr's own search.
 - If the service is unreachable, Programarr tries again after one minute, and once more after another two. Then
   the flow ends with an error. What the flow did before is not repeated. Other flows and previews wait until it
-  is done.
+  is done, or until you cancel it on the page of the run.
 
 ### MDBList
 

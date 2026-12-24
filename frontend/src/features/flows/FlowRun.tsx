@@ -331,7 +331,8 @@ export function FlowRun() {
     if (next) navigate(`/flows/runs/${next}`);
   };
   const outputs = run.nodes.filter((node) => node.category === "output");
-  const job = status?.jobs.find((entry) => entry.kind === "flow" && entry.status === "running");
+  const job = status?.jobs.find((entry) => entry.kind === "flow" && entry.status === "running"); // flows run one by one
+  const cancel = () => runJob(() => unwrap(api.POST("/api/jobs/{job_id}/cancel", { params: { path: { job_id: job!.id } } })), "Cancelling…");
 
   return (
     <>
@@ -360,9 +361,15 @@ export function FlowRun() {
               </ButtonLink>
             )}
             <ButtonLink to={`/flows/${run.flow_id}`}>Edit flow</ButtonLink>
-            <Button icon={<ArrowPathIcon className="h-4 w-4" />} onClick={() => void again()} disabled={run.status === "running"} data-action="again">
-              {run.dry_run ? "Dry run again" : "Run again"}
-            </Button>
+            {run.status === "running" ? (
+              <Button onClick={() => void cancel()} disabled={!job} data-action="cancel">
+                Cancel
+              </Button>
+            ) : (
+              <Button icon={<ArrowPathIcon className="h-4 w-4" />} onClick={() => void again()} data-action="again">
+                {run.dry_run ? "Dry run again" : "Run again"}
+              </Button>
+            )}
           </>
         }
       />

@@ -1192,10 +1192,10 @@ def run_browser(world, keep: bool, shots: Path | None) -> int:
         goto(page, f"/flows/runs/{flow_run}")
         page.wait_for_selector("main >> text=/Radarr unreachable, retry 1 of 2 in/")
         steps.ok("A flow waits for Radarr and says so", page)
+        page.click("[data-action=cancel]")
+        page.wait_for_selector("[data-action=again]")
+        assert "Cancelled" in page.inner_text("main")
         world.radarr.down = False
-        job = db.get().scalar("SELECT id FROM jobs WHERE kind='flow' AND status='running'")
-        page.request.post(f"{BASE}/api/jobs/{job}/cancel", headers={"X-Programarr": "1"})
-        page.wait_for_selector("text=Cancelled")
         steps.ok("The waiting flow can be cancelled", page)
 
         # 43
