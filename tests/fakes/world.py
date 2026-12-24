@@ -6,16 +6,21 @@ from pathlib import Path
 from fastapi import FastAPI, Response
 
 from app import db, settings
+from app.lists import imdb
 from app.posters import library
 
 from .arr import FakeArr
 from .awards import FakeAwards
 from .images import poster_for
+from .imdb import FakeImdb
+from .letterboxd import FakeLetterboxd
 from .lists import FakeFlixPatrol, FakeMdblist, FakeTrakt, fill_tmdb
 from .mediux import FakeMediux
 from .others import FakeDiscord, FakeFanart, FakeFlareSolverr, FakeTmdb, FakeTvmaze, Router
 from .plex import FakePlex
+from .tautulli import FakeTautulli
 from .tpdb import FakeTpdb
+from .tracearr import FakeTracearr
 
 DISCORD_URL = "https://discord.test/api/webhooks/1/abc"
 
@@ -45,9 +50,15 @@ class World:
         self.mdblist = FakeMdblist()
         self.trakt = FakeTrakt()
         self.awards = FakeAwards()
+        self.imdb = FakeImdb()
+        self.imdb.hashes = {file: digest for _, _, _, file, digest in imdb.STORED.values()}
+        self.letterboxd = FakeLetterboxd()
+        self.tautulli = FakeTautulli()
+        self.tracearr = FakeTracearr()
         self.radarr = FakeArr("radarr", "radarr-key")
         self.sonarr = FakeArr("sonarr", "sonarr-key")
-        self.flare = FakeFlareSolverr({"tpdb.test": self.tpdb.app, "flixpatrol.test": self.flixpatrol.app})
+        self.flare = FakeFlareSolverr({"tpdb.test": self.tpdb.app, "flixpatrol.test": self.flixpatrol.app,
+                                       "letterboxd.test": self.letterboxd.app})
         self.apps = {
             "plex.test": self.plex.app,
             "mediux.test": self.mediux.app,
@@ -65,6 +76,12 @@ class World:
             "mdblist.test": self.mdblist.app,
             "trakt.test": self.trakt.app,
             "awards.test": self.awards.app,
+            "imdb.test": self.imdb.app,
+            "imdb-hashes.test": self.imdb.hashes_app,
+            "letterboxd.test": self.letterboxd.app,
+            "boxd.it": self.letterboxd.short_app,
+            "tautulli.test": self.tautulli.app,
+            "tracearr.test": self.tracearr.app,
             "radarr.test": self.radarr.app,
             "sonarr.test": self.sonarr.app,
         }
@@ -99,6 +116,14 @@ class World:
             "trakt_api": "https://trakt.test",
             "trakt_client_id": self.trakt.client_id,
             "awards_url": "https://awards.test",
+            "imdb_api": "https://imdb.test/",
+            "imdb_hashes": "https://imdb-hashes.test",
+            "letterboxd_base": "https://letterboxd.test",
+            "letterboxd_delay": 0,
+            "tautulli_url": "http://tautulli.test:8181",
+            "tautulli_key": self.tautulli.key,
+            "tracearr_url": "http://tracearr.test:3000",
+            "tracearr_key": self.tracearr.key,
             "radarr_url": "http://radarr.test:7878",
             "radarr_external_url": "https://radarr.example.ch",
             "radarr_key": self.radarr.key,
@@ -149,6 +174,68 @@ class World:
         self.tmdb.charts["/trending/movie/week"] = ["movie:1001", "movie:1002", "movie:360920"]
         self.tmdb.charts["/tv/popular"] = ["tv:2003", "tv:96677"]
         self.tmdb.lists["8001"] = ["movie:360920", "tv:2005"]
+        self._fill_imdb()
+        self._fill_letterboxd()
+
+    def _fill_imdb(self) -> None:
+        imdb = self.imdb
+        imdb.add("tt2709692", "The Grinch", 2018, popularity=40, rating=6.3, votes=140_000,
+                 genres=("Animation", "Comedy", "Family"), keywords=("christmas", "dog"))
+        imdb.add("tt9000001", "Guarding Stars", 2026, popularity=1, rating=6.4, votes=5_300, genres=("Action", "Thriller"),
+                 keywords=("space-station", "heist"), date="2026-11-14")
+        imdb.add("tt9000002", "Steps", 2026, popularity=5, rating=7.1, votes=900, genres=("Drama",), keywords=("dancing",),
+                 date="2026-11-21")
+        imdb.add("tt9000003", "Heartland", 2026, popularity=9, rating=7.4, votes=22_000, genres=("Drama", "Romance"),
+                 keywords=("christmas", "small-town"), date="2026-11-13")
+        imdb.add("tt27646728", "Black Doves", 2024, "tvSeries", popularity=12, rating=7.2, votes=41_000,
+                 genres=("Drama", "Thriller"), keywords=("christmas", "spy"))
+        imdb.add("tt2531336", "Lupin", 2021, "tvSeries", popularity=30, rating=7.5, votes=160_000,
+                 genres=("Crime", "Drama"), keywords=("heist", "gentleman-thief"))
+        imdb.add("tt3281796", "Power", 2014, "tvSeries", popularity=60, rating=8.1, votes=60_000, genres=("Crime", "Drama"))
+        imdb.add("tt9100001", "A Christmas Heist", 2021, "tvEpisode", popularity=900, keywords=("christmas", "heist"))
+        imdb.charts = {
+            "TOP_RATED_MOVIES": ["tt9000003", "tt9000002", "tt9000001", "tt2709692"],
+            "TOP_RATED_TV_SHOWS": ["tt3281796", "tt2531336", "tt27646728"],
+            "MOST_POPULAR_MOVIES": ["tt9000001", "tt9000002", "tt9000003"],
+            "MOST_POPULAR_TV_SHOWS": ["tt27646728", "tt2531336"],
+        }
+        imdb.lists["ls000000001"] = {"name": "Christmas  evenings", "ids": ["tt2709692", "tt9100001", "tt27646728", "tt9000003"]}
+        imdb.lists["ur1000001"] = {"name": "WATCHLIST", "ids": ["tt9000002", "tt2531336", "tt9000001"]}
+        imdb.lists["ls000000002"] = {"ids": [], "private": True}
+        imdb.profiles["p.abc123"] = "ur1000001"
+
+    def _fill_letterboxd(self) -> None:
+        site = self.letterboxd
+        site.add("guarding-stars", "Guarding Stars", 2026, tmdb=1001, imdb="tt9000001")
+        site.add("the-grinch", "The Grinch", 2018, tmdb=360920, imdb="tt2709692")
+        site.add("how-to-make-a-killing-2026", "How to Make a Killing", 2026, tmdb=1010)  # two on TMDB
+        site.add("never-surrender", "Never Surrender", 2026, tmdb=1007)  # another title on TMDB
+        site.add("lupin", "Lupin", 2021, tmdb=96677, kind="show")
+        site.add("steps", "Steps", 2026, tmdb=1002)
+        site.add("home-video", "Home Video", None)  # not on TMDB, its page links nowhere
+        site.charts = {
+            "popular/this/week": ["guarding-stars", "how-to-make-a-killing-2026", "the-grinch"],
+            "popular": ["the-grinch", "guarding-stars"],
+            "by/rating": ["steps", "the-grinch"],
+        }
+        site.pages = {
+            "dominik/list/snow-days": {"title": "Snow days", "slugs": ["the-grinch", "lupin", "never-surrender", "home-video"]},
+            "dominik/list/snow-days/by/rating": {"title": "Snow days", "slugs": ["lupin", "the-grinch"]},
+            "dominik/watchlist": {"title": "Dominik’s Watchlist", "slugs": ["steps", "guarding-stars"]},
+            "dominik/films/by/date": {"title": "Dominik’s films", "slugs": ["the-grinch"]},
+            "dominik/likes/films": {"title": "Films Dominik likes", "slugs": ["guarding-stars", "steps"]},
+            "newcomer/watchlist": {"title": "Newcomer’s Watchlist", "slugs": []},
+            "secret/watchlist": {"title": "", "slugs": [], "private": True},
+        }
+        site.feeds["dominik"] = [
+            {"title": "The Grinch", "year": 2018, "tmdb": 360920, "watched": "2026-12-12"},
+            {"list": "Snow days"},
+            {"title": "Lupin", "year": 2021, "tmdb": 96677, "tag": "tvId", "watched": "2026-12-19"},
+            {"title": "The Grinch", "year": 2018, "tmdb": 360920, "watched": "2025-12-24"},
+            {"title": "Steps", "year": 2026, "pub": "Mon, 14 Dec 2026 08:30:00 +1300"},  # a review without a day
+        ]
+        site.short["Xy1"] = "dominik/list/snow-days"
+        site.short["Fi1m"] = "film/the-grinch"
 
     async def enable_libraries(self) -> None:
         await library.refresh_libraries()

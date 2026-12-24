@@ -67,7 +67,7 @@ function useReviewActions(review: ReviewView) {
     },
     bind: (token: string) =>
       run(
-        () => unwrap(api.POST("/api/items/{key}/bind", { params: { path: { key: review.item_key } }, body: { token, replace_all: false, review: review.id } })),
+        () => unwrap(api.POST("/api/items/{key}/bind", { params: { path: { key: review.item_key } }, body: { token, replace_all: review.type === "movie", review: review.id } })),
         "Applying set…",
       ),
     accept: (take: boolean) =>

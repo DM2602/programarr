@@ -6,7 +6,7 @@ import math
 
 from fastapi import APIRouter, File, HTTPException, UploadFile
 
-from .. import arr, db, http, imaging, settings
+from .. import arr, db, http, imaging, services, settings
 from ..plex import PlexError
 from ..posters import backup, binding, catalog, detect, library, missing, refsign, reviews, sources, status, tasks, views
 from ..posters.sources import tpdb
@@ -26,12 +26,18 @@ HISTORY_PAGE = 60
 # -- library ------------------------------------------------------------------------------
 @router.get("/library", response_model=LibraryPage)
 async def library_page(type: str = "", status: str = "all", q: str = "", library_key: str = "",  # noqa: A002
-                       sort: str = "title", page: int = 1):
+                       sort: str = "title", page: int = 1, seasons: bool = False, show_status: str = ""):
     sql = views.LIBRARY_SQL
     params: list = []
     if type in ("movie", "show"):
         sql += " AND i.type=?"
         params.append(type)
+    if type == "show":
+        if show_status in ("ended", "running"):
+            sql += " AND i.show_status=?"
+            params.append(show_status)
+        elif show_status == "unknown":
+            sql += " AND COALESCE(i.show_status, '') NOT IN ('ended','running')"
     if library_key:
         sql += " AND i.library_key=?"
         params.append(library_key)
@@ -49,6 +55,8 @@ async def library_page(type: str = "", status: str = "all", q: str = "", library
     pages = max(1, math.ceil(total / PAGE_SIZE))
     page = min(max(1, page), pages)
     cards = [views.card_view(row) for row in rows[(page - 1) * PAGE_SIZE: page * PAGE_SIZE]]
+    if type == "show" and seasons:
+        views.add_season_posters(cards)
     any_items = db.get().scalar("SELECT 1 FROM items WHERE gone=0 LIMIT 1", (), 0)
     return {
         "cards": cards,
@@ -111,9 +119,8 @@ async def item_detail(key: str):
 @router.get("/items/{key}/sets", response_model=SetsResponse)
 async def item_sets(key: str, fresh: bool = False):
     item = item_or_404(key)
-    ranked, found = await catalog.gather_ranked(item, fresh=fresh, complete_top=0)
-    item = item_or_404(key)
     bound = binding.get(key)
+    ranked, found = await catalog.picker_sets(item, bound, fresh=fresh)
     return {
         "type": item["type"],
         "sets": [views.set_view(entry, bound) for entry in ranked],
@@ -121,6 +128,7 @@ async def item_sets(key: str, fresh: bool = False):
         "seasons": catalog.present_seasons(key) if item["type"] == "show" else [],
         "tpdb_url": found.tpdb_url,
         "tpdb_sure": bool(found.tpdb_sure),
+        "missing": {name: services.missing(name) for name in sources.SET_SOURCES if not sources.source_enabled(name)},
     }
 
 
@@ -166,7 +174,7 @@ async def item_online(key: str, slot: str):
         result.append({
             "key": name,
             "label": views.source_name(name),
-            "enabled": sources.source_enabled(name),
+            "missing": services.missing(name),
             "error": value if isinstance(value, str) else None,
             "images": [] if isinstance(value, str) else [refsign.image_dict(ref) for ref in value],
         })
@@ -182,8 +190,9 @@ async def item_apply(key: str, body: ApplyBody):
     except SourceError as exc:
         raise HTTPException(400, str(exc)) from exc
     bound = binding.get(key)
-    # Another image of the linked set (e.g. season 1 for the show) counts as picked by hand.
-    own_place = ref.kind == kind and (kind != "season" or ref.season == season)
+    # Another image of the linked set (e.g. season 1 for the show) counts as picked by hand, one whose season
+    # MediUX no longer names has found its place.
+    own_place = ref.kind == kind and (kind != "season" or ref.season in (season, None))
     from_set = bool(bound and ref.set_key == bound["set_key"] and ref.source == bound["source"])
     mode = "set" if from_set and own_place else "manual"
     return start_job("apply", f"Set poster: {item['title']}", tasks.apply_image, key, body.slot, ref.to_dict(), mode)
@@ -196,8 +205,10 @@ async def item_bind(key: str, body: BindBody):
         poster_set = refsign.poster_set(body.token)
     except SourceError as exc:
         raise HTTPException(400, str(exc)) from exc
+    if body.image_index is not None and not 0 <= body.image_index < len(poster_set.images):
+        raise HTTPException(400, "The selected poster is not in this set")
     return start_job("bind", f"Apply set: {item['title']}", tasks.bind_set, key, poster_set.to_dict(),
-                     body.replace_all, body.review)
+                     body.replace_all, body.review, body.image_index)
 
 
 @router.post("/items/{key}/unbind", response_model=Ok)
@@ -363,7 +374,7 @@ async def pending_list():
     """Seasons waiting for their set to get a poster, and those dismissed."""
     rows = db.get().query(
         "SELECT s.id, s.item_key, s.season, s.waiting, s.waiting_since, s.wait_checked_at, i.title, i.year, "
-        "b.set_title, b.designer, b.source, b.checked_at FROM slots s JOIN items i ON i.key=s.item_key "
+        "b.set_title, b.designer, b.source, b.checked_at, b.note FROM slots s JOIN items i ON i.key=s.item_key "
         "LEFT JOIN bindings b ON b.item_key=s.item_key "
         "WHERE (s.waiting=1 OR s.wait_given_up=1) AND i.gone=0 ORDER BY s.waiting DESC, s.waiting_since")
     return {
@@ -380,6 +391,7 @@ async def pending_list():
             "set_title": row["set_title"],
             "designer": row["designer"],
             "source_label": views.source_name(row["source"]) if row["source"] else None,
+            "note": row["note"],
         } for row in rows],
         "max_days": int(settings.get("wait_max_days") or 0),
     }

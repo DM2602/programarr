@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Programarr",
-    "version": "0.1.2"
+    "version": "0.1.3"
   },
   "paths": {
     "/api/auth/state": {
@@ -584,6 +584,7 @@
           "system"
         ],
         "summary": "Test Connection",
+        "description": "Tries what is typed in, else what is stored, also before the service is switched on.",
         "operationId": "test_connection_api_test__what__post",
         "parameters": [
           {
@@ -696,6 +697,26 @@
               "type": "integer",
               "default": 1,
               "title": "Page"
+            }
+          },
+          {
+            "name": "seasons",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Seasons"
+            }
+          },
+          {
+            "name": "show_status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Show Status"
             }
           }
         ],
@@ -2552,6 +2573,27 @@
         }
       }
     },
+    "/api/lists/problems/clear": {
+      "post": {
+        "tags": [
+          "lists"
+        ],
+        "summary": "Clear Problems",
+        "operationId": "clear_problems_api_lists_problems_clear_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Changed"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/lists/matches": {
       "get": {
         "tags": [
@@ -2828,6 +2870,28 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/MdblistLists"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/lists/tracearr/servers": {
+      "get": {
+        "tags": [
+          "lists"
+        ],
+        "summary": "Tracearr Servers",
+        "description": "Names of the media servers Tracearr watches.",
+        "operationId": "tracearr_servers_api_lists_tracearr_servers_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TracearrServers"
                 }
               }
             }
@@ -6150,6 +6214,17 @@
             "type": "string",
             "title": "Token"
           },
+          "image_index": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Image Index"
+          },
           "replace_all": {
             "type": "boolean",
             "title": "Replace All",
@@ -6448,6 +6523,31 @@
           "files": {
             "type": "integer",
             "title": "Files"
+          },
+          "seasons": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/SeasonPoster"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seasons"
+          },
+          "show_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Show Status"
           }
         },
         "type": "object",
@@ -6463,7 +6563,9 @@
           "complete",
           "designer",
           "source_label",
-          "files"
+          "files",
+          "seasons",
+          "show_status"
         ],
         "title": "Card"
       },
@@ -8772,6 +8874,16 @@
                 "type": "null"
               }
             ]
+          },
+          "mdblist": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MdblistTotals"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -8792,7 +8904,8 @@
           "present",
           "skipped",
           "failed",
-          "collections"
+          "collections",
+          "mdblist"
         ],
         "title": "FlowRunBrief"
       },
@@ -8903,6 +9016,16 @@
               }
             ]
           },
+          "mdblist": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MdblistTotals"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "notes": {
             "items": {
               "type": "string"
@@ -8970,6 +9093,7 @@
           "skipped",
           "failed",
           "collections",
+          "mdblist",
           "notes",
           "current",
           "nodes",
@@ -12035,6 +12159,34 @@
         ],
         "title": "MdblistLists"
       },
+      "MdblistTotals": {
+        "properties": {
+          "added": {
+            "type": "integer",
+            "title": "Added"
+          },
+          "removed": {
+            "type": "integer",
+            "title": "Removed"
+          },
+          "present": {
+            "type": "integer",
+            "title": "Present"
+          },
+          "failed": {
+            "type": "integer",
+            "title": "Failed"
+          }
+        },
+        "type": "object",
+        "required": [
+          "added",
+          "removed",
+          "present",
+          "failed"
+        ],
+        "title": "MdblistTotals"
+      },
       "MediaSearch": {
         "properties": {
           "results": {
@@ -12671,9 +12823,16 @@
             "type": "string",
             "title": "Label"
           },
-          "enabled": {
-            "type": "boolean",
-            "title": "Enabled"
+          "missing": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Missing"
           },
           "error": {
             "anyOf": [
@@ -12698,7 +12857,7 @@
         "required": [
           "key",
           "label",
-          "enabled",
+          "missing",
           "error",
           "images"
         ],
@@ -13648,6 +13807,17 @@
               }
             ],
             "title": "Source Label"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
           }
         },
         "type": "object",
@@ -13663,7 +13833,8 @@
           "checked_at",
           "set_title",
           "designer",
-          "source_label"
+          "source_label",
+          "note"
         ],
         "title": "PendingRow"
       },
@@ -13756,11 +13927,17 @@
             },
             "type": "array",
             "title": "Rows"
+          },
+          "cleared": {
+            "type": "integer",
+            "title": "Cleared",
+            "default": 0
           }
         },
         "type": "object",
         "required": [
-          "rows"
+          "rows",
+          "cleared"
         ],
         "title": "ProblemsPage"
       },
@@ -14796,6 +14973,34 @@
         ],
         "title": "ScheduleRow"
       },
+      "SeasonPoster": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "thumb": {
+            "type": "string",
+            "title": "Thumb"
+          },
+          "has_file": {
+            "type": "boolean",
+            "title": "Has File"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "label",
+          "thumb",
+          "has_file"
+        ],
+        "title": "SeasonPoster"
+      },
       "SetSummary": {
         "properties": {
           "title": {
@@ -15007,6 +15212,14 @@
             "type": "boolean",
             "title": "Tpdb Sure",
             "default": false
+          },
+          "missing": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Missing",
+            "default": {}
           }
         },
         "type": "object",
@@ -15016,7 +15229,8 @@
           "errors",
           "seasons",
           "tpdb_url",
-          "tpdb_sure"
+          "tpdb_sure",
+          "missing"
         ],
         "title": "SetsResponse"
       },
@@ -15107,6 +15321,10 @@
             ],
             "title": "Plex Poster Files"
           },
+          "mediux_enabled": {
+            "type": "boolean",
+            "title": "Mediux Enabled"
+          },
           "mediux_quality": {
             "type": "string",
             "enum": [
@@ -15122,6 +15340,10 @@
           "mediux_site": {
             "type": "string",
             "title": "Mediux Site"
+          },
+          "tpdb_enabled": {
+            "type": "boolean",
+            "title": "Tpdb Enabled"
           },
           "tpdb_email": {
             "type": "string",
@@ -15143,9 +15365,17 @@
             "type": "integer",
             "title": "Tpdb Pages"
           },
+          "flaresolverr_enabled": {
+            "type": "boolean",
+            "title": "Flaresolverr Enabled"
+          },
           "flaresolverr_url": {
             "type": "string",
             "title": "Flaresolverr Url"
+          },
+          "tmdb_enabled": {
+            "type": "boolean",
+            "title": "Tmdb Enabled"
           },
           "tmdb_key": {
             "type": "boolean",
@@ -15162,6 +15392,10 @@
           "tmdb_languages": {
             "type": "string",
             "title": "Tmdb Languages"
+          },
+          "fanart_enabled": {
+            "type": "boolean",
+            "title": "Fanart Enabled"
           },
           "fanart_key": {
             "type": "boolean",
@@ -15187,6 +15421,10 @@
             "type": "boolean",
             "title": "Allow Private Urls"
           },
+          "mdblist_enabled": {
+            "type": "boolean",
+            "title": "Mdblist Enabled"
+          },
           "mdblist_key": {
             "type": "boolean",
             "title": "Mdblist Key"
@@ -15194,6 +15432,10 @@
           "mdblist_api": {
             "type": "string",
             "title": "Mdblist Api"
+          },
+          "trakt_enabled": {
+            "type": "boolean",
+            "title": "Trakt Enabled"
           },
           "trakt_client_id": {
             "type": "boolean",
@@ -15203,6 +15445,10 @@
             "type": "string",
             "title": "Trakt Api"
           },
+          "flixpatrol_enabled": {
+            "type": "boolean",
+            "title": "Flixpatrol Enabled"
+          },
           "flixpatrol_base": {
             "type": "string",
             "title": "Flixpatrol Base"
@@ -15211,6 +15457,18 @@
             "type": "number",
             "title": "Flixpatrol Delay"
           },
+          "imdb_enabled": {
+            "type": "boolean",
+            "title": "Imdb Enabled"
+          },
+          "letterboxd_enabled": {
+            "type": "boolean",
+            "title": "Letterboxd Enabled"
+          },
+          "letterboxd_delay": {
+            "type": "number",
+            "title": "Letterboxd Delay"
+          },
           "ratings_days": {
             "type": "integer",
             "title": "Ratings Days"
@@ -15218,6 +15476,10 @@
           "runs_keep_days": {
             "type": "integer",
             "title": "Runs Keep Days"
+          },
+          "radarr_enabled": {
+            "type": "boolean",
+            "title": "Radarr Enabled"
           },
           "radarr_url": {
             "type": "string",
@@ -15231,6 +15493,10 @@
             "type": "boolean",
             "title": "Radarr Key"
           },
+          "sonarr_enabled": {
+            "type": "boolean",
+            "title": "Sonarr Enabled"
+          },
           "sonarr_url": {
             "type": "string",
             "title": "Sonarr Url"
@@ -15242,6 +15508,30 @@
           "sonarr_key": {
             "type": "boolean",
             "title": "Sonarr Key"
+          },
+          "tautulli_enabled": {
+            "type": "boolean",
+            "title": "Tautulli Enabled"
+          },
+          "tautulli_url": {
+            "type": "string",
+            "title": "Tautulli Url"
+          },
+          "tautulli_key": {
+            "type": "boolean",
+            "title": "Tautulli Key"
+          },
+          "tracearr_enabled": {
+            "type": "boolean",
+            "title": "Tracearr Enabled"
+          },
+          "tracearr_url": {
+            "type": "string",
+            "title": "Tracearr Url"
+          },
+          "tracearr_key": {
+            "type": "boolean",
+            "title": "Tracearr Key"
           },
           "queue_days": {
             "type": "integer",
@@ -15321,6 +15611,10 @@
             "type": "boolean",
             "title": "Detect Movies"
           },
+          "discord_enabled": {
+            "type": "boolean",
+            "title": "Discord Enabled"
+          },
           "discord_webhook": {
             "type": "boolean",
             "title": "Discord Webhook"
@@ -15357,39 +15651,58 @@
           "archive_keep",
           "backup_posters",
           "plex_poster_files",
+          "mediux_enabled",
           "mediux_quality",
           "mediux_api",
           "mediux_site",
+          "tpdb_enabled",
           "tpdb_email",
           "tpdb_password",
           "tpdb_base",
           "tpdb_delay",
           "tpdb_pages",
+          "flaresolverr_enabled",
           "flaresolverr_url",
+          "tmdb_enabled",
           "tmdb_key",
           "tmdb_api",
           "tmdb_image",
           "tmdb_languages",
+          "fanart_enabled",
           "fanart_key",
           "fanart_client_key",
           "fanart_api",
           "tvmaze_enabled",
           "tvmaze_api",
           "allow_private_urls",
+          "mdblist_enabled",
           "mdblist_key",
           "mdblist_api",
+          "trakt_enabled",
           "trakt_client_id",
           "trakt_api",
+          "flixpatrol_enabled",
           "flixpatrol_base",
           "flixpatrol_delay",
+          "imdb_enabled",
+          "letterboxd_enabled",
+          "letterboxd_delay",
           "ratings_days",
           "runs_keep_days",
+          "radarr_enabled",
           "radarr_url",
           "radarr_external_url",
           "radarr_key",
+          "sonarr_enabled",
           "sonarr_url",
           "sonarr_external_url",
           "sonarr_key",
+          "tautulli_enabled",
+          "tautulli_url",
+          "tautulli_key",
+          "tracearr_enabled",
+          "tracearr_url",
+          "tracearr_key",
           "queue_days",
           "franchise_posters",
           "franchise_label",
@@ -15407,6 +15720,7 @@
           "wait_max_days",
           "set_changes",
           "detect_movies",
+          "discord_enabled",
           "discord_webhook",
           "discord_events",
           "base_url",
@@ -16221,6 +16535,22 @@
           "detail"
         ],
         "title": "TraceStep"
+      },
+      "TracearrServers": {
+        "properties": {
+          "servers": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Servers"
+          }
+        },
+        "type": "object",
+        "required": [
+          "servers"
+        ],
+        "title": "TracearrServers"
       },
       "UrlBody": {
         "properties": {

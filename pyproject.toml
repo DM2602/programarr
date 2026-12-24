@@ -1,6 +1,6 @@
 [project]
 name = "programarr"
-version = "0.1.2"
+version = "0.1.3"
 description = "Posters, content flows, collections and the Plex home screen in one self-hosted app"
 license = "GPL-3.0-only"
 requires-python = ">=3.12"

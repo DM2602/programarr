@@ -124,7 +124,7 @@ export function Flows() {
               padding="p-2"
             >
               {(close) => (
-                <ul className="space-y-1">
+                <ul className="max-h-[60vh] space-y-1 overflow-y-auto">
                   {(templates.data?.templates ?? []).map((template) => (
                     <li key={template.key}>
                       <button

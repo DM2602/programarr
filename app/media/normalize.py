@@ -31,6 +31,14 @@ class Match:
     candidates: list[dict] = field(default_factory=list)
     error: str | None = None
 
+    @property
+    def open(self) -> bool:
+        """Found by title, but not for certain: no exact hit, or a second title with the same name and year."""
+        if self.method in ("id", "fixed", "ignored", "error"):
+            return False
+        return self.method != "exact" or self.status == "uncertain" or any(
+            (row.get("similarity") or 0) >= 1 for row in self.candidates)
+
 
 def match_key(title: str | None) -> str:
     """Title reduced to letters and digits: "Spider-Man: No Way Home" -> "spidermannowayhome"."""

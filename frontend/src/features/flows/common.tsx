@@ -20,6 +20,7 @@ export const COLLECTION_TYPE = "collection";
 
 /** An output's outcome; a collection output also removes, queues and lists titles Plex lacks. */
 export function outcomeLabel(outcome: string, dry: boolean, type?: string): string {
+  if (type === "mdblist_output" && outcome === "present") return "In the list";
   if (type === COLLECTION_TYPE && outcome === "present") return "In the collection";
   switch (outcome) {
     case "added":
@@ -82,6 +83,7 @@ export function NodeIcon({ type, category, className = "h-4 w-4" }: { type: stri
   if (type === "awards") return <TrophyIcon className={`${className} shrink-0 text-amber-300`} aria-hidden="true" />;
   if (type === COLLECTION_TYPE) return <RectangleStackIcon className={`${className} shrink-0 text-amber-400`} aria-hidden="true" />;
   if (type === "type") return <ArrowsRightLeftIcon className={`${className} shrink-0 text-gray-400`} aria-hidden="true" />;
+  if (type === "mdblist_output") return <QueueListIcon className={`${className} shrink-0 text-teal-300`} aria-hidden="true" />;
   if (category === "source") return <QueueListIcon className={`${className} shrink-0 text-indigo-300`} aria-hidden="true" />;
   return <FunnelIcon className={`${className} shrink-0 text-gray-400`} aria-hidden="true" />;
 }
@@ -92,7 +94,7 @@ export function ModeBadge({ dryRun }: { dryRun: boolean }) {
       Dry run
     </Badge>
   ) : (
-    <Badge tone="green" title="Changes Radarr, Sonarr and Plex collections">
+    <Badge tone="green" title="Changes Radarr, Sonarr, MDBList and Plex collections">
       Live
     </Badge>
   );
@@ -120,6 +122,17 @@ export function RunTotals({ run }: { run: FlowRunBrief }) {
   for (const outcome of OUTCOMES) {
     const count = run[outcome];
     if (count) parts.push(total(outcome, count, outcomeCount(outcome, run.dry_run), outcome === "failed"));
+  }
+  const list = run.mdblist;
+  if (list) {
+    const keys = (["added", "removed", "present", "failed"] as const).filter((key) => list[key]);
+    parts.push(
+      <span key="mdblist" className="inline-flex flex-wrap items-center gap-x-3 gap-y-1">
+        MDBList
+        {keys.map((key) => total(`mdblist-${key}`, list[key], outcomeCount(key, run.dry_run), key === "failed"))}
+        {!keys.length && "No changes"}
+      </span>,
+    );
   }
   const collected = run.collections;
   const changes = collected ? COLLECTION_TOTALS.filter((key) => collected[key]) : [];

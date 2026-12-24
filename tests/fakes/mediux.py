@@ -155,6 +155,10 @@ class FakeMediux:
         raw["date_updated"] = _stamp()
         return entry
 
+    def drop_season(self, tmdb: str, number: int) -> None:
+        """TMDB no longer has this season: MediUX stops listing it, and its posters lose the season's number."""
+        self.shows[tmdb].setdefault("dropped", set()).add(number)
+
     def change_image(self, entry: dict, label: str) -> None:
         """A designer replaces a poster: on MediUX that is a new image with a new ID."""
         old = entry["id"]
@@ -219,13 +223,19 @@ class FakeMediux:
                 "createdAt": raw["date_created"], "updatedAt": raw["date_updated"]}
 
     def _show_set(self, show: dict, raw: dict) -> dict:
-        seasons = sorted(raw["season_posters"], key=lambda entry: entry["season"]["season_number"])
+        seasons = [{**self._season(show, entry["season"]["season_number"]), "poster": self._image(entry),
+                    "backdrop": None, "episodes": []} for entry in raw["season_posters"]]
         return {"kind": "showSet", **self._summary(raw), "group": None, "show": {
             "id": int(show["id"]), "title": show["title"], "year": show["year"],
             "poster": self._image((raw["show_poster"] or [None])[0]), "backdrop": None,
-            "seasons": [{"id": index + 1, "seasonNumber": entry["season"]["season_number"],
-                         "poster": self._image(entry), "backdrop": None, "episodes": []}
-                        for index, entry in enumerate(seasons)]}}
+            "seasons": sorted(seasons, key=lambda season: season["seasonNumber"])}}
+
+    @staticmethod
+    def _season(show: dict, number: int) -> dict:
+        """A season as MediUX names it; one TMDB dropped has 1000000 plus its ID as number."""
+        season_id = 500000 + number
+        return {"id": season_id,
+                "seasonNumber": 1_000_000 + season_id if number in show.get("dropped", ()) else number}
 
     def _movie_set(self, movie: dict, raw: dict) -> dict:
         return {"kind": "movieSet", **self._summary(raw), "group": None, "movie": {
@@ -277,8 +287,11 @@ class FakeMediux:
                 key = {"shows": "show_sets", "movies": "movie_sets", "collections": "collection_sets"}[parts[0]]
                 return [self._summary(raw) for raw in owner[key]] if parts[2] == "sets" else None
             if parts[0] == "shows":
+                numbers = {entry["season"]["season_number"] for raw in owner["show_sets"] for entry in raw["season_posters"]}
                 return {"kind": "show", "id": int(owner["id"]), "title": owner["title"], "year": owner["year"],
-                        "firstAirDate": owner["first_air_date"], "externalIds": {"tvdb": owner.get("tvdb_id")}}
+                        "firstAirDate": owner["first_air_date"], "externalIds": {"tvdb": owner.get("tvdb_id")},
+                        "seasons": [{**self._season(owner, number), "title": f"Season {number}"}
+                                    for number in sorted((numbers | owner.get("listed", set())) - owner.get("dropped", set()))]}
             if parts[0] == "movies":
                 collection = self.collections.get(owner.get("collection") or "")
                 return {"kind": "movie", "id": int(owner["id"]), "title": owner["title"], "year": owner["year"],

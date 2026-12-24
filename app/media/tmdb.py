@@ -9,7 +9,7 @@ import re
 
 import httpx
 
-from .. import cache, http, settings
+from .. import cache, http, services, settings
 
 
 class TmdbError(Exception):
@@ -29,7 +29,7 @@ def poster_url(path: str | None) -> str | None:
 
 
 def configured() -> bool:
-    return bool(settings.get("tmdb_key"))
+    return services.ready("tmdb")
 
 
 def _auth(key: str) -> tuple[dict, dict]:
@@ -40,10 +40,9 @@ def _auth(key: str) -> tuple[dict, dict]:
 
 async def get(path: str, params: dict | None = None) -> dict | None:
     """GET a TMDB v3 path; None on 404. Retries once when TMDB asks to slow down."""
-    key = settings.get("tmdb_key")
-    if not key:
-        raise TmdbError("No TMDB key set (Settings › Sources)")
-    headers, auth = _auth(key)
+    if not configured():
+        raise TmdbError(services.missing("tmdb"))
+    headers, auth = _auth(settings.get("tmdb_key"))
     base = settings.get("tmdb_api").rstrip("/")
     query = {**auth, **{k: v for k, v in (params or {}).items() if v not in (None, "")}}
     async with _limit:

@@ -16,7 +16,7 @@ from urllib.parse import quote_plus, urljoin, urlsplit
 import httpx
 from bs4 import BeautifulSoup
 
-from ... import cache, http, settings
+from ... import cache, http, services, settings
 from ...http import is_challenge
 from ...util import norm_title, season_from_label, split_title_year
 from .base import ImageRef, PosterSet, SourceError
@@ -58,6 +58,11 @@ class Card:
 
 def _base() -> str:
     return settings.get("tpdb_base").rstrip("/")
+
+
+def configured() -> bool:
+    """Its pages are public; only downloads need the account."""
+    return services.ready("tpdb")
 
 
 def title_page(url: str) -> str | None:
@@ -111,11 +116,9 @@ async def _polite() -> None:
 
 
 async def _flaresolverr(url: str, method: str = "get", post_data: str | None = None) -> tuple[int, str, str]:
+    if not services.ready("flaresolverr"):
+        raise SourceError(f"ThePosterDB shows a Cloudflare check. {services.missing('flaresolverr')}.")
     endpoint = settings.get("flaresolverr_url").rstrip("/")
-    if not endpoint:
-        raise SourceError(
-            "ThePosterDB shows a Cloudflare check. Set up FlareSolverr under Settings › Sources."
-        )
     cookies = [{"name": c["name"], "value": c["value"]} for c in settings.get("tpdb_cookies").get("cookies", [])] \
         if isinstance(settings.get("tpdb_cookies"), dict) else []
     body = {"cmd": f"request.{method}", "url": url, "maxTimeout": 60000, "cookies": cookies}
@@ -139,6 +142,8 @@ async def _flaresolverr(url: str, method: str = "get", post_data: str | None = N
 
 async def get_page(url: str) -> tuple[str, str]:
     """Return (html, final_url) for a TPDB page."""
+    if not configured():
+        raise SourceError(services.missing("tpdb"))
     async with _lock:
         await _polite()
         async with http.client(timeout=45.0, headers={"User-Agent": _ua(), "Accept": "text/html"},

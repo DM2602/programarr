@@ -22,7 +22,7 @@ from pathlib import Path
 
 from PIL import Image
 
-from .. import cache, config, db, imaging, jobs, notify, settings
+from .. import cache, config, db, imaging, jobs, notify, services, settings
 from ..media import tmdb
 from ..plex import TYPE_COLLECTION, Plex, PlexError, locked_fields, parse_guids
 from ..posters import sources
@@ -271,7 +271,7 @@ async def _movie_ids(plex: Plex, row: dict) -> list[int]:
 async def collection_id(row: dict, plex: Plex | None = None) -> int:
     """The TMDB collection the franchise comes from, by its movies."""
     if not tmdb.configured():
-        raise FranchiseError("No TMDB key set (Settings › Sources)")
+        raise FranchiseError(services.missing("tmdb"))
     plex = plex or Plex.from_settings()
     votes: Counter[int] = Counter()
     for movie_id in (await _movie_ids(plex, row))[:6]:

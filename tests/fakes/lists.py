@@ -171,6 +171,9 @@ class FakeMdblist:
         self.page = 1000  # items per answer at most
         self.unified = "ok"  # "ignored": one array per kind anyway; "empty": nothing when asked for one array
         self.item_queries: list[dict] = []  # query of each list items request, without the key
+        self.static: dict[int, dict] = {}
+        self.ignore_description = False
+        self.reject_add = False
         self.names: dict[str, str] = {"dominik/netflix-ch": "Netflix CH"}  # list titles
         # "movie:603" -> {"imdb": (7.5, 1200), "tomatoes": 88, "popcorn": 91}; optional "score" (MDBList's own)
         # and "tmdb", "trakt", "letterboxd" (their scores, 0-100)
@@ -219,7 +222,51 @@ class FakeMdblist:
         @app.get("/lists/user")
         async def my_lists():
             return [{"id": 11, "name": "Netflix CH", "slug": "netflix-ch", "user_name": "dominik", "items": 3,
-                     "dynamic": False, "mediatype": "movie", "likes": 0}]
+                     "dynamic": False, "mediatype": "movie", "likes": 0}, *fake.static.values()]
+
+        @app.post("/lists/user/add")
+        async def create_list(request: Request):
+            number = len(fake.static) + 20
+            body = await request.json()
+            fake.static[number] = {"id": number, "dynamic": False, **body}
+            fake.lists[str(number)] = {"movies": [], "shows": []}
+            return fake.static[number]
+
+        @app.get("/lists/{number:int}")
+        async def get_list(number: int):
+            return [fake.static[number]]
+
+        @app.put("/lists/{number:int}")
+        async def update_list(number: int, request: Request):
+            body = await request.json()
+            if fake.ignore_description:
+                body.pop("description", None)
+            fake.static[number].update(body)
+            return {"success": True, "id": number}
+
+        @app.get("/lists/{number:int}/items")
+        async def static_items(number: int, request: Request):
+            items = fake.lists[str(number)]
+            rows = [*items["movies"], *items["shows"]]
+            start = int(request.query_params["offset"])
+            end = start + min(fake.page, int(request.query_params["limit"]))
+            page = {key: [item for item in rows[start:end] if item["mediatype"] + "s" == key] for key in items}
+            return JSONResponse(page, headers={"X-Has-More": str(end < len(rows))})
+
+        @app.post("/lists/{number:int}/items/{action}")
+        async def change(number: int, action: str, request: Request):
+            body = await request.json()
+            if fake.reject_add and action == "add":
+                return {"added": {}, "not_found": body}
+            for kind, items in body.items():
+                rows = fake.lists[str(number)][kind]
+                for item in items:
+                    entry = {"id": item["tmdb"], "mediatype": kind[:-1]}
+                    if action == "add":
+                        rows.append(entry)
+                    else:
+                        rows.remove(entry)
+            return {"added" if action == "add" else "removed": {key: len(value) for key, value in body.items()}}
 
         @app.get("/lists/{user}/{slug}")
         async def details(user: str, slug: str):

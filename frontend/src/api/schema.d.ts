@@ -337,7 +337,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Test Connection */
+        /**
+         * Test Connection
+         * @description Tries what is typed in, else what is stored, also before the service is switched on.
+         */
         post: operations["test_connection_api_test__what__post"];
         delete?: never;
         options?: never;
@@ -1126,6 +1129,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/lists/problems/clear": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Clear Problems */
+        post: operations["clear_problems_api_lists_problems_clear_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/lists/matches": {
         parameters: {
             query?: never;
@@ -1237,6 +1257,26 @@ export interface paths {
         };
         /** Mdblist Mine */
         get: operations["mdblist_mine_api_lists_mdblist_mine_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/lists/tracearr/servers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Tracearr Servers
+         * @description Names of the media servers Tracearr watches.
+         */
+        get: operations["tracearr_servers_api_lists_tracearr_servers_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2499,6 +2539,8 @@ export interface components {
         BindBody: {
             /** Token */
             token: string;
+            /** Image Index */
+            image_index?: number | null;
             /**
              * Replace All
              * @default true
@@ -2589,6 +2631,10 @@ export interface components {
             source_label: string | null;
             /** Files */
             files: number;
+            /** Seasons */
+            seasons: components["schemas"]["SeasonPoster"][] | null;
+            /** Show Status */
+            show_status: string | null;
         };
         /** Changed */
         Changed: {
@@ -3361,6 +3407,7 @@ export interface components {
             /** Failed */
             failed: number;
             collections: components["schemas"]["CollectionTotals"] | null;
+            mdblist: components["schemas"]["MdblistTotals"] | null;
         };
         /** FlowRunDetail */
         FlowRunDetail: {
@@ -3403,6 +3450,7 @@ export interface components {
             /** Failed */
             failed: number;
             collections: components["schemas"]["CollectionTotals"] | null;
+            mdblist: components["schemas"]["MdblistTotals"] | null;
             /** Notes */
             notes: string[];
             /** Current */
@@ -4313,6 +4361,17 @@ export interface components {
             /** Lists */
             lists: components["schemas"]["MdblistListView"][];
         };
+        /** MdblistTotals */
+        MdblistTotals: {
+            /** Added */
+            added: number;
+            /** Removed */
+            removed: number;
+            /** Present */
+            present: number;
+            /** Failed */
+            failed: number;
+        };
         /** MediaSearch */
         MediaSearch: {
             /** Results */
@@ -4491,8 +4550,8 @@ export interface components {
             key: string;
             /** Label */
             label: string;
-            /** Enabled */
-            enabled: boolean;
+            /** Missing */
+            missing: string | null;
             /** Error */
             error: string | null;
             /** Images */
@@ -4827,6 +4886,8 @@ export interface components {
             designer: string | null;
             /** Source Label */
             source_label: string | null;
+            /** Note */
+            note: string | null;
         };
         /** PlexLibraries */
         PlexLibraries: {
@@ -4867,6 +4928,11 @@ export interface components {
         ProblemsPage: {
             /** Rows */
             rows: components["schemas"]["EntryView"][];
+            /**
+             * Cleared
+             * @default 0
+             */
+            cleared: number;
         };
         /** QualityOverlay */
         QualityOverlay: {
@@ -5187,6 +5253,17 @@ export interface components {
              */
             state: "on" | "off" | "paused";
         };
+        /** SeasonPoster */
+        SeasonPoster: {
+            /** Id */
+            id: string;
+            /** Label */
+            label: string;
+            /** Thumb */
+            thumb: string;
+            /** Has File */
+            has_file: boolean;
+        };
         /** SetSummary */
         SetSummary: {
             /** Title */
@@ -5278,6 +5355,13 @@ export interface components {
              * @default false
              */
             tpdb_sure: boolean;
+            /**
+             * Missing
+             * @default {}
+             */
+            missing: {
+                [key: string]: string;
+            };
         };
         /**
          * SettingsValues
@@ -5327,6 +5411,8 @@ export interface components {
              * @enum {string}
              */
             plex_poster_files: "off" | "movies" | "all";
+            /** Mediux Enabled */
+            mediux_enabled: boolean;
             /**
              * Mediux Quality
              * @enum {string}
@@ -5336,6 +5422,8 @@ export interface components {
             mediux_api: string;
             /** Mediux Site */
             mediux_site: string;
+            /** Tpdb Enabled */
+            tpdb_enabled: boolean;
             /** Tpdb Email */
             tpdb_email: string;
             /** Tpdb Password */
@@ -5346,8 +5434,12 @@ export interface components {
             tpdb_delay: number;
             /** Tpdb Pages */
             tpdb_pages: number;
+            /** Flaresolverr Enabled */
+            flaresolverr_enabled: boolean;
             /** Flaresolverr Url */
             flaresolverr_url: string;
+            /** Tmdb Enabled */
+            tmdb_enabled: boolean;
             /** Tmdb Key */
             tmdb_key: boolean;
             /** Tmdb Api */
@@ -5356,6 +5448,8 @@ export interface components {
             tmdb_image: string;
             /** Tmdb Languages */
             tmdb_languages: string;
+            /** Fanart Enabled */
+            fanart_enabled: boolean;
             /** Fanart Key */
             fanart_key: boolean;
             /** Fanart Client Key */
@@ -5368,34 +5462,62 @@ export interface components {
             tvmaze_api: string;
             /** Allow Private Urls */
             allow_private_urls: boolean;
+            /** Mdblist Enabled */
+            mdblist_enabled: boolean;
             /** Mdblist Key */
             mdblist_key: boolean;
             /** Mdblist Api */
             mdblist_api: string;
+            /** Trakt Enabled */
+            trakt_enabled: boolean;
             /** Trakt Client Id */
             trakt_client_id: boolean;
             /** Trakt Api */
             trakt_api: string;
+            /** Flixpatrol Enabled */
+            flixpatrol_enabled: boolean;
             /** Flixpatrol Base */
             flixpatrol_base: string;
             /** Flixpatrol Delay */
             flixpatrol_delay: number;
+            /** Imdb Enabled */
+            imdb_enabled: boolean;
+            /** Letterboxd Enabled */
+            letterboxd_enabled: boolean;
+            /** Letterboxd Delay */
+            letterboxd_delay: number;
             /** Ratings Days */
             ratings_days: number;
             /** Runs Keep Days */
             runs_keep_days: number;
+            /** Radarr Enabled */
+            radarr_enabled: boolean;
             /** Radarr Url */
             radarr_url: string;
             /** Radarr External Url */
             radarr_external_url: string;
             /** Radarr Key */
             radarr_key: boolean;
+            /** Sonarr Enabled */
+            sonarr_enabled: boolean;
             /** Sonarr Url */
             sonarr_url: string;
             /** Sonarr External Url */
             sonarr_external_url: string;
             /** Sonarr Key */
             sonarr_key: boolean;
+            /** Tautulli Enabled */
+            tautulli_enabled: boolean;
+            /** Tautulli Url */
+            tautulli_url: string;
+            /** Tautulli Key */
+            tautulli_key: boolean;
+            /** Tracearr Enabled */
+            tracearr_enabled: boolean;
+            /** Tracearr Url */
+            tracearr_url: string;
+            /** Tracearr Key */
+            tracearr_key: boolean;
             /** Queue Days */
             queue_days: number;
             /** Franchise Posters */
@@ -5433,6 +5555,8 @@ export interface components {
             set_changes: "notify" | "apply";
             /** Detect Movies */
             detect_movies: boolean;
+            /** Discord Enabled */
+            discord_enabled: boolean;
             /** Discord Webhook */
             discord_webhook: boolean;
             /** Discord Events */
@@ -5724,6 +5848,11 @@ export interface components {
             port_label: string;
             /** Detail */
             detail: string;
+        };
+        /** TracearrServers */
+        TracearrServers: {
+            /** Servers */
+            servers: string[];
         };
         /** UrlBody */
         UrlBody: {
@@ -6283,6 +6412,8 @@ export interface operations {
                 library_key?: string;
                 sort?: string;
                 page?: number;
+                seasons?: boolean;
+                show_status?: string;
             };
             header?: never;
             path?: never;
@@ -7635,6 +7766,26 @@ export interface operations {
             };
         };
     };
+    clear_problems_api_lists_problems_clear_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Changed"];
+                };
+            };
+        };
+    };
     matches_api_lists_matches_get: {
         parameters: {
             query?: {
@@ -7832,6 +7983,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MdblistLists"];
+                };
+            };
+        };
+    };
+    tracearr_servers_api_lists_tracearr_servers_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TracearrServers"];
                 };
             };
         };

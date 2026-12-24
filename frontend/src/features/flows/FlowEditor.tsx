@@ -724,7 +724,7 @@ function Editor({ flow, types }: { flow: FlowView; types: NodeType[] }) {
     if (live) {
       const ok = await dialogs.confirm({
         title: "Go live?",
-        body: "Runs add new titles to Radarr and Sonarr with the output tags, up to each output's limit per run.",
+        body: "Live runs write to the configured outputs. Mirror can also remove titles from Plex collections and MDBList lists.",
         confirm: "Go live",
       });
       if (!ok) return;

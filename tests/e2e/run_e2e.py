@@ -11,6 +11,7 @@ import argparse
 import asyncio
 import io
 import json
+import logging
 import os
 import re
 import sys
@@ -80,7 +81,7 @@ def start_server(data_root: Path):
         if server.started:
             break
         time.sleep(0.1)
-    return world, server
+    return world, server, thread
 
 
 class Steps:
@@ -160,6 +161,37 @@ def run_browser(world, keep: bool, shots: Path | None) -> int:
         assert page.locator(".title-card").first.get_attribute("data-title") == "Slow Horses"
         steps.ok("Library: filter Not linked and search", page)
 
+        goto(page, "/library")
+        kinds = page.get_by_role("group", name="Type", exact=True)
+        views = page.get_by_role("group", name="View", exact=True)
+        assert views.count() == 0
+        kinds.get_by_text("Shows", exact=True).click()
+        assert views.get_by_text("Shows", exact=True).get_attribute("aria-pressed") == "true"
+        # Among shows the badge on the poster tells the status; the filter stays when switching to the seasons.
+        severance = page.locator(".title-card[data-title='Severance']")
+        severance.get_by_text("Ended", exact=True).wait_for()
+        page.select_option("#show-status", "ended")
+        page.locator(".title-card[data-title='Slow Horses']").wait_for(state="detached")
+        assert severance.count() == 1 and severance.get_by_text("Show", exact=True).count() == 0
+        steps.ok("Library: shows with their status, only ended ones", page)
+        views.get_by_text("Seasons", exact=True).click()
+        rows = page.get_by_test_id("season-rows")
+        rows.locator("section", has_text="Severance").get_by_text("Ended", exact=True).wait_for()
+        assert page.input_value("#show-status") == "ended" and rows.locator("section", has_text="Slow Horses").count() == 0
+        page.select_option("#show-status", "")
+        row = rows.locator("section", has_text="Slow Horses")
+        row.get_by_text("Season 1", exact=True).wait_for()
+        row.locator("[data-action=pick-set]").click()
+        page.wait_for_selector(".picker[data-open] .set-block")
+        page.keyboard.press("Escape")
+        page.wait_for_selector(".picker", state="detached")
+        kinds.get_by_text("All", exact=True).click()
+        views.wait_for(state="detached")
+        kinds.get_by_text("Shows", exact=True).click()
+        page.wait_for_selector(".title-card")
+        assert views.get_by_text("Shows", exact=True).get_attribute("aria-pressed") == "true"
+        steps.ok("Season rows, direct set picker and default show view", page)
+
         # 3
         bear = key_of("The Bear")
         goto(page, f"/item/{bear}")
@@ -215,11 +247,25 @@ def run_browser(world, keep: bool, shots: Path | None) -> int:
         page.locator(".picker [data-action=apply-set]").first.click()
         wait_for(lambda: binding_of(slow), what="Slow Horses linked")
         page.wait_for_selector("[data-testid=linked-set] >> text=Slow Horses")
+        page.locator(".set-card").get_by_text("Change set", exact=True).click()
+        page.wait_for_selector(".picker[data-open] .set-block[data-bound]")
+        assert page.locator(".picker .set-block").first.get_attribute("data-bound") == "true"
+        page.keyboard.press("Escape")
+        page.wait_for_selector(".picker", state="detached")
+        steps.ok("Reopening the picker puts the linked set first", page)
         goto(page, "/pending")
         page.wait_for_selector(".pending-list")
         listing = page.inner_text(".pending-list")
         assert "Slow Horses" in listing and "Season 4" in listing, listing
         steps.ok("Set applied; season 4 pending", page)
+
+        # 6b
+        world.mediux.add_season_to_set(world.mediux.shows["95480"]["show_sets"][0], 4)
+        world.mediux.drop_season("95480", 4)  # TMDB has no season 4: MediUX sends the poster without its number
+        page.locator(".pending-list button:has-text('Check now')").click()
+        page.wait_for_selector("text=Nothing pending")
+        assert (world.media / "tv" / "Slow Horses (2022)" / "Season 04" / "Season04.jpg").exists()
+        steps.ok("Pending season gets its poster although MediUX lost the number", page)
 
         # 7
         andor = key_of("Andor")
@@ -239,13 +285,22 @@ def run_browser(world, keep: bool, shots: Path | None) -> int:
         steps.ok("New title applied from Review", page)
 
         # 11b
+        # A manual poster is already on disk when the user picks a replacement in Review.
+        from app import imaging
+        from app.posters import library
+        from tests.fakes.images import poster_for
+
         oppenheimer = key_of("Oppenheimer")
+        old = imaging.stamp(poster_for("old", "OLD"), ".jpg", {"src": "upload", "mode": "manual"})
+        (world.media / "movies" / "Oppenheimer (2023)" / "poster.jpg").write_bytes(old)
+        library.scan_files({oppenheimer})
+        assert db.get().scalar("SELECT mode FROM slots WHERE item_key=?", (oppenheimer,)) == "manual"
         goto(page, "/review?kind=new_item")
         movie_card = page.locator(".review-card").filter(has=page.locator(f'h2 a[href="/item/{oppenheimer}"]'))
         tiles = movie_card.locator(".candidate")
         tiles.first.wait_for()
         assert tiles.count() >= 4, "movie posters side by side"
-        assert tiles.first.locator("[data-action=review-keep-plex]").count() == 1, "Plex poster first"
+        assert tiles.first.locator("[data-action=review-keep-plex]").count() == 1, "Current poster first"
         movie_card.locator("[data-action=review-pick]").click()
         page.wait_for_selector(".picker[data-open] .set-tile")
         page.keyboard.press("Escape")
@@ -258,7 +313,10 @@ def run_browser(world, keep: bool, shots: Path | None) -> int:
         designer = tiles.nth(1).locator(".font-semibold").inner_text()
         tiles.nth(1).locator("[data-action=review-bind]").click()
         wait_for(lambda: (binding_of(oppenheimer) or {}).get("designer") == designer, what="Oppenheimer linked")
-        steps.ok("Movie in Review: Plex poster, sets side by side, more in the picker, enlarged on hover, one applied", page)
+        saved = Path(db.get().scalar("SELECT file FROM slots WHERE item_key=?", (oppenheimer,)))
+        assert saved.read_bytes() != old and world.plex.selected_is_local(oppenheimer)
+        assert imaging.read_stamp_file(saved)["set"] == binding_of(oppenheimer)["set_key"]
+        steps.ok("Applying a movie set in Review replaces an existing manual file and refreshes Plex", page)
 
         # 9
         goto(page, "/settings/automation")
@@ -324,7 +382,7 @@ def run_browser(world, keep: bool, shots: Path | None) -> int:
         # 13
         goto(page, "/match")
         page.click("[data-action=adopt]")
-        lotr_folder = world.media / "movies" / "Der Herr der Ringe: Die Gefährten (2001)"
+        lotr_folder = world.media / "movies" / "Der Herr der Ringe Die Gefährten (2001)"
         wait_for(lambda: (lotr_folder / "poster.jpg").exists(), what="adopted poster")
         lotr = db.get().scalar("SELECT key FROM items WHERE title LIKE 'Der Herr der Ringe%'")
         wait_for(lambda: world.plex.selected_is_local(lotr), what="Plex showing the adopted file")
@@ -546,6 +604,16 @@ def run_browser(world, keep: bool, shots: Path | None) -> int:
         page.click(".add-menu [data-add=tmdb]")
         page.wait_for_selector("[data-panel=tmdb1]")
         page.click("[data-action=close-panel]")
+        page.click("[data-add-menu=output]")
+        page.click(".add-menu [data-add=mdblist_output]")
+        panel = page.locator("[data-panel=mdblist_output1]")
+        panel.locator("select[data-field=target] option[value='11']").wait_for(state="attached")
+        assert panel.locator("select[data-field=target]").input_value() == "managed"
+        panel.locator("input[data-field=name]").fill("Trending movies")
+        panel.locator("textarea[data-field=description]").fill("Tonight's picks")
+        panel.locator("[data-action=remove-node]").click()
+        page.wait_for_selector("[data-panel=mdblist_output1]", state="detached")
+        steps.ok("MDBList output offers an owned list, a new list and a description", page)
         page.click("[data-add-menu=output]")
         page.click(".add-menu [data-add=radarr]")
         page.wait_for_selector("[data-panel=radarr1] select[data-field=root_folder] option[value='/data/movies']",
@@ -776,6 +844,15 @@ def run_browser(world, keep: bool, shots: Path | None) -> int:
         # Dune: Part Two won for its visual effects in 2025: the only title of that ceremony in the library.
         card = page.locator(".output-card").filter(has=page.locator("[data-output=collection-4]"))
         assert card.locator("[data-outcome=added]").inner_text().strip() == "1 to add"
+        # Anora won three times and is not in Plex: said once, next to the collections it would go into.
+        assert card.locator("[data-outcome=missing]").inner_text().strip() == "1 not in Plex"
+        card.locator("[data-outcome=missing]").click()
+        wait_for(lambda: page.locator(".flow-title").count() == 1, what="the title that is not in Plex")
+        anora = page.locator(".flow-title[data-title='Anora']")
+        assert anora.locator("[data-outcome]").count() == 1 and anora.inner_text().count("Not in Plex") == 1
+        assert " ".join(anora.locator("[data-outcome=missing]").inner_text().split()) == (
+            "Not in Plex Oscars Best Picture Winners Oscars Best Director Winners Oscars Winners 2025")
+        steps.ok("Dry run of the Oscars: a winner that is not in Plex", page)
         # A clone is a dry run of its own.
         goto(page, "/flows")
         page.locator(".flow-row", has=page.locator("a", has_text=re.compile(r"^Oscars$"))).locator("[data-action=clone]").click()
@@ -947,7 +1024,181 @@ def run_browser(world, keep: bool, shots: Path | None) -> int:
         assert movies["Oppenheimer"] == "NEW RELEASE"
         steps.ok("Status band: Sonarr's dates on the show posters, in German with dates as numbers; a new release", page)
 
-        # 38
+        # 39
+        goto(page, "/settings/services")
+        page.click("[data-test=tautulli]")
+        page.wait_for_selector("[data-result=tautulli][data-ok=true]")
+        assert "Connected to Tautulli 2.19.2" in page.inner_text("[data-result=tautulli]")
+        page.click("[data-test=tracearr]")
+        page.wait_for_selector("[data-result=tracearr][data-ok=true]")
+        assert "Connected to Tracearr 3.4.0" in page.inner_text("[data-result=tracearr]")
+        goto(page, "/settings/lists")
+        page.fill("input[name=letterboxd_delay]", "0.25")
+        page.click("[data-action=save]")
+        page.wait_for_selector("[data-result=save][data-ok=true]")
+        assert settings.get("letterboxd_delay") == 0.25
+        settings.set("letterboxd_delay", 0)
+        steps.ok("Tautulli and Tracearr connected, delay between Letterboxd's pages saved", page)
+
+        # 40
+        def preview(source: str) -> list[str]:
+            """Starts the preview; the titles it read, in order."""
+            page.click("[data-action=preview]")
+            page.wait_for_url(re.compile(r"/lists/runs/\d+$"), timeout=30000)
+            page.wait_for_selector(".entry")
+            assert db.get().scalar("SELECT source FROM parser_runs ORDER BY id DESC LIMIT 1") == source
+            return [db.get().scalar("SELECT raw_title FROM parser_entries WHERE run_id=? AND position=?",
+                                    (int(page.url.rsplit("/", 1)[1]), n + 1)) for n in range(page.locator(".entry").count())]
+
+        form = page.locator("[data-preview-form]")
+        goto(page, "/lists")
+        form.locator("button:has-text('IMDb')").click()
+        assert form.locator("select[name=chart] option").all_inner_texts() == [
+            "Top 250 movies", "Top 250 TV shows", "Most popular movies", "Most popular TV shows", "User list or watchlist",
+            "Advanced search", "Keywords"]
+        form.locator("select[name=chart]").select_option("keywords")
+        form.locator("input[data-field=keywords]").fill("christmas")
+        form.locator("input[data-field=keywords]").press("Enter")
+        form.locator("select[name=type]").select_option("both")
+        steps.ok("IMDb keywords in the form", page)
+        assert preview("imdb") == ["Heartland", "Black Doves", "The Grinch"]
+        assert "IMDb movies and shows with christmas" in page.inner_text("h1")
+        assert page.locator(".entry .source-link").first.get_attribute("href") == "https://www.imdb.com/title/tt9000003/"
+        assert page.locator(".entry .source-link").first.inner_text().strip() == "IMDb"
+        steps.ok("IMDb keywords: movies and shows by popularity", page)
+
+        # 41
+        goto(page, "/lists")
+        form.locator("button:has-text('Letterboxd')").click()
+        form.locator("select[name=chart]").select_option("diary")
+        form.locator("input[name=user]").fill("https://letterboxd.com/dominik/")
+        assert preview("letterboxd") == ["Lupin", "Steps", "The Grinch"]
+        assert "2026-12-19" in page.locator(".entry").first.locator(".source-stats").inner_text()
+        steps.ok("Letterboxd: what a member watched last", page)
+
+        # 42
+        goto(page, "/lists")
+        form.locator("button:has-text('Tautulli')").click()
+        library = form.locator("select[data-field=library]")
+        library.locator("option[value='1']").wait_for(state="attached")
+        assert library.input_value() == "all" and library.locator("option").first.inner_text() == "All"
+        library.select_option("1")
+        assert preview("tautulli") == ["The Grinch", "Dune: Part Two", "Oppenheimer", "Arrival"]
+        first = page.locator(".entry").first
+        assert " ".join(first.locator(".source-stats").inner_text().split()) == "5 viewers 9 plays"
+        assert first.locator("a:has-text('In Plex')").count() == 1
+        steps.ok("Tautulli: most popular movies of one library, without live TV", page)
+
+        # 42a
+        goto(page, "/lists")
+        form.locator("button:has-text('Tracearr')").click()
+        server = form.locator("select[data-field=server]")
+        server.locator("option[value=Cabin]").wait_for(state="attached")
+        assert server.input_value() == "all" and server.locator("option").all_inner_texts() == ["All", "Attic", "Cabin"]
+        server.select_option("Cabin")
+        assert preview("tracearr") == ["Guarding Stars", "Arrival"]
+        assert "Tracearr most popular movies on Cabin – 30 days" in page.inner_text("h1")
+        assert " ".join(page.locator(".entry").first.locator(".source-stats").inner_text().split()) == "7 viewers 9 plays 15 hours"
+        steps.ok("Tracearr: most popular movies of one server", page)
+
+        # 42b
+        goto(page, "/flows")
+        page.click("[data-action=new-flow]")
+        page.fill("[role=dialog] input", "Popular here")
+        page.click("[role=dialog] button[type=submit]")
+        page.wait_for_url(re.compile(r".*/flows/\d+$"))
+        page.click("[data-add-menu=source]")
+        page.wait_for_selector(".add-menu [data-add=letterboxd]")
+        assert [node.get_attribute("data-add") for node in page.locator(".add-menu [data-add]").all()] == [
+            "flixpatrol", "imdb", "letterboxd", "mdblist", "tautulli", "tmdb", "tracearr", "trakt", "awards", "plex_library"]
+        steps.ok("Sources for a flow", page)
+        page.click(".add-menu [data-add=tautulli]")
+        panel = page.locator("[data-panel=tautulli1]")
+        panel.locator("select[data-field=library] option[value='1']").wait_for(state="attached")
+        panel.locator("select[data-field=chart]").select_option("watched")
+        panel.locator("select[data-field=by]").select_option("duration")
+        page.click("[data-action=close-panel]")
+        page.click("[data-add-menu=output]")
+        page.click(".add-menu [data-add=collection]")
+        panel = page.locator("[data-panel=collection1]")
+        panel.locator("select[data-field=library]").select_option("1")
+        panel.locator("input[data-field=name]").fill("{list}")
+        page.click("[data-action=close-panel]")
+        page.wait_for_selector("[data-checks='2']")  # both nodes want a connection
+        drag(page, page.locator("[data-node=tautulli1] .react-flow__handle.source"),
+             page.locator("[data-node=collection1] .react-flow__handle.target"))
+        page.wait_for_selector("[data-checks=ok]")
+        page.click("[data-action=save]")
+        page.wait_for_selector("text=Unsaved", state="detached")
+        page.click("[data-action=dry-run]")
+        page.wait_for_url(re.compile(r".*/flows/runs/\d+$"))
+        page.wait_for_selector(".output-card [data-output=collection1]")
+        assert "Most watched" in page.inner_text(".output-card")
+        steps.ok("Flow from Tautulli to a collection, dry run", page)
+
+        # 42c
+        for section, names in (("sources", ["mediux", "tpdb", "tmdb", "fanart", "tvmaze", "flaresolverr"]),
+                               ("lists", ["mdblist", "trakt", "flixpatrol", "imdb", "letterboxd"]),
+                               ("notifications", ["discord"]), ("services", ["radarr", "sonarr", "tautulli", "tracearr"])):
+            goto(page, f"/settings/{section}")
+            page.wait_for_selector("[data-service]")
+            assert page.locator("[data-service]").evaluate_all("els => els.map(e => e.dataset.service)") == names
+        card = page.locator("[data-service=tautulli]")
+        assert card.locator("input[name=tautulli_url]").input_value() == "http://tautulli.test:8181"
+        for there in ("visible", "detached", "visible"):  # off, on again as saved, off
+            card.locator("label:has-text('Tautulli')").click()
+            page.wait_for_selector("text=Unsaved changes", state=there)
+        assert card.locator("input").count() == 1 and card.locator("button").count() == 0  # the switch is all that is left
+        page.click("[data-action=save]")
+        page.wait_for_selector("[data-result=save][data-ok=true]")
+        assert settings.get("tautulli_enabled") is False and settings.get("tautulli_key")
+        steps.ok("A service switched off shows only its title", page)
+        goto(page, "/lists")
+        form.locator("button:has-text('Tautulli')").click()
+        form.locator("a:has-text('Turn on Tautulli under Settings › Services')").click()
+        page.wait_for_url(re.compile(r".*/settings/services$"))
+        card.locator("label:has-text('Tautulli')").click()
+        assert card.locator("input[name=tautulli_key]").get_attribute("placeholder") == "Saved. Leave empty to keep it."
+        page.click("[data-test=tautulli]")
+        page.wait_for_selector("[data-result=tautulli][data-ok=true]")
+        page.click("[data-action=save]")
+        page.wait_for_selector("[data-result=save][data-ok=true]")
+        assert settings.get("tautulli_enabled") is True
+        steps.ok("Switched on again, the service still has its address and key", page)
+
+        # 42d
+        goto(page, "/lists/matches?tab=corrections")
+        page.locator(".correction", has_text="The Altruists").locator("button:has-text('Remove')").click()
+        page.click("[role=dialog] button[type=submit]")
+        wait_for(lambda: page.locator(".correction", has_text="The Altruists").count() == 0, what="correction removed")
+        page.click("[data-tab=open]")
+        page.wait_for_selector(".problem")
+        page.click("[data-action=clear]")
+        page.click("[role=dialog] button[type=submit]")
+        page.wait_for_selector("text=Nothing unresolved")
+        assert "under All matches" in page.inner_text("main") and page.locator("[data-action=clear]").count() == 0
+        page.click("[data-tab=all]")
+        page.click("main button:has-text('Unresolved') >> nth=-1")
+        page.wait_for_selector(".entry >> text=The Altruists")
+        steps.ok("Match log: unresolved titles cleared, still under All matches", page)
+
+        # 42e
+        waits = next(row["id"] for row in db.get().query("SELECT id, graph FROM flows ORDER BY id") if '"radarr"' in row["graph"])
+        world.radarr.down = True
+        goto(page, f"/flows/{waits}")
+        page.click("[data-action=dry-run]")
+        page.wait_for_selector("text=/Radarr unreachable, retry 1 of 2 in 0:5/")
+        flow_run = db.get().scalar("SELECT MAX(id) FROM flow_runs")
+        goto(page, f"/flows/runs/{flow_run}")
+        page.wait_for_selector("main >> text=/Radarr unreachable, retry 1 of 2 in/")
+        steps.ok("A flow waits for Radarr and says so", page)
+        page.click("[data-action=cancel]")
+        page.wait_for_selector("[data-action=again]")
+        assert "Cancelled" in page.inner_text("main")
+        world.radarr.down = False
+        steps.ok("The waiting flow can be cancelled", page)
+
+        # 43
         visited: set[str] = set()
         for path in MAIN_PAGES:
             goto(page, path)
@@ -964,7 +1215,7 @@ def run_browser(world, keep: bool, shots: Path | None) -> int:
                 assert not broken, (target, broken)
         steps.ok(f"All links of the main pages work ({len(visited)} pages)", page)
 
-        # 43
+        # 44
         from app import config
 
         config.APP_AUTH = ""  # no password and sign-in not switched off: locked
@@ -994,11 +1245,16 @@ def main() -> int:
     parser.add_argument("--shots", type=Path, default=None, help="save a screenshot after each step")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="programarr-e2e-") as tmp:
-        world, server = start_server(Path(tmp))
+        world, server, thread = start_server(Path(tmp))
         try:
             return run_browser(world, args.keep, args.shots)
         finally:
             server.should_exit = True
+            thread.join(timeout=10)
+            from app import db
+
+            db.get().close()
+            logging.shutdown()
 
 
 if __name__ == "__main__":

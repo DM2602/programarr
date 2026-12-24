@@ -1,11 +1,7 @@
-"""Flows made from a template: Kometa's award collections for the Oscars, Golden Globes and Emmys.
-
-Like Kometa's defaults each template makes the all-time collections (best picture and best director winners,
-for the Emmys best series winners) and one collection per ceremony for the last five, named «Oscars Winners
-2026» and so on; a new ceremony moves the names along. Every chain is a source and a collection, so each can
-be changed or removed in the editor afterwards.
-"""
+"""Editable flows for Kometa's default award collections, one chain per collection."""
 from __future__ import annotations
+
+from ..lists.awards import EVENTS, HIGHLIGHTS
 
 CEREMONIES = 5  # Kometa keeps the last five ceremonies
 
@@ -17,6 +13,13 @@ TEMPLATES: dict[str, tuple[str, str, str, list[str]]] = {
                ["picture", "director"]),
     "emmys": ("Emmys", "show", "Best series winners, winners of the last five ceremonies", ["series"]),
 }
+
+
+for event in ("bafta", "cesar", "choice", "spirit"):
+    TEMPLATES[event] = (EVENTS[event][0], "movie", "Best film winners, winners of the last five ceremonies",
+                        ["picture"])
+for event, (title, _, _) in HIGHLIGHTS.items():
+    TEMPLATES[event] = (EVENTS[event][0], "movie", f"{title}, winners of the last five ceremonies", ["highlight"])
 
 
 class TemplateError(ValueError):
