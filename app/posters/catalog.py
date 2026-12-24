@@ -68,6 +68,8 @@ async def mediux_sets(item: dict, fresh: bool = False) -> list[PosterSet]:
         raise SourceError("Plex has no TMDB id for this title")
     if item["type"] == "show":
         info, sets = await mediux.show_sets(item["tmdb_id"], fresh)
+        for poster_set in sets:
+            _number_seasons(item, poster_set)
     else:
         info, sets = await mediux.movie_sets(item["tmdb_id"], fresh)
         if info.get("collection_id"):
@@ -76,6 +78,25 @@ async def mediux_sets(item: dict, fresh: bool = False) -> list[PosterSet]:
     if not item.get("search_title"):
         _store_search_info(item, info.get("title"), info.get("date"))
     return sets
+
+
+def _number_seasons(item: dict, poster_set: PosterSet) -> None:
+    """Find the season of a poster that lost its number on MediUX. One already in use keeps its season. Otherwise it
+    is the season in Plex that MediUX no longer lists either, as long as only one poster and one season are left;
+    anything less clear stays without a number, for the user to pick."""
+    lost = poster_set.unnumbered()
+    if not lost:
+        return
+    used = {row["image_id"]: row["season"] for row in db.get().query(
+        "SELECT season, image_id FROM slots WHERE item_key=? AND kind='season' AND source=? AND file IS NOT NULL",
+        (item["key"], poster_set.source))}
+    for image in lost:
+        image.season = used.get(image.image_id)
+    lost, have, listed = poster_set.unnumbered(), poster_set.seasons(), poster_set.extra.get("listed")
+    seasons = [number for number in present_seasons(item["key"])
+               if number and number not in have and number not in (listed or [])]
+    if listed and len(lost) == len(seasons) == 1:
+        lost[0].season = seasons[0]
 
 
 async def tpdb_sets(item: dict, fresh: bool = False) -> tuple[list[PosterSet], str | None, bool]:
@@ -132,7 +153,10 @@ async def load_set(source: str, set_key: str, item: dict, fresh: bool = True) ->
     if source in ("mediux", "tpdb") and not services.ready(source):
         raise SourceError(services.missing(source))
     if source == "mediux":
-        return await mediux.get_set(set_key, item.get("tmdb_id"))
+        poster_set = await mediux.get_set(set_key, item.get("tmdb_id"))
+        if poster_set:
+            _number_seasons(item, poster_set)
+        return poster_set
     if source == "tpdb":
         return await tpdb.get_set(set_key, item, fresh)
     raise SourceError(f"Unknown source: {source}")

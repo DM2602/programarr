@@ -1129,6 +1129,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/lists/problems/clear": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Clear Problems */
+        post: operations["clear_problems_api_lists_problems_clear_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/lists/matches": {
         parameters: {
             query?: never;
@@ -4869,6 +4886,8 @@ export interface components {
             designer: string | null;
             /** Source Label */
             source_label: string | null;
+            /** Note */
+            note: string | null;
         };
         /** PlexLibraries */
         PlexLibraries: {
@@ -4909,6 +4928,11 @@ export interface components {
         ProblemsPage: {
             /** Rows */
             rows: components["schemas"]["EntryView"][];
+            /**
+             * Cleared
+             * @default 0
+             */
+            cleared: number;
         };
         /** QualityOverlay */
         QualityOverlay: {
@@ -7738,6 +7762,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProblemsPage"];
+                };
+            };
+        };
+    };
+    clear_problems_api_lists_problems_clear_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Changed"];
                 };
             };
         };

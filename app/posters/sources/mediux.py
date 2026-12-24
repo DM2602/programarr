@@ -34,6 +34,9 @@ MAX_WAIT = 60.0  # a pause up to this long is waited out, once
 FLOOD_PAUSE = 600.0  # after a 429 that names no time
 BUSY_PAUSE = 30.0  # after a 503 that names no time
 SET_PATHS = {"show": "show-set", "movie": "movie-set", "collection": "collection-set"}
+# MediUX takes its seasons from TMDB. One that TMDB dropped (The Terror, season 3) stays in the sets without its
+# number: seasonNumber is then this plus the season's ID, for example 1506032.
+NO_NUMBER = 1_000_000
 NAMES_KEY = "mediux:renamed"  # old mediux.pro usernames -> today's
 NAMES_FOR = 30 * 86400  # the creator index and what it says, kept this long
 
@@ -319,9 +322,18 @@ def _show_set(raw: dict, context: _Context) -> PosterSet:
     for season in show.get("seasons") or []:
         number = season.get("seasonNumber") if isinstance(season, dict) else None
         if number is not None:
-            images.append(_ref(season.get("poster"), "season", set_key, meta, context, int(number)))
+            images.append(_ref(season.get("poster"), "season", set_key, meta, context,
+                               int(number) if int(number) < NO_NUMBER else None))
     poster_set = _poster_set(raw, "show", show, images, meta=meta)
-    poster_set.images.sort(key=lambda ref: (ref.kind != "show", ref.season if ref.season is not None else -1))
+    poster_set.images.sort(key=lambda ref: (ref.kind != "show", ref.season is None, ref.season or 0))
+    return poster_set
+
+
+def _with_seasons(poster_set: PosterSet, show: Any) -> PosterSet:
+    """A set with a poster that lost its number also names the seasons MediUX lists for the show, to find it again."""
+    if poster_set.unnumbered():
+        poster_set.extra["listed"] = [int(season["seasonNumber"]) for season in (show or {}).get("seasons") or []
+                                      if isinstance(season, dict) and season.get("seasonNumber") is not None]
     return poster_set
 
 
@@ -369,7 +381,7 @@ async def show_sets(tmdb_id: str, fresh: bool = False) -> tuple[dict, list[Poste
     info = await _get(f"/shows/{tmdb_id}", fresh) or {}
     bodies = await _title_sets("shows", str(tmdb_id), "show-set", fresh)
     context = await _context()
-    sets = [_show_set(raw, context) for raw in bodies]
+    sets = [_with_seasons(_show_set(raw, context), info) for raw in bodies]
     return ({"title": info.get("title"), "date": info.get("firstAirDate"),
              "tvdb": (info.get("externalIds") or {}).get("tvdb")},
             [poster_set for poster_set in sets if poster_set.images])
@@ -402,7 +414,10 @@ async def get_set(set_key: str, tmdb_id: str | None = None) -> PosterSet | None:
         return None
     context = await _context()
     if kind == "show":
-        return _show_set(raw, context)
+        poster_set = _show_set(raw, context)
+        if poster_set.unnumbered():
+            _with_seasons(poster_set, await _get(f"/shows/{(raw.get('show') or {}).get('id')}"))
+        return poster_set
     if kind == "movie":
         return _movie_set(raw, context)
     return _collection_set(raw, context, tmdb_id)

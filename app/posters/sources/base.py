@@ -95,6 +95,10 @@ class PosterSet:
     def seasons(self) -> set[int]:
         return {img.season for img in self.images if img.kind == "season" and img.season is not None}
 
+    def unnumbered(self) -> list[ImageRef]:
+        """Season posters whose season the source no longer names."""
+        return [img for img in self.images if img.kind == "season" and img.season is None]
+
     def has_show_poster(self) -> bool:
         return any(img.kind == "show" for img in self.images)
 

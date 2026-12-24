@@ -504,6 +504,7 @@ class PendingRow(Model):
     set_title: str | None = None
     designer: str | None = None
     source_label: str | None = None
+    note: str | None = None  # why the last check of the set changed nothing
 
 
 class PendingPage(Model):
@@ -884,6 +885,7 @@ class RunDetail(RunBrief):
 
 class ProblemsPage(Model):
     rows: list[EntryView]
+    cleared: int = 0  # unresolved titles that were cleared from this list
 
 
 class MatchesPage(Model):

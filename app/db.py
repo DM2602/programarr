@@ -10,7 +10,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Iterable
 
-SCHEMA_VERSION = 14
+SCHEMA_VERSION = 15
 IN_CHUNK = 500  # values per IN (...) in query_in; SQLite allows 32766 variables (999 before 3.32)
 
 SCHEMA_V1 = """
@@ -383,6 +383,17 @@ CREATE TABLE mdblist_outputs (
 );
 """
 
+SCHEMA_V15 = """
+-- Unresolved titles cleared from the match log's list. The runs keep them; one shows up in the list again
+-- when a later run ends differently for it, for example with candidates for a title that had none.
+CREATE TABLE cleared_matches (
+  source TEXT NOT NULL,
+  fingerprint TEXT NOT NULL,
+  outcome TEXT NOT NULL,  -- status and method of the entry
+  PRIMARY KEY (source, fingerprint, outcome)
+);
+"""
+
 
 class Database:
     def __init__(self, path: Path):
@@ -454,6 +465,8 @@ class Database:
                 script += SCHEMA_V13
             if current < 14:
                 script += SCHEMA_V14
+            if current < 15:
+                script += SCHEMA_V15
             # executescript commits on its own, so the whole migration is one script.
             self.conn.executescript(f"BEGIN;\n{script}\nPRAGMA user_version={SCHEMA_VERSION};\nCOMMIT;")
 

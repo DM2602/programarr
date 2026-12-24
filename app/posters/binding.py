@@ -58,6 +58,13 @@ def _store(item: dict, poster_set: PosterSet, origin: str, snapshot: dict) -> No
     )
 
 
+def _hint(poster_set: PosterSet) -> str | None:
+    """What the user can do about a pending season although the set seems to have its poster."""
+    if poster_set.unnumbered():
+        return "The set has a season poster without a number. Select it manually."
+    return None
+
+
 def _mark_waiting(item: dict, poster_set: PosterSet) -> list[int]:
     """Seasons Plex has but the set does not (yet): they stay pending."""
     if item["type"] != "show" or not followable(poster_set):
@@ -78,6 +85,8 @@ def _mark_waiting(item: dict, poster_set: PosterSet) -> list[int]:
             database.update("slots", "id", slot, {"waiting": 1, "waiting_since": db.now(), "wait_checked_at": db.now(),
                                                   "wait_given_up": 0})
         waiting.append(number)
+    if waiting and _hint(poster_set):
+        database.update("bindings", "item_key", item["key"], {"note": _hint(poster_set)})
     return waiting
 
 
@@ -96,7 +105,7 @@ def record_choice(item_key: str, slot: str, image: ImageRef) -> None:
     snapshot = bound["snapshot"]
     snapshot[slot] = image.version()
     snapshot.get("_notified", {}).pop(slot, None)
-    db.get().update("bindings", "item_key", item_key, {"snapshot": db.dumps(snapshot)})
+    db.get().update("bindings", "item_key", item_key, {"snapshot": db.dumps(snapshot), "note": None})
 
 
 async def bind(item_key: str, poster_set: PosterSet, origin: str = "manual", replace_all: bool = True,
@@ -234,6 +243,8 @@ async def handle_new_season(item_key: str, number: int) -> str:
             return "failed"
         database.update("slots", "id", slot, {"waiting": 1, "waiting_since": db.now(), "wait_checked_at": db.now(),
                                               "wait_given_up": 0})
+        if _hint(poster_set):
+            database.update("bindings", "item_key", item_key, {"note": _hint(poster_set)})
         event("info", "season", f"{label}: not in the set yet, pending", item_key)
         await notify.send("waiting", f"Pending: {label}",
                           f"The set \"{bound['set_title']}\" by {bound['designer']} has no poster for "
@@ -302,7 +313,8 @@ async def check_binding(item_key: str, *, manual: bool = False) -> dict:
                 return problem("Set linked without applying a poster. Use Check set to apply it.")
             to_apply.append(Assignment(slot, image))
             continue
-        if row["mode"] == "manual" or (row["mode"] == "extern" and row["file"]):
+        # Chosen by hand, or removed on purpose. A season marked as pending has no poster of either kind.
+        if row["mode"] == "manual" and not (row["waiting"] and not row["file"]) or row["mode"] == "extern" and row["file"]:
             continue
         if image is None:
             if row["waiting"]:
@@ -352,7 +364,7 @@ async def check_binding(item_key: str, *, manual: bool = False) -> dict:
     database.update("bindings", "item_key", item_key, {
         "snapshot": db.dumps(snapshot), "checked_at": db.now(), "set_updated": poster_set.updated,
         "set_title": poster_set.title, "set_url": poster_set.url or bound.get("set_url"), "state": "ok",
-        "note": result.get("message"),
+        "note": result.get("message") or (_hint(poster_set) if result["waiting"] else None),
     })
     return result
 

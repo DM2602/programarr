@@ -190,8 +190,9 @@ async def item_apply(key: str, body: ApplyBody):
     except SourceError as exc:
         raise HTTPException(400, str(exc)) from exc
     bound = binding.get(key)
-    # Another image of the linked set (e.g. season 1 for the show) counts as picked by hand.
-    own_place = ref.kind == kind and (kind != "season" or ref.season == season)
+    # Another image of the linked set (e.g. season 1 for the show) counts as picked by hand, one whose season
+    # MediUX no longer names has found its place.
+    own_place = ref.kind == kind and (kind != "season" or ref.season in (season, None))
     from_set = bool(bound and ref.set_key == bound["set_key"] and ref.source == bound["source"])
     mode = "set" if from_set and own_place else "manual"
     return start_job("apply", f"Set poster: {item['title']}", tasks.apply_image, key, body.slot, ref.to_dict(), mode)
@@ -373,7 +374,7 @@ async def pending_list():
     """Seasons waiting for their set to get a poster, and those dismissed."""
     rows = db.get().query(
         "SELECT s.id, s.item_key, s.season, s.waiting, s.waiting_since, s.wait_checked_at, i.title, i.year, "
-        "b.set_title, b.designer, b.source, b.checked_at FROM slots s JOIN items i ON i.key=s.item_key "
+        "b.set_title, b.designer, b.source, b.checked_at, b.note FROM slots s JOIN items i ON i.key=s.item_key "
         "LEFT JOIN bindings b ON b.item_key=s.item_key "
         "WHERE (s.waiting=1 OR s.wait_given_up=1) AND i.gone=0 ORDER BY s.waiting DESC, s.waiting_since")
     return {
@@ -390,6 +391,7 @@ async def pending_list():
             "set_title": row["set_title"],
             "designer": row["designer"],
             "source_label": views.source_name(row["source"]) if row["source"] else None,
+            "note": row["note"],
         } for row in rows],
         "max_days": int(settings.get("wait_max_days") or 0),
     }

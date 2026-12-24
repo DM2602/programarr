@@ -72,6 +72,7 @@ export function fileSize(bytes: number): string {
 
 /** Caption under a set image: "Show", "Movie", "S2", "Specials". */
 export function imageCaption(image: { kind: string | null; season: number | null }): string {
+  if (image.kind === "season" && image.season === null) return "Season ?"; // MediUX no longer knows its number
   if (image.kind === "season") return image.season === 0 ? "Specials" : `S${image.season}`;
   if (image.kind === "show") return "Show";
   if (image.kind === "movie") return "Movie";

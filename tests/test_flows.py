@@ -1,11 +1,12 @@
 """Flows: schedules, graph checks, filters, dry runs, Radarr and Sonarr outputs, comparison, API."""
+import asyncio
 import time
 from datetime import date, datetime, timedelta
 
 import httpx
 import pytest
 
-from app import db, settings
+from app import db, jobs, settings
 from app.arr import client as arr_client
 from app.arr import library
 from app.flows import engine, graph, schedule, store
@@ -450,6 +451,36 @@ async def test_flow_retries_only_the_unreachable_request(lists, monkeypatch, ser
         assert f"{service.title()} unreachable after 3 attempts" in result["message"]
     # A retry never replays earlier writes to the other service.
     assert len({row["tmdbId"] for row in lists.radarr.added}) == len(lists.radarr.added)
+
+
+async def test_flow_waits_a_minute_for_radarr_and_can_be_cancelled(lists, monkeypatch):
+    assert arr_client.RETRY_DELAYS == (60, 120)
+    request = httpx.AsyncClient.request
+
+    async def offline(self, method, url, **kwargs):
+        if "radarr" in str(url):
+            raise httpx.ConnectError("offline")
+        return await request(self, method, url, **kwargs)
+
+    async def until(status, message):
+        for _ in range(200):
+            job = db.get().one("SELECT status, message FROM jobs WHERE id=?", (job_id,))
+            if job["status"] == status and (job["message"] or "").startswith(message):
+                return job["message"]
+            await asyncio.sleep(0.05)
+        raise AssertionError(job)
+
+    monkeypatch.setattr(httpx.AsyncClient, "request", offline)
+    jobs.runner.start(scheduler=False)
+    try:
+        job_id = engine.start(store.create("Radarr restarts", top10()), dry_run=False)
+        message = await until("running", "Radarr unreachable, retry 1 of 2 in ")
+        assert message.endswith((" in 1:00", " in 0:59", " in 0:58"))
+        jobs.runner.cancel(job_id)
+        await until("cancelled", "Cancelled")
+    finally:
+        await jobs.runner.stop()
+    assert not lists.radarr.added
 
 
 async def test_retry_recovers_a_lost_add_response_without_posting_twice(lists, monkeypatch):

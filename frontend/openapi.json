@@ -2573,6 +2573,27 @@
         }
       }
     },
+    "/api/lists/problems/clear": {
+      "post": {
+        "tags": [
+          "lists"
+        ],
+        "summary": "Clear Problems",
+        "operationId": "clear_problems_api_lists_problems_clear_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Changed"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/lists/matches": {
       "get": {
         "tags": [
@@ -13786,6 +13807,17 @@
               }
             ],
             "title": "Source Label"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
           }
         },
         "type": "object",
@@ -13801,7 +13833,8 @@
           "checked_at",
           "set_title",
           "designer",
-          "source_label"
+          "source_label",
+          "note"
         ],
         "title": "PendingRow"
       },
@@ -13894,11 +13927,17 @@
             },
             "type": "array",
             "title": "Rows"
+          },
+          "cleared": {
+            "type": "integer",
+            "title": "Cleared",
+            "default": 0
           }
         },
         "type": "object",
         "required": [
-          "rows"
+          "rows",
+          "cleared"
         ],
         "title": "ProblemsPage"
       },

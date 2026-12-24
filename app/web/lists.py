@@ -81,7 +81,12 @@ async def run_again(run_id: int):
 
 @router.get("/lists/problems", response_model=ProblemsPage)
 async def problems():
-    return {"rows": runs.problems()}
+    return {"rows": runs.problems(), "cleared": runs.cleared_count()}
+
+
+@router.post("/lists/problems/clear", response_model=Changed)
+async def clear_problems():
+    return {"ok": True, "changed": runs.clear_problems(), "message": "List cleared"}
 
 
 @router.get("/lists/matches", response_model=MatchesPage)

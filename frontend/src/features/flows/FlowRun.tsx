@@ -3,7 +3,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { api, unwrap, type Schemas } from "../../api/client";
 import { useRunJob } from "../../api/jobs";
-import { useFlowRun, useFlowRunTitles } from "../../api/queries";
+import { useFlowRun, useFlowRunTitles, useStatus } from "../../api/queries";
 import { Button, ButtonLink } from "../../components/Button";
 import { Tabs } from "../../components/Controls";
 import { Pager } from "../../components/Pager";
@@ -313,6 +313,7 @@ export function FlowRun() {
   const { id = "" } = useParams();
   const runId = Number(id);
   const { data: run, isPending, error } = useFlowRun(runId);
+  const { data: status } = useStatus();
   const [show, setShow] = useState("all");
   const runJob = useRunJob();
   const navigate = useNavigate();
@@ -330,6 +331,7 @@ export function FlowRun() {
     if (next) navigate(`/flows/runs/${next}`);
   };
   const outputs = run.nodes.filter((node) => node.category === "output");
+  const job = status?.jobs.find((entry) => entry.kind === "flow" && entry.status === "running");
 
   return (
     <>
@@ -364,7 +366,7 @@ export function FlowRun() {
           </>
         }
       />
-      {run.status === "running" && <Loading text="Running…" />}
+      {run.status === "running" && <Loading text={job?.message || "Running…"} />}
       {run.error && <Notice tone="red">{run.error}</Notice>}
       {run.notes.length > 0 && (
         <Notice>

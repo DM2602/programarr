@@ -156,6 +156,10 @@ def prune() -> int:
         "AND (flow_run_id IS NULL OR flow_run_id NOT IN (SELECT MAX(id) FROM flow_runs GROUP BY flow_id))",
         (db.now() - days * 86400,),
     )
+    db.get().execute(  # titles no kept run has any more
+        "DELETE FROM cleared_matches WHERE NOT EXISTS (SELECT 1 FROM parser_entries e JOIN parser_runs r "
+        "ON r.id=e.run_id WHERE r.source=cleared_matches.source AND e.fingerprint=cleared_matches.fingerprint)"
+    )
     return cursor.rowcount or 0
 
 
@@ -290,12 +294,39 @@ def _grouped(rows: list[dict]) -> list[dict]:
     return views
 
 
+def _unresolved(cleared: bool = False) -> list[dict]:
+    return _latest_entries(
+        f"AND e.status IN ('uncertain','failed') AND {'' if cleared else 'NOT'} EXISTS (SELECT 1 FROM cleared_matches c "
+        "WHERE c.source=r.source AND c.fingerprint=e.fingerprint AND c.outcome=e.status || ':' || IFNULL(e.method,''))"
+    )
+
+
+def _titles(rows: list[dict]) -> set[tuple[str, str]]:
+    return {(row["source"], row["fingerprint"]) for row in rows}
+
+
 def problems() -> list[dict]:
-    return _grouped(_latest_entries("AND e.status IN ('uncertain','failed')"))
+    return _grouped(_unresolved())
 
 
 def problem_count() -> int:
-    return len({(row["source"], row["fingerprint"]) for row in _latest_entries("AND e.status IN ('uncertain','failed')")})
+    return len(_titles(_unresolved()))
+
+
+def cleared_count() -> int:
+    return len(_titles(_unresolved(cleared=True)))
+
+
+def clear_problems() -> int:
+    """Empty the list of unresolved titles. They stay in the runs and under All matches."""
+    rows = _unresolved()
+    db.get().executemany(
+        "INSERT OR IGNORE INTO cleared_matches (source, fingerprint, outcome) VALUES (?,?,?)",
+        {(row["source"], row["fingerprint"], f"{row['status']}:{row['method'] or ''}") for row in rows})
+    count = len(_titles(rows))
+    if count:
+        event("info", "lists", f"Unresolved titles cleared: {count}")
+    return count
 
 
 def matches(status: str = "", query: str = "", page: int = 1) -> dict:
@@ -328,6 +359,7 @@ def _entry(entry_id: int) -> dict:
 def _apply(source: str, fp: str, values: dict) -> int:
     """Set the outcome on every stored entry of this raw title; returns how many changed."""
     database = db.get()
+    database.execute("DELETE FROM cleared_matches WHERE source=? AND fingerprint=?", (source, fp))
     run_ids = [row["run_id"] for row in database.query(
         "SELECT DISTINCT e.run_id FROM parser_entries e JOIN parser_runs r ON r.id=e.run_id "
         "WHERE e.fingerprint=? AND r.source=?", (fp, source),

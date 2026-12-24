@@ -259,6 +259,14 @@ def run_browser(world, keep: bool, shots: Path | None) -> int:
         assert "Slow Horses" in listing and "Season 4" in listing, listing
         steps.ok("Set applied; season 4 pending", page)
 
+        # 6b
+        world.mediux.add_season_to_set(world.mediux.shows["95480"]["show_sets"][0], 4)
+        world.mediux.drop_season("95480", 4)  # TMDB has no season 4: MediUX sends the poster without its number
+        page.locator(".pending-list button:has-text('Check now')").click()
+        page.wait_for_selector("text=Nothing pending")
+        assert (world.media / "tv" / "Slow Horses (2022)" / "Season 04" / "Season04.jpg").exists()
+        steps.ok("Pending season gets its poster although MediUX lost the number", page)
+
         # 7
         andor = key_of("Andor")
         goto(page, "/review?kind=detect")
@@ -1157,6 +1165,38 @@ def run_browser(world, keep: bool, shots: Path | None) -> int:
         page.wait_for_selector("[data-result=save][data-ok=true]")
         assert settings.get("tautulli_enabled") is True
         steps.ok("Switched on again, the service still has its address and key", page)
+
+        # 42d
+        goto(page, "/lists/matches?tab=corrections")
+        page.locator(".correction", has_text="The Altruists").locator("button:has-text('Remove')").click()
+        page.click("[role=dialog] button[type=submit]")
+        wait_for(lambda: page.locator(".correction", has_text="The Altruists").count() == 0, what="correction removed")
+        page.click("[data-tab=open]")
+        page.wait_for_selector(".problem")
+        page.click("[data-action=clear]")
+        page.click("[role=dialog] button[type=submit]")
+        page.wait_for_selector("text=Nothing unresolved")
+        assert "under All matches" in page.inner_text("main") and page.locator("[data-action=clear]").count() == 0
+        page.click("[data-tab=all]")
+        page.click("main button:has-text('Unresolved') >> nth=-1")
+        page.wait_for_selector(".entry >> text=The Altruists")
+        steps.ok("Match log: unresolved titles cleared, still under All matches", page)
+
+        # 42e
+        waits = next(row["id"] for row in db.get().query("SELECT id, graph FROM flows ORDER BY id") if '"radarr"' in row["graph"])
+        world.radarr.down = True
+        goto(page, f"/flows/{waits}")
+        page.click("[data-action=dry-run]")
+        page.wait_for_selector("text=/Radarr unreachable, retry 1 of 2 in 0:5/")
+        flow_run = db.get().scalar("SELECT MAX(id) FROM flow_runs")
+        goto(page, f"/flows/runs/{flow_run}")
+        page.wait_for_selector("main >> text=/Radarr unreachable, retry 1 of 2 in/")
+        steps.ok("A flow waits for Radarr and says so", page)
+        world.radarr.down = False
+        job = db.get().scalar("SELECT id FROM jobs WHERE kind='flow' AND status='running'")
+        page.request.post(f"{BASE}/api/jobs/{job}/cancel", headers={"X-Programarr": "1"})
+        page.wait_for_selector("text=Cancelled")
+        steps.ok("The waiting flow can be cancelled", page)
 
         # 43
         visited: set[str] = set()

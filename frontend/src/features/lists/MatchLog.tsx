@@ -8,7 +8,7 @@ import { Segmented, Tabs } from "../../components/Controls";
 import { useDialogs } from "../../components/Dialogs";
 import { Pager } from "../../components/Pager";
 import { Card, Empty, Loading, Notice, PageHeader } from "../../components/ui";
-import { timeAgo } from "../../lib/format";
+import { plural, timeAgo } from "../../lib/format";
 import { useTitle } from "../../lib/useTitle";
 import { EntryLists, EntryRow, KindIcon, KIND_LABELS, POSTER_FALLBACK, SOURCE_LABELS, SourceLink, StatusBadge, type Candidate, type Entry } from "./common";
 import { FixDialog } from "./FixDialog";
@@ -69,7 +69,13 @@ function OpenTab({ onFix }: { onFix: (entry: Entry) => void }) {
   const { data, isPending, error } = useProblems();
   if (isPending) return <Loading />;
   if (error || !data) return <Notice tone="red">{error?.message ?? "Cannot load"}</Notice>;
-  if (!data.rows.length) return <Empty title="Nothing unresolved" />;
+  if (!data.rows.length) {
+    return (
+      <Empty title="Nothing unresolved">
+        {data.cleared > 0 && `${plural(data.cleared, "cleared title is", "cleared titles are")} under All matches.`}
+      </Empty>
+    );
+  }
   return (
     <div className="space-y-4">
       {data.rows.map((entry) => (
@@ -176,14 +182,35 @@ export function MatchLog() {
   const tab = params.get("tab") ?? "open";
   const [fixing, setFixing] = useState<Entry | null>(null);
   const { data: status } = useStatus();
+  const run = useRunJob();
+  const dialogs = useDialogs();
+  const open = status?.counts.match_open ?? 0;
+  const clear = async () => {
+    const ok = await dialogs.confirm({
+      title: `Clear ${plural(open, "unresolved title", "unresolved titles")}?`,
+      body: "They stay under All matches. From now on only new ones show up here.",
+      confirm: "Clear list",
+    });
+    if (ok) await run(() => unwrap(api.POST("/api/lists/problems/clear")), "Clearing…");
+  };
   const tabs = [
-    { key: "open", label: "Unresolved", count: status?.counts.match_open },
+    { key: "open", label: "Unresolved", count: open },
     { key: "all", label: "All matches" },
     { key: "corrections", label: "Corrections" },
   ];
   return (
     <>
-      <PageHeader title="Match log" subtitle="Latest preview of each list." />
+      <PageHeader
+        title="Match log"
+        subtitle="Latest preview of each list."
+        actions={
+          tab === "open" && open > 0 ? (
+            <Button onClick={() => void clear()} data-action="clear">
+              Clear list
+            </Button>
+          ) : undefined
+        }
+      />
       <Tabs
         label="Match log"
         items={tabs.map((entry) => ({ ...entry, active: entry.key === tab, onClick: () => setParams(entry.key === "open" ? {} : { tab: entry.key }) }))}

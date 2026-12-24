@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import asyncio
+import math
+import time
 from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import Any
@@ -30,7 +32,7 @@ class FlowUnavailable(Exception):
 
 
 _FLOW = ContextVar("arr_flow", default=False)
-RETRY_DELAYS = (1, 3)
+RETRY_DELAYS = (60, 120)  # seconds: a restart or an update of Radarr or Sonarr fits in
 
 
 @contextmanager
@@ -98,9 +100,17 @@ async def request(service: str, method: str, path: str, params: dict | None = No
                 raise
             if attempt == len(delays):
                 raise FlowUnavailable(f"{label(service)} unreachable after {attempt + 1} attempts: {exc}") from exc
-            jobs.progress(message=f"{label(service)} unreachable, retry {attempt + 1}/{len(delays)}")
-            await asyncio.sleep(delays[attempt])
-            jobs.progress()
+            await _pause(f"{label(service)} unreachable, retry {attempt + 1} of {len(delays)}", delays[attempt])
+
+
+async def _pause(message: str, seconds: float) -> None:
+    """Wait for the next attempt. The job counts down and can be cancelled meanwhile."""
+    until = time.monotonic() + seconds
+    while (left := until - time.monotonic()) > 0:
+        minutes, rest = divmod(math.ceil(left), 60)
+        jobs.progress(0, 0, f"{message} in {minutes}:{rest:02d}")  # no count, the app shows that before a message
+        await asyncio.sleep(min(left, 1))
+    jobs.progress()
 
 
 async def _once(service: str, method: str, path: str, params: dict | None, body: Any,

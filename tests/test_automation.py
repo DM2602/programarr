@@ -72,6 +72,75 @@ async def test_new_season_waits_then_arrives_with_set_check(world):
     assert slot["waiting"] == 0
 
 
+def pending(show):
+    return [row["season"] for row in db.get().query(
+        "SELECT season FROM slots WHERE item_key=? AND waiting=1 ORDER BY season", (show,))]
+
+
+async def test_season_tmdb_dropped_gets_its_poster_from_the_set(world):
+    """The Terror: TMDB has no season 3 any more, so MediUX numbers its posters 1000000 + the season's ID."""
+    show, _ = await setup_show(world, seasons=(1, 2, 3), set_seasons=(1, 2, 3))
+    world.mediux.drop_season("95396", 3)
+    raw = world.mediux.answer("/show-set/" + world.mediux.shows["95396"]["show_sets"][0]["id"])
+    assert [season["seasonNumber"] for season in raw["show"]["seasons"]] == [1, 2, 1500003]
+    result = await bind_first_set(show)
+    assert result["written"] == 4 and result["waiting"] == [] and pending(show) == []
+    poster = world.media / "tv" / "Severance (2022)" / "Season 03" / "Season03.jpg"
+    assert poster.exists()
+    # The sets of the picker cover it as well, and a check finds nothing to do.
+    item = db.get().one("SELECT * FROM items WHERE key=?", (show,))
+    ranked, _ = await catalog.gather_ranked(item)
+    assert ranked[0].covers == [1, 2, 3] and ranked[0].complete
+    assert (await binding.check_binding(show))["applied"] == 0
+    # A season that comes later does not take the poster away from season 3.
+    world.plex.add_season(show, 4)
+    assert (await tasks.sync_and_process())["seasons"] == {"waiting": 1}
+    assert pending(show) == [4] and (await binding.check_binding(show))["applied"] == 0
+    assert binding.get(show)["note"] is None
+
+
+async def test_pending_season_ends_with_the_check_once_its_poster_is_found(world):
+    show, raw = await setup_show(world, seasons=(1, 2, 3), set_seasons=(1, 2))
+    world.mediux.shows["95396"]["listed"] = {1, 2}
+    await bind_first_set(show)
+    assert pending(show) == [3]
+    world.mediux.add_season_to_set(raw, 3)
+    world.mediux.drop_season("95396", 3)
+    assert (await binding.check_binding(show))["applied"] == 1
+    assert pending(show) == [] and (world.media / "tv" / "Severance (2022)" / "Season 03" / "Season03.jpg").exists()
+
+
+@pytest.mark.parametrize("seasons, in_set, listed", [
+    ((1, 2, 3, 4), (1, 2, 3), {1, 2}),  # season 3 or 4?
+    ((1, 2, 3, 4), (1, 2, 3, 4), {1, 2}),  # two posters, two seasons
+    ((1, 2), (1, 3), {1, 2}),  # MediUX still lists season 2, the poster is not for it
+    ((0, 1, 2), (1, 2, 3), {1, 2}),  # never a guess for the specials
+])
+async def test_poster_without_a_number_waits_for_the_user_when_unclear(world, seasons, in_set, listed):
+    show, _ = await setup_show(world, seasons=seasons, set_seasons=in_set)
+    world.mediux.shows["95396"]["listed"] = listed
+    for number in set(in_set) - listed:
+        world.mediux.drop_season("95396", number)
+    await bind_first_set(show)
+    waiting = sorted(set(seasons) - (set(in_set) & listed))
+    hint = "The set has a season poster without a number. Select it manually."
+    assert pending(show) == waiting and binding.get(show)["note"] == hint
+    assert (await binding.check_binding(show))["applied"] == 0
+    assert pending(show) == waiting and binding.get(show)["note"] == hint
+
+
+async def test_pending_season_whose_file_was_removed_before_is_filled(world):
+    show, _ = await setup_show(world, seasons=(1, 2, 3), set_seasons=(1, 2, 3))
+    await bind_first_set(show)
+    await tasks.remove_file(show, f"S:{show}:3")
+    other = world.mediux.add_show_set("95396", "Severance", 2022, "other", [1, 2])
+    item = db.get().one("SELECT * FROM items WHERE key=?", (show,))
+    await binding.bind(show, await catalog.load_set("mediux", f"show:{other['id']}", item))
+    assert pending(show) == [3]
+    world.mediux.add_season_to_set(other, 3)
+    assert (await binding.check_binding(show))["applied"] == 1 and pending(show) == []
+
+
 async def test_changed_image_in_set_is_reported_then_taken(world):
     show, raw = await setup_show(world)
     await bind_first_set(show)
