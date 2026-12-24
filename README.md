@@ -57,12 +57,16 @@ docker compose up -d
 
 ### Optional integrations
 
+Each service has a switch in the settings. While it is off, only its title shows there, its details stay
+saved, and Programarr does not use it.
+
 | Integration | What it enables | Where to configure it |
 | --- | --- | --- |
 | MediUX and ThePosterDB | Poster sets and designer preferences. MediUX sets are public and need no account; signed in to MediUX with a code, the designers you follow and hide there count too. ThePosterDB downloads need an account. Shows that Plex knows only by TVDB ID need a TMDB key to find their MediUX sets. | **Settings › Sources** |
 | TMDB, fanart.tv, and TVmaze | Individual online posters and show metadata. TMDB also provides title matching, charts, and franchise backgrounds. TMDB and fanart.tv take API keys. TVmaze requires no key. | **Settings › Sources** |
+| FlareSolverr | Loads the pages of ThePosterDB, FlixPatrol, and Letterboxd when they show a Cloudflare check. Enter its address. | **Settings › Sources** |
 | MDBList and Trakt | Read and maintain MDBList lists, fetch ratings, and compare flow outputs. Trakt charts and lists use a Trakt client ID. | **Settings › Lists** |
-| IMDb and Letterboxd | Charts, public lists and watchlists, IMDb searches and keywords, and what a Letterboxd member watched or liked. No account or key. FlareSolverr (**Settings › Sources**) helps when Letterboxd shows a Cloudflare check. | **Settings › Lists** |
+| FlixPatrol, IMDb, and Letterboxd | Streaming top 10s, charts, public lists and watchlists, IMDb searches and keywords, and what a Letterboxd member watched or liked. No account or key. | **Settings › Lists** |
 | Radarr and Sonarr | Flow outputs, import-list exclusions, collection queues, and release or episode status. Enter the service addresses and API keys. Flow outputs require Sonarr v4 for TV. | **Settings › Services** |
 | Tautulli or Tracearr | Lists of what most people watched on your server and what was watched most. Enter the address and API key. Tracearr has to be version 3.1.4 or newer. | **Settings › Services** |
 | Discord | Notifications for selected events, including poster changes, review items, flow results, and collection arrivals. | **Settings › Notifications** |

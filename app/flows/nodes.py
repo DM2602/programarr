@@ -11,13 +11,12 @@ from dataclasses import dataclass, field
 from datetime import date
 from typing import Any, ClassVar
 
-from .. import arr, db, settings
+from .. import db, services, settings
 from ..arr.library import TAG, clean_tag, profile_name
 from ..collections import store as collection_store
 from ..lists import runs
 from ..lists.base import Adapter, Field, SourceError, clean_values
 from ..lists.mdblist import list_ref
-from ..media import mdblist
 from .codes import COUNTRIES, GENRE_NAMES, GENRES, LANGUAGES, genre_ids
 
 
@@ -134,9 +133,7 @@ class PlexSource(NodeType):
     def missing(self) -> str | None:
         if not (settings.get("plex_url") and settings.get("plex_token")):
             return "Set up Plex under Settings › Plex"
-        if not settings.get("tmdb_key"):
-            return "Set up TMDB under Settings › Sources"
-        return None
+        return services.missing("tmdb")
 
     def clean(self, config: dict) -> dict:
         clean = super().clean(config)
@@ -297,7 +294,7 @@ class RatingFilter(RuleFilter):
     ]
 
     def missing(self) -> str | None:
-        return None if mdblist.configured() else "Ratings come from MDBList: set the API key under Settings › Lists"
+        return services.missing("mdblist")
 
     def clean_rule(self, rule: dict) -> dict:
         clean = super().clean_rule(rule)
@@ -586,8 +583,7 @@ class ArrOutput(NodeType):
     service: ClassVar[str] = ""
 
     def missing(self) -> str | None:
-        name = arr.label(self.service)
-        return None if arr.configured(self.service) else f"Set up {name} under Settings › Services"
+        return services.missing(self.service)
 
     def clean(self, config: dict) -> dict:
         clean = super().clean(config)
@@ -699,7 +695,7 @@ class MdblistOutput(NodeType):
     ]
 
     def missing(self) -> str | None:
-        return None if mdblist.configured() else "Set an MDBList API key under Settings › Lists"
+        return services.missing("mdblist")
 
     def clean(self, config: dict) -> dict:
         clean = super().clean(config)

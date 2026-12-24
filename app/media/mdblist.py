@@ -7,7 +7,7 @@ from typing import Any
 
 import httpx
 
-from .. import cache, db, http, settings
+from .. import cache, db, http, services, settings
 
 log = logging.getLogger("programarr.mdblist")
 
@@ -25,7 +25,7 @@ class MdblistError(Exception):
 
 
 def configured() -> bool:
-    return bool(settings.get("mdblist_key"))
+    return services.ready("mdblist")
 
 
 async def request(method: str, path: str, params: dict | None = None, body: dict | None = None,
@@ -37,9 +37,9 @@ async def request(method: str, path: str, params: dict | None = None, body: dict
 async def _request(method: str, path: str, params: dict | None = None, body: dict | None = None,
                    key: str | None = None) -> tuple[Any, httpx.Headers | None]:
     """The answer and its headers; (None, None) when MDBList does not know the address."""
+    if not key and not configured():
+        raise MdblistError(services.missing("mdblist"))
     key = key or settings.get("mdblist_key")
-    if not key:
-        raise MdblistError("No MDBList API key set (Settings › Lists)")
     base = (settings.get("mdblist_api") or "https://api.mdblist.com").rstrip("/")
     query = {"apikey": key, **{k: v for k, v in (params or {}).items() if v not in (None, "")}}
     async with _limit, http.client(timeout=40.0, headers={"Accept": "application/json"}) as client:

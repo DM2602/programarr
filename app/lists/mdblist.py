@@ -33,9 +33,6 @@ class Mdblist(Adapter):
         Field("limit", "Titles", "number", default=100, min=1, max=1000),
     ]
 
-    def missing(self) -> str | None:
-        return None if mdblist.configured() else "Set an MDBList API key under Settings › Lists"
-
     def clean(self, params: dict) -> dict:
         clean = super().clean(params)
         clean["list"] = list_ref(clean["list"])

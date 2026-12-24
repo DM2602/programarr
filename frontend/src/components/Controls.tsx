@@ -80,11 +80,12 @@ export function Tabs({ items, label }: { label: string; items: { key: string; la
   );
 }
 
-/** An on/off switch with its label on the left. */
-export function Switch({ label, checked, disabled, onChange }: { label: string; checked: boolean; disabled?: boolean; onChange: (value: boolean) => void }) {
+/** An on/off switch with its label on the left; as a heading, it opens and closes a section. */
+export function Switch({ label, checked, disabled, onChange, heading = false }: { label: string; checked: boolean; disabled?: boolean; onChange: (value: boolean) => void; heading?: boolean }) {
   const id = useId();
+  const size = heading ? `text-xl font-bold ${checked ? "text-gray-100" : "text-gray-400"}` : "py-2 text-sm text-gray-200";
   return (
-    <label htmlFor={id} className="flex cursor-pointer items-center justify-between gap-4 py-2 text-sm text-gray-200">
+    <label htmlFor={id} className={`flex cursor-pointer items-center justify-between gap-4 ${size}`}>
       {label}
       <input id={id} type="checkbox" className="peer sr-only" checked={checked} disabled={disabled} onChange={(event) => onChange(event.target.checked)} />
       <span
@@ -95,10 +96,13 @@ export function Switch({ label, checked, disabled, onChange }: { label: string; 
   );
 }
 
+/** The look of a bar that stays in view while something is not saved yet. */
+export const STICKY_BAR = "sticky bottom-0 z-20 -mx-4 border-t border-gray-700 bg-gray-900/95 px-4 py-3 backdrop-blur sm:mx-0 sm:rounded-t-lg sm:border";
+
 /** Sticky bar for a form with changes nobody saved yet. */
 export function SaveBar({ busy, onSave, onDiscard, label }: { busy: boolean; onSave: () => void; onDiscard: () => void; label: string }) {
   return (
-    <div className="sticky bottom-0 z-20 -mx-4 mt-4 flex items-center justify-end gap-2 border-t border-gray-700 bg-gray-900/95 px-4 py-3 backdrop-blur sm:mx-0 sm:rounded-lg sm:border">
+    <div className={`${STICKY_BAR} mt-4 flex items-center justify-end gap-2`}>
       <span className="mr-auto text-sm text-gray-300">Unsaved changes</span>
       <Button onClick={onDiscard} disabled={busy} data-action="discard">
         Discard

@@ -264,7 +264,7 @@ async def test_trakt_and_tmdb_sources(lists):
                                                                 "list": "https://www.themoviedb.org/list/8001", "limit": 20}))
     assert [(row["raw_kind"], row["tmdb_id"]) for row in entries_of(tmdb_list["run"])] == [("movie", 360920), ("show", 2005)]
     settings.set("trakt_client_id", "")
-    with pytest.raises(SourceError, match="Trakt client ID"):
+    with pytest.raises(SourceError, match="Set up Trakt under Settings › Lists"):
         runs.prepare("trakt", {"chart": "trending", "type": "movies", "limit": 2})
 
 
@@ -441,4 +441,4 @@ def test_connection_tests_and_settings(client, lists):
     assert set(saved["saved"]) == {"ratings_days", "flixpatrol_base", "mdblist_key"}
     assert settings.get("flixpatrol_base") == "https://flixpatrol.test" and settings.get("mdblist_key") == ""
     sources = {source["key"]: source for source in client.get("/api/lists/sources").json()["sources"]}
-    assert sources["mdblist"]["missing"] == "Set an MDBList API key under Settings › Lists"
+    assert sources["mdblist"]["missing"] == "Set up MDBList under Settings › Lists"

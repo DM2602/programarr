@@ -9,7 +9,7 @@ from urllib.parse import quote
 
 import httpx
 
-from .. import http, jobs, settings
+from .. import http, jobs, services, settings
 
 SERVICES = {
     "radarr": {"label": "Radarr", "kind": "movie"},
@@ -52,7 +52,7 @@ def label(service: str) -> str:
 
 
 def configured(service: str) -> bool:
-    return bool(settings.get(f"{service}_url") and settings.get(f"{service}_key"))
+    return services.ready(service)
 
 
 def link_base(service: str) -> str:
@@ -106,6 +106,8 @@ async def request(service: str, method: str, path: str, params: dict | None = No
 async def _once(service: str, method: str, path: str, params: dict | None, body: Any,
                 url: str | None, key: str | None, timeout: float) -> Any:
     name = label(service)
+    if url is None and key is None and not configured(service):
+        raise ArrError(services.missing(service))
     base = (url or settings.get(f"{service}_url") or "").rstrip("/")
     key = key or settings.get(f"{service}_key")
     if not base or not key:

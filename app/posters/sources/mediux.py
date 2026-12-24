@@ -17,7 +17,7 @@ from typing import Any
 import httpx
 from PIL import features
 
-from ... import cache, http, settings
+from ... import cache, http, services, settings
 from .base import ImageRef, PosterSet, SourceError
 
 IMAGES = "https://img.mediux.io"  # until MediUX' config names its image host
@@ -50,8 +50,8 @@ def _site() -> str:
 
 
 def configured() -> bool:
-    """MediUX needs no account: always on."""
-    return True
+    """MediUX needs no account."""
+    return services.ready("mediux")
 
 
 def reset() -> None:

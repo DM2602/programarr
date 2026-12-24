@@ -372,6 +372,7 @@ class SetsResponse(Model):
     seasons: list[int]
     tpdb_url: str | None = None
     tpdb_sure: bool = False
+    missing: dict[str, str] = {}  # how to turn on MediUX or ThePosterDB, while one is off
 
 
 class Images(Model):
@@ -381,7 +382,7 @@ class Images(Model):
 class OnlineSource(Model):
     key: str
     label: str
-    enabled: bool
+    missing: str | None = None  # what to do before the source can be used
     error: str | None = None
     images: list[ImageView]
 
@@ -573,42 +574,56 @@ class SettingsValues(Model):
     archive_keep: int
     backup_posters: bool
     plex_poster_files: Literal["off", "movies", "all"]
+    mediux_enabled: bool
     mediux_quality: Literal["original", "optimized"]
     mediux_api: str
     mediux_site: str
+    tpdb_enabled: bool
     tpdb_email: str
     tpdb_password: bool
     tpdb_base: str
     tpdb_delay: float
     tpdb_pages: int
+    flaresolverr_enabled: bool
     flaresolverr_url: str
+    tmdb_enabled: bool
     tmdb_key: bool
     tmdb_api: str
     tmdb_image: str
     tmdb_languages: str
+    fanart_enabled: bool
     fanart_key: bool
     fanart_client_key: bool
     fanart_api: str
     tvmaze_enabled: bool
     tvmaze_api: str
     allow_private_urls: bool
+    mdblist_enabled: bool
     mdblist_key: bool
     mdblist_api: str
+    trakt_enabled: bool
     trakt_client_id: bool
     trakt_api: str
+    flixpatrol_enabled: bool
     flixpatrol_base: str
     flixpatrol_delay: float
+    imdb_enabled: bool
+    letterboxd_enabled: bool
     letterboxd_delay: float
     ratings_days: int
     runs_keep_days: int
+    radarr_enabled: bool
     radarr_url: str
     radarr_external_url: str
     radarr_key: bool
+    sonarr_enabled: bool
     sonarr_url: str
     sonarr_external_url: str
     sonarr_key: bool
+    tautulli_enabled: bool
     tautulli_url: str
     tautulli_key: bool
+    tracearr_enabled: bool
     tracearr_url: str
     tracearr_key: bool
     queue_days: int
@@ -628,6 +643,7 @@ class SettingsValues(Model):
     wait_max_days: int
     set_changes: Literal["notify", "apply"]
     detect_movies: bool
+    discord_enabled: bool
     discord_webhook: bool
     discord_events: dict[str, bool]
     base_url: str

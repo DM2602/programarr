@@ -4,7 +4,7 @@ from __future__ import annotations
 import asyncio
 from dataclasses import dataclass, field
 
-from .. import db, settings
+from .. import db, services, settings
 from .sources import mediux, tmdb, tpdb
 from .sources.base import PosterSet, SourceError
 from ..util import split_title_year
@@ -100,7 +100,7 @@ async def complete_tpdb(item: dict, poster_set: PosterSet, fresh: bool = False) 
     """Load the full TPDB set page (season posters are only listed there)."""
     if poster_set.source != "tpdb" or poster_set.complete:
         return poster_set
-    full = await tpdb.get_set(poster_set.set_key, item, fresh)
+    full = await load_set("tpdb", poster_set.set_key, item, fresh)
     if full is None or not full.images:
         return poster_set
     return full
@@ -120,7 +120,7 @@ async def find_sets(item: dict, fresh: bool = False, sources: tuple[str, ...] = 
     if "mediux" in sources and mediux.configured():
         await run_mediux()
         item = db.get().one("SELECT * FROM items WHERE key=?", (item["key"],)) or item
-    if "tpdb" in sources:
+    if "tpdb" in sources and tpdb.configured():
         try:
             found.tpdb, found.tpdb_url, found.tpdb_sure = await tpdb_sets(item, fresh)
         except SourceError as exc:
@@ -129,6 +129,8 @@ async def find_sets(item: dict, fresh: bool = False, sources: tuple[str, ...] = 
 
 
 async def load_set(source: str, set_key: str, item: dict, fresh: bool = True) -> PosterSet | None:
+    if source in ("mediux", "tpdb") and not services.ready(source):
+        raise SourceError(services.missing(source))
     if source == "mediux":
         return await mediux.get_set(set_key, item.get("tmdb_id"))
     if source == "tpdb":

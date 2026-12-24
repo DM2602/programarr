@@ -134,7 +134,7 @@ def test_plex_and_online_tabs(world, client):
     online = client.get(f"/api/items/{show}/online?slot=S:{show}:1").json()["sources"]
     assert [source["key"] for source in online] == ["tmdb", "fanart", "tvmaze"]
     tmdb = online[0]
-    assert tmdb["enabled"] and tmdb["label"] == "TMDB" and tmdb["images"] and tmdb["error"] is None
+    assert tmdb["missing"] is None and tmdb["label"] == "TMDB" and tmdb["images"] and tmdb["error"] is None
 
 
 def test_settings_keep_secrets_and_clean_lists(world, client):

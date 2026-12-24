@@ -5,7 +5,7 @@ import time
 from pathlib import Path
 
 from . import binding, catalog, library, refsign, reviews, status
-from .. import db, settings
+from .. import db, services, settings
 from .sources.base import SOURCE_NAMES, ImageRef, PosterSet, parse_slot_id, slot_id
 from ..util import season_label
 
@@ -484,7 +484,7 @@ def setup_steps() -> dict:
     return {
         "plex": bool(settings.get("plex_url") and settings.get("plex_token")),
         "libraries": any(lib["enabled"] for lib in libs),
-        "sources": True,  # MediUX needs no account
+        "sources": services.ready("mediux") or services.ready("tpdb"),
         "designers": bool(settings.get("designers")) or bool(settings.get("use_mediux_follows")
                                                            and (settings.get("mediux_follows") or {}).get("follow")),
     }

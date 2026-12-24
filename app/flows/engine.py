@@ -9,7 +9,7 @@ import asyncio
 import logging
 from dataclasses import replace
 
-from .. import arr, db, jobs, notify, settings
+from .. import arr, db, jobs, notify, services
 from ..collections import store as collection_store
 from ..collections import sync as collection_sync
 from ..lists import exclusions as exclusion_sync
@@ -490,7 +490,7 @@ def _message(dry: bool, totals: dict, collection_totals: dict | None = None,
 async def _notify(flow: dict, run_id: int, dry: bool, status: str, totals: dict, error: str | None,
                   stats: dict | None = None) -> None:
     """Discord summary: what was added, and errors (once per error, not every schedule)."""
-    if not settings.get("discord_webhook"):
+    if not services.ready("discord"):
         return
     path = f"/flows/runs/{run_id}"
     title = f"{flow['name']}{' (dry run)' if dry else ''}"

@@ -1128,6 +1128,36 @@ def run_browser(world, keep: bool, shots: Path | None) -> int:
         assert "Most watched" in page.inner_text(".output-card")
         steps.ok("Flow from Tautulli to a collection, dry run", page)
 
+        # 42c
+        for section, names in (("sources", ["mediux", "tpdb", "tmdb", "fanart", "tvmaze", "flaresolverr"]),
+                               ("lists", ["mdblist", "trakt", "flixpatrol", "imdb", "letterboxd"]),
+                               ("notifications", ["discord"]), ("services", ["radarr", "sonarr", "tautulli", "tracearr"])):
+            goto(page, f"/settings/{section}")
+            page.wait_for_selector("[data-service]")
+            assert page.locator("[data-service]").evaluate_all("els => els.map(e => e.dataset.service)") == names
+        card = page.locator("[data-service=tautulli]")
+        assert card.locator("input[name=tautulli_url]").input_value() == "http://tautulli.test:8181"
+        for there in ("visible", "detached", "visible"):  # off, on again as saved, off
+            card.locator("label:has-text('Tautulli')").click()
+            page.wait_for_selector("text=Unsaved changes", state=there)
+        assert card.locator("input").count() == 1 and card.locator("button").count() == 0  # the switch is all that is left
+        page.click("[data-action=save]")
+        page.wait_for_selector("[data-result=save][data-ok=true]")
+        assert settings.get("tautulli_enabled") is False and settings.get("tautulli_key")
+        steps.ok("A service switched off shows only its title", page)
+        goto(page, "/lists")
+        form.locator("button:has-text('Tautulli')").click()
+        form.locator("a:has-text('Turn on Tautulli under Settings › Services')").click()
+        page.wait_for_url(re.compile(r".*/settings/services$"))
+        card.locator("label:has-text('Tautulli')").click()
+        assert card.locator("input[name=tautulli_key]").get_attribute("placeholder") == "Saved. Leave empty to keep it."
+        page.click("[data-test=tautulli]")
+        page.wait_for_selector("[data-result=tautulli][data-ok=true]")
+        page.click("[data-action=save]")
+        page.wait_for_selector("[data-result=save][data-ok=true]")
+        assert settings.get("tautulli_enabled") is True
+        steps.ok("Switched on again, the service still has its address and key", page)
+
         # 43
         visited: set[str] = set()
         for path in MAIN_PAGES:

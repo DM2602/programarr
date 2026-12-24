@@ -10,7 +10,7 @@ import { useDialogs } from "../../components/Dialogs";
 import { useToast } from "../../components/Toasts";
 import { copyText } from "../../lib/clipboard";
 import { fileSize, plural } from "../../lib/format";
-import { CheckRow, NumberField, Row, SaveBar, SecretField, SelectRow, SettingsSection, TestButton, TextField, typed, useSettingsForm, type Form } from "./fields";
+import { CheckRow, NumberField, Row, SaveBar, SecretField, SelectRow, ServiceSection, SettingsSection, TestButton, TextField, typed, useSettingsForm, type Form } from "./fields";
 
 type View = Schemas["SettingsView"];
 type Designer = Schemas["Designer"];
@@ -195,7 +195,7 @@ export function SourcesSection({ view }: { view: View }) {
   const form = useSettingsForm(view.values);
   return (
     <SettingsForm form={form}>
-      <SettingsSection title="MediUX">
+      <ServiceSection form={form} service="mediux" title="MediUX">
         <SelectRow
           form={form}
           name="mediux_quality"
@@ -207,24 +207,30 @@ export function SourcesSection({ view }: { view: View }) {
         />
         <MediuxAccount />
         <TestButton what="mediux" label="Test connection" body={() => ({})} />
-      </SettingsSection>
-      <SettingsSection title="ThePosterDB" description="Downloads require an account.">
+      </ServiceSection>
+      <ServiceSection form={form} service="tpdb" title="ThePosterDB" description="Downloads require an account.">
         <TextField form={form} name="tpdb_email" label="Email or username" />
         <SecretField form={form} name="tpdb_password" label="Password" autoComplete="new-password" />
         <NumberField form={form} name="tpdb_delay" label="Delay between page loads" hint="Seconds" min={0} max={10} step={0.25} />
         <NumberField form={form} name="tpdb_pages" label="Pages per title" hint="24 posters per page" min={1} max={10} />
-        <TextField form={form} name="flaresolverr_url" label="FlareSolverr" hint="Optional, only for Cloudflare checks" placeholder="http://flaresolverr:8191" type="url" />
         <TestButton what="tpdb" label="Test sign-in" body={() => ({})} />
-        <TestButton what="flaresolverr" label="Test FlareSolverr" body={() => ({ value: (form.get("flaresolverr_url") as string) || null })} />
-      </SettingsSection>
-      <SettingsSection title="More sources" description="Shown under Online in the picker. TMDB and TVmaze also provide the show status.">
-        <SecretField form={form} name="tmdb_key" label="TMDB API key" hint="v3 key or v4 read token" />
-        <TextField form={form} name="tmdb_languages" label="TMDB languages" hint="In order of preference, null = textless" />
-        <TestButton what="tmdb" label="Test TMDB" body={() => ({ value: typed(form, "tmdb_key") })} />
-        <SecretField form={form} name="fanart_key" label="fanart.tv API key" hint="Project key" />
-        <SecretField form={form} name="fanart_client_key" label="fanart.tv personal key" hint="Optional, faster access to new images" />
-        <TestButton what="fanart" label="Test fanart.tv" body={() => ({ value: typed(form, "fanart_key") })} />
-        <CheckRow form={form} name="tvmaze_enabled" label="Use TVmaze" hint="No key needed" />
+      </ServiceSection>
+      <ServiceSection form={form} service="tmdb" title="TMDB" description="Needed for lists and flows. Also single posters and the show status.">
+        <SecretField form={form} name="tmdb_key" label="API key" hint="v3 key or v4 read token" />
+        <TextField form={form} name="tmdb_languages" label="Languages" hint="In order of preference, null = textless" />
+        <TestButton what="tmdb" label="Check key" body={() => ({ value: typed(form, "tmdb_key") })} />
+      </ServiceSection>
+      <ServiceSection form={form} service="fanart" title="fanart.tv" description="Single posters.">
+        <SecretField form={form} name="fanart_key" label="API key" hint="Project key" />
+        <SecretField form={form} name="fanart_client_key" label="Personal key" hint="Optional, faster access to new images" />
+        <TestButton what="fanart" label="Check key" body={() => ({ value: typed(form, "fanart_key") })} />
+      </ServiceSection>
+      <ServiceSection form={form} service="tvmaze" title="TVmaze" description="Single show posters and the show status. No key needed." />
+      <ServiceSection form={form} service="flaresolverr" title="FlareSolverr" description="For Cloudflare checks on ThePosterDB, FlixPatrol and Letterboxd.">
+        <TextField form={form} name="flaresolverr_url" label="Address" hint="How this container reaches it, with port" placeholder="http://flaresolverr:8191" type="url" />
+        <TestButton what="flaresolverr" label="Test connection" body={() => ({ value: (form.get("flaresolverr_url") as string) || null })} />
+      </ServiceSection>
+      <SettingsSection title="Links">
         <CheckRow form={form} name="allow_private_urls" label="Allow local image links" hint="Links to addresses in your local network" />
       </SettingsSection>
     </SettingsForm>
@@ -236,20 +242,21 @@ export function ListsSection({ view }: { view: View }) {
   const form = useSettingsForm(view.values);
   return (
     <SettingsForm form={form}>
-      <SettingsSection title="MDBList" description="Ratings for list titles and the rating overlay, and MDBList lists.">
+      <ServiceSection form={form} service="mdblist" title="MDBList" description="Ratings for list titles and the rating overlay, and MDBList lists.">
         <SecretField form={form} name="mdblist_key" label="API key" hint="mdblist.com › Preferences" />
         <TestButton what="mdblist" label="Check key" body={() => ({ value: typed(form, "mdblist_key") })} />
-      </SettingsSection>
-      <SettingsSection title="Trakt">
+      </ServiceSection>
+      <ServiceSection form={form} service="trakt" title="Trakt">
         <SecretField form={form} name="trakt_client_id" label="Client ID" hint="trakt.tv › Settings › Your API Apps" />
         <TestButton what="trakt" label="Check client ID" body={() => ({ value: typed(form, "trakt_client_id") })} />
-      </SettingsSection>
-      <SettingsSection title="FlixPatrol" description={<>Cloudflare checks go through FlareSolverr (<Link to="/settings/sources" className="underline underline-offset-2">Sources</Link>).</>}>
+      </ServiceSection>
+      <ServiceSection form={form} service="flixpatrol" title="FlixPatrol">
         <NumberField form={form} name="flixpatrol_delay" label="Delay between page loads" hint="Seconds" min={0} max={10} step={0.25} />
-      </SettingsSection>
-      <SettingsSection title="Letterboxd" description={<>Cloudflare checks go through FlareSolverr (<Link to="/settings/sources" className="underline underline-offset-2">Sources</Link>).</>}>
+      </ServiceSection>
+      <ServiceSection form={form} service="imdb" title="IMDb" />
+      <ServiceSection form={form} service="letterboxd" title="Letterboxd">
         <NumberField form={form} name="letterboxd_delay" label="Delay between page loads" hint="Seconds" min={0} max={10} step={0.25} />
-      </SettingsSection>
+      </ServiceSection>
       <SettingsSection title="Matching">
         <NumberField form={form} name="ratings_days" label="Refresh ratings after" hint="Days" min={1} max={90} />
         <NumberField form={form} name="runs_keep_days" label="Keep previews and flow runs" hint="Days. The last run of each list and flow is kept." min={1} max={365} />
@@ -261,12 +268,12 @@ export function ListsSection({ view }: { view: View }) {
 // -- Services --------------------------------------------------------------------------------
 function ArrSettings({ form, service, label, port }: { form: ReturnType<typeof useSettingsForm>; service: "radarr" | "sonarr"; label: string; port: number }) {
   return (
-    <SettingsSection title={label}>
+    <ServiceSection form={form} service={service} title={label}>
       <TextField form={form} name={`${service}_url`} label="Address" hint="How this container reaches it, with port" placeholder={`http://192.168.1.10:${port}`} type="url" />
       <SecretField form={form} name={`${service}_key`} label="API key" hint={`${label} › Settings › General`} />
       <TextField form={form} name={`${service}_external_url`} label="Address for links" hint="Optional, if the browser uses another address" placeholder={`https://${service}.example.com`} type="url" />
       <TestButton what={service} label="Test connection" body={() => ({ value: typed(form, `${service}_key`), extra: (form.get(`${service}_url`) as string) || null })} />
-    </SettingsSection>
+    </ServiceSection>
   );
 }
 
@@ -276,16 +283,16 @@ export function ServicesSection({ view }: { view: View }) {
     <SettingsForm form={form}>
       <ArrSettings form={form} service="radarr" label="Radarr" port={7878} />
       <ArrSettings form={form} service="sonarr" label="Sonarr" port={8989} />
-      <SettingsSection title="Tautulli">
+      <ServiceSection form={form} service="tautulli" title="Tautulli">
         <TextField form={form} name="tautulli_url" label="Address" hint="How this container reaches it, with port" placeholder="http://192.168.1.10:8181" type="url" />
         <SecretField form={form} name="tautulli_key" label="API key" hint="Tautulli › Settings › Web Interface" />
         <TestButton what="tautulli" label="Test connection" body={() => ({ value: typed(form, "tautulli_key"), extra: (form.get("tautulli_url") as string) || null })} />
-      </SettingsSection>
-      <SettingsSection title="Tracearr">
+      </ServiceSection>
+      <ServiceSection form={form} service="tracearr" title="Tracearr">
         <TextField form={form} name="tracearr_url" label="Address" hint="How this container reaches it, with port" placeholder="http://192.168.1.10:3000" type="url" />
         <SecretField form={form} name="tracearr_key" label="API key" hint="Tracearr › Settings › Data & API › API" />
         <TestButton what="tracearr" label="Test connection" body={() => ({ value: typed(form, "tracearr_key"), extra: (form.get("tracearr_url") as string) || null })} />
-      </SettingsSection>
+      </ServiceSection>
       <SettingsSection title="Collections">
         <NumberField form={form} name="queue_days" label="Keep titles queued for" hint="Days, 0 = no limit" min={0} max={3650} />
         <CheckRow form={form} name="franchise_posters" label="Franchise posters" hint="For the movie series Plex collects itself" />
@@ -358,7 +365,7 @@ function Designers({ form, view }: { form: Form; view: View }) {
           Add designer
         </Button>
       </div>
-      {(follows.follow.length > 0 || follows.hide.length > 0 || account?.connected) && (
+      {view.values.mediux_enabled && (follows.follow.length > 0 || follows.hide.length > 0 || account?.connected) && (
         <>
           <CheckRow form={form} name="use_mediux_follows" label="Include designers I follow on MediUX" hint="Ranked after the list above. Hidden designers are excluded." />
           <div className="flex flex-wrap items-center gap-3 py-4">
@@ -457,7 +464,7 @@ export function NotificationsSection({ view }: { view: View }) {
   const events = form.get("discord_events") as Record<string, boolean>;
   return (
     <SettingsForm form={form}>
-      <SettingsSection title="Discord">
+      <ServiceSection form={form} service="discord" title="Discord">
         <SecretField form={form} name="discord_webhook" label="Webhook URL" hint="Discord: Edit Channel › Integrations › Webhooks" />
         <TestButton what="discord" label="Send test message" body={() => ({ value: typed(form, "discord_webhook") })} />
         <Row label="Messages">
@@ -475,7 +482,7 @@ export function NotificationsSection({ view }: { view: View }) {
             ))}
           </div>
         </Row>
-      </SettingsSection>
+      </ServiceSection>
       <SettingsSection title="Links in messages">
         <TextField form={form} name="base_url" label="Programarr address" hint="For links in Discord messages and webhook URLs" placeholder="https://programarr.example.com" type="url" />
       </SettingsSection>

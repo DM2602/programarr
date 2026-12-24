@@ -5,7 +5,7 @@ from typing import Any, ClassVar
 
 import httpx
 
-from .. import db, http, settings
+from .. import db, http, services, settings
 from ..plex import Plex, PlexError, parse_guids, year_of
 from .base import Fetched, Field, RawEntry, SourceError, int_or_none
 from .watched import Watched, form
@@ -14,11 +14,13 @@ EXTRA_ROWS = 25  # asked for on top: live TV is on Tautulli's lists too and gets
 
 
 def configured() -> bool:
-    return bool(settings.get("tautulli_url") and settings.get("tautulli_key"))
+    return services.ready("tautulli")
 
 
 async def call(command: str, params: dict | None = None, url: str | None = None, key: str | None = None) -> Any:
     """The data of one Tautulli API command."""
+    if url is None and key is None and not configured():
+        raise SourceError(services.missing("tautulli"))
     base = (url or settings.get("tautulli_url") or "").strip().rstrip("/")
     key = key or settings.get("tautulli_key")
     if not base or not key:
@@ -57,9 +59,6 @@ class Tautulli(Watched):
     key = "tautulli"
     label = "Tautulli"
     fields: ClassVar[list[Field]] = form("tautulli", 3650)
-
-    def missing(self) -> str | None:
-        return None if configured() else "Set up Tautulli under Settings › Services"
 
     async def fetch(self, params: dict) -> Fetched:
         stat = f"{'popular' if params['chart'] == 'popular' else 'top'}_{'movies' if params['type'] == 'movies' else 'tv'}"

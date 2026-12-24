@@ -3,12 +3,12 @@ from __future__ import annotations
 
 import httpx
 
-from ... import cache, http, settings
+from ... import cache, http, services, settings
 from .base import ImageRef, SourceError
 
 
 def configured() -> bool:
-    return bool(settings.get("tvmaze_enabled"))
+    return services.ready("tvmaze")
 
 
 async def _get(path: str, params: dict | None = None):

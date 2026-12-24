@@ -8,7 +8,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
-from .. import http, settings
+from .. import http, services, settings
 from .base import SourceError
 
 
@@ -69,9 +69,9 @@ async def _direct(url: str, host: str) -> tuple[int, str]:
 
 async def _flaresolverr(url: str, host: str, name: str,
                         refused: Callable[[int, str], str | None] | None = None) -> tuple[int, str]:
-    endpoint = (settings.get("flaresolverr_url") or "").rstrip("/")
-    if not endpoint:
-        raise SourceError(f"{name} shows a Cloudflare check. Set up FlareSolverr under Settings › Sources.")
+    if not services.ready("flaresolverr"):
+        raise SourceError(f"{name} shows a Cloudflare check. {services.missing('flaresolverr')}.")
+    endpoint = settings.get("flaresolverr_url").rstrip("/")
     body = {"cmd": "request.get", "url": url, "maxTimeout": 60000}
     async with http.client(timeout=90.0) as client:
         try:

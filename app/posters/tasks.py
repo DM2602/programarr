@@ -12,7 +12,7 @@ from ..collections import sync as collection_sync
 from ..overlays import engine as overlays
 from .apply import Assignment
 from ..plex import Plex, PlexError
-from .sources import mediux, mediux_account
+from .sources import mediux, mediux_account, source_enabled
 from .sources.base import ImageRef, PosterSet, SourceError, parse_slot_id
 from ..util import event, prune_events
 
@@ -354,9 +354,9 @@ async def check_sets(item_keys: list[str] | None = None) -> dict:
     database = db.get()
     full = item_keys is None
     if item_keys is None:
-        rows = database.query("SELECT b.item_key FROM bindings b JOIN items i ON i.key=b.item_key WHERE i.gone=0 "
-                              f"AND NOT {status.DONE_SQL}")
-        item_keys = [row["item_key"] for row in rows]
+        rows = database.query("SELECT b.item_key, b.source FROM bindings b JOIN items i ON i.key=b.item_key "
+                              f"WHERE i.gone=0 AND NOT {status.DONE_SQL}")
+        item_keys = [row["item_key"] for row in rows if source_enabled(row["source"])]
     totals = {"checked": 0, "applied": 0, "changed": 0, "waiting": 0, "gave_up": 0, "failed": 0}
     for index, key in enumerate(item_keys):
         jobs.progress(index, len(item_keys), "Checking sets…")
@@ -403,6 +403,8 @@ async def refresh_mediux_follows() -> None:
 
 
 async def refresh_mediux() -> None:
+    if not mediux.configured():
+        return
     await refresh_mediux_names()
     await refresh_mediux_follows()
 

@@ -6,7 +6,7 @@ from typing import Any, ClassVar
 
 import httpx
 
-from .. import db, http, settings
+from .. import db, http, services, settings
 from .base import Fetched, Field, RawEntry, SourceError, int_or_none
 from .watched import Watched, form
 
@@ -23,11 +23,13 @@ ORDER = {
 
 
 def configured() -> bool:
-    return bool(settings.get("tracearr_url") and settings.get("tracearr_key"))
+    return services.ready("tracearr")
 
 
 async def call(path: str, params: dict | None = None, url: str | None = None, key: str | None = None) -> dict:
     """One answer of Tracearr's public API."""
+    if url is None and key is None and not configured():
+        raise SourceError(services.missing("tracearr"))
     base = (url or settings.get("tracearr_url") or "").strip().rstrip("/")
     key = (key or settings.get("tracearr_key") or "").strip()
     if not base or not key:
@@ -114,9 +116,6 @@ class Tracearr(Watched):
     label = "Tracearr"
     fields: ClassVar[list[Field]] = form(
         "tracearr", 365, Field("server", "Server", "select", default="all", dynamic="tracearr.servers"))
-
-    def missing(self) -> str | None:
-        return None if configured() else "Set up Tracearr under Settings › Services"
 
     async def fetch(self, params: dict) -> Fetched:
         kind = "movie" if params["type"] == "movies" else "show"

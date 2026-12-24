@@ -5,6 +5,8 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, ClassVar
 
+from .. import services
+
 SLUG = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 
 
@@ -145,8 +147,8 @@ class Adapter:
     fields: ClassVar[list[Field]] = []
 
     def missing(self) -> str | None:
-        """What has to be set up first, or None."""
-        return None
+        """What has to be set up or turned on first, or None."""
+        return services.missing(self.key) if self.key in services.SERVICES else None
 
     def clean(self, params: dict) -> dict:
         """Checked and normalised parameters; raises SourceError with a message for the form."""

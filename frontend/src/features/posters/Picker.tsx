@@ -247,7 +247,9 @@ function SetsTab({ detail, slot, chosen, onChoose, onApplySet }: {
         </div>
       ))}
       {data.sets.length === 0 ? (
-        <Empty title="No sets found">Set the ThePosterDB page under Details, or use another tab.</Empty>
+        <Empty title="No sets found">
+          {data.missing.tpdb ? `${Object.values(data.missing).join(". ")}.` : "Set the ThePosterDB page under Details, or use another tab."}
+        </Empty>
       ) : (
         <>
           {detail.item.type === "movie" && data.sets.some(movieImage) && (
@@ -313,8 +315,8 @@ function OnlineTab({ detail, slot, chosen, onChoose }: { detail: Detail; slot: S
       {data.sources.map((source) => (
         <div key={source.key}>
           <h3 className="mb-2 font-semibold text-gray-100">{source.label}</h3>
-          {!source.enabled ? (
-            <p className="text-sm text-gray-400">{source.key === "tvmaze" ? "Off (Settings › Sources)" : "No key (Settings › Sources)"}</p>
+          {source.missing ? (
+            <p className="text-sm text-gray-400">{source.missing}</p>
           ) : source.error ? (
             <Notice>{source.error}</Notice>
           ) : !source.images.length ? (

@@ -6,7 +6,7 @@ import math
 
 from fastapi import APIRouter, File, HTTPException, UploadFile
 
-from .. import arr, db, http, imaging, settings
+from .. import arr, db, http, imaging, services, settings
 from ..plex import PlexError
 from ..posters import backup, binding, catalog, detect, library, missing, refsign, reviews, sources, status, tasks, views
 from ..posters.sources import tpdb
@@ -128,6 +128,7 @@ async def item_sets(key: str, fresh: bool = False):
         "seasons": catalog.present_seasons(key) if item["type"] == "show" else [],
         "tpdb_url": found.tpdb_url,
         "tpdb_sure": bool(found.tpdb_sure),
+        "missing": {name: services.missing(name) for name in sources.SET_SOURCES if not sources.source_enabled(name)},
     }
 
 
@@ -173,7 +174,7 @@ async def item_online(key: str, slot: str):
         result.append({
             "key": name,
             "label": views.source_name(name),
-            "enabled": sources.source_enabled(name),
+            "missing": services.missing(name),
             "error": value if isinstance(value, str) else None,
             "images": [] if isinstance(value, str) else [refsign.image_dict(ref) for ref in value],
         })

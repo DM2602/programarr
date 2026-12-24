@@ -337,7 +337,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Test Connection */
+        /**
+         * Test Connection
+         * @description Tries what is typed in, else what is stored, also before the service is switched on.
+         */
         post: operations["test_connection_api_test__what__post"];
         delete?: never;
         options?: never;
@@ -4530,8 +4533,8 @@ export interface components {
             key: string;
             /** Label */
             label: string;
-            /** Enabled */
-            enabled: boolean;
+            /** Missing */
+            missing: string | null;
             /** Error */
             error: string | null;
             /** Images */
@@ -5328,6 +5331,13 @@ export interface components {
              * @default false
              */
             tpdb_sure: boolean;
+            /**
+             * Missing
+             * @default {}
+             */
+            missing: {
+                [key: string]: string;
+            };
         };
         /**
          * SettingsValues
@@ -5377,6 +5387,8 @@ export interface components {
              * @enum {string}
              */
             plex_poster_files: "off" | "movies" | "all";
+            /** Mediux Enabled */
+            mediux_enabled: boolean;
             /**
              * Mediux Quality
              * @enum {string}
@@ -5386,6 +5398,8 @@ export interface components {
             mediux_api: string;
             /** Mediux Site */
             mediux_site: string;
+            /** Tpdb Enabled */
+            tpdb_enabled: boolean;
             /** Tpdb Email */
             tpdb_email: string;
             /** Tpdb Password */
@@ -5396,8 +5410,12 @@ export interface components {
             tpdb_delay: number;
             /** Tpdb Pages */
             tpdb_pages: number;
+            /** Flaresolverr Enabled */
+            flaresolverr_enabled: boolean;
             /** Flaresolverr Url */
             flaresolverr_url: string;
+            /** Tmdb Enabled */
+            tmdb_enabled: boolean;
             /** Tmdb Key */
             tmdb_key: boolean;
             /** Tmdb Api */
@@ -5406,6 +5424,8 @@ export interface components {
             tmdb_image: string;
             /** Tmdb Languages */
             tmdb_languages: string;
+            /** Fanart Enabled */
+            fanart_enabled: boolean;
             /** Fanart Key */
             fanart_key: boolean;
             /** Fanart Client Key */
@@ -5418,40 +5438,58 @@ export interface components {
             tvmaze_api: string;
             /** Allow Private Urls */
             allow_private_urls: boolean;
+            /** Mdblist Enabled */
+            mdblist_enabled: boolean;
             /** Mdblist Key */
             mdblist_key: boolean;
             /** Mdblist Api */
             mdblist_api: string;
+            /** Trakt Enabled */
+            trakt_enabled: boolean;
             /** Trakt Client Id */
             trakt_client_id: boolean;
             /** Trakt Api */
             trakt_api: string;
+            /** Flixpatrol Enabled */
+            flixpatrol_enabled: boolean;
             /** Flixpatrol Base */
             flixpatrol_base: string;
             /** Flixpatrol Delay */
             flixpatrol_delay: number;
+            /** Imdb Enabled */
+            imdb_enabled: boolean;
+            /** Letterboxd Enabled */
+            letterboxd_enabled: boolean;
             /** Letterboxd Delay */
             letterboxd_delay: number;
             /** Ratings Days */
             ratings_days: number;
             /** Runs Keep Days */
             runs_keep_days: number;
+            /** Radarr Enabled */
+            radarr_enabled: boolean;
             /** Radarr Url */
             radarr_url: string;
             /** Radarr External Url */
             radarr_external_url: string;
             /** Radarr Key */
             radarr_key: boolean;
+            /** Sonarr Enabled */
+            sonarr_enabled: boolean;
             /** Sonarr Url */
             sonarr_url: string;
             /** Sonarr External Url */
             sonarr_external_url: string;
             /** Sonarr Key */
             sonarr_key: boolean;
+            /** Tautulli Enabled */
+            tautulli_enabled: boolean;
             /** Tautulli Url */
             tautulli_url: string;
             /** Tautulli Key */
             tautulli_key: boolean;
+            /** Tracearr Enabled */
+            tracearr_enabled: boolean;
             /** Tracearr Url */
             tracearr_url: string;
             /** Tracearr Key */
@@ -5493,6 +5531,8 @@ export interface components {
             set_changes: "notify" | "apply";
             /** Detect Movies */
             detect_movies: boolean;
+            /** Discord Enabled */
+            discord_enabled: boolean;
             /** Discord Webhook */
             discord_webhook: boolean;
             /** Discord Events */
