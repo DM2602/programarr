@@ -56,7 +56,7 @@ async def a_day(world) -> list[str]:
     await notify.send("review", "Something to look at")
     world.letterboxd.challenge = True
     said = []
-    for source, params in (("mdblist", {"list": "dominik/netflix-ch"}), ("trakt", {}), ("tautulli", {}), ("tracearr", {}), ("tmdb", {}),
+    for source, params in (("mdblist", {"list": "moviefan/netflix-ch"}), ("trakt", {}), ("tautulli", {}), ("tracearr", {}), ("tmdb", {}),
                            ("imdb", {}), ("letterboxd", {}),
                            ("flixpatrol", {"platform": "netflix", "region": "switzerland", "sections": ["movies"], "limit": 10})):
         try:

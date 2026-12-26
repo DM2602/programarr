@@ -386,14 +386,14 @@ async def test_live_run_adds_once_and_never_tags_afterwards(lists):
 
 
 async def test_compare_with_the_mdblist_import_list(lists):
-    graph_ = top10(radarr={"compare": ["https://mdblist.com/lists/dominik/netflix-ch"]},
-                   sonarr={"compare": ["dominik/netflix-ch"]})
+    graph_ = top10(radarr={"compare": ["https://mdblist.com/lists/moviefan/netflix-ch"]},
+                   sonarr={"compare": ["moviefan/netflix-ch"]})
     flow_id = store.create("Netflix CH", graph_)
     result = await engine.run(flow_id)
     detail = store.run_detail(result["run"])
     radarr = next(node for node in detail["nodes"] if node["id"] == "radarr")
     compare = radarr["compare"]
-    assert compare["lists"][0]["ref"] == "dominik/netflix-ch" and compare["lists"][0]["error"] is None
+    assert compare["lists"][0]["ref"] == "moviefan/netflix-ch" and compare["lists"][0]["error"] is None
     assert compare["lists"][0]["name"] == "Netflix CH"  # the list's title on MDBList
     # The list holds the Grinch and Guarding Stars (wrong TMDB id there, the IMDb id decides).
     assert compare["both"] == 2 and compare["list_only"] == []
@@ -607,7 +607,7 @@ def test_dashboard_lists_flows_adds_and_schedule(lists, client):  # noqa: F811
     for tmdb_id, name, year in ((1001, "Guarding Stars", 2026), (1002, "Steps", 2026)):
         lists.radarr.know(tmdb_id, name, year)
     lists.sonarr.know(480001, "The Law of Beasts", 2026)
-    graph_ = top10(radarr={"limit": 2, "search": False, "compare": ["dominik/netflix-ch"]}, sonarr={"limit": 1})
+    graph_ = top10(radarr={"limit": 2, "search": False, "compare": ["moviefan/netflix-ch"]}, sonarr={"limit": 1})
     flow_id = store.create("Netflix CH", graph_, "every:6h")
     store.create("Not run", top10())
     store.update(flow_id, dry_run=False)

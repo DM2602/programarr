@@ -142,7 +142,7 @@ class World:
             "show:2003": {"imdb": (7.2, 41000), "tomatoes": 88},
             "show:96677": {"imdb": (7.5, 160000), "tomatoes": 95, "popcorn": 89},
         })
-        self.mdblist.lists["dominik/netflix-ch"] = {
+        self.mdblist.lists["moviefan/netflix-ch"] = {
             "movies": [
                 {"id": 360920, "rank": 379328, "title": "The Grinch", "imdb_id": "tt2709692", "mediatype": "movie",
                  "release_year": 2018},
@@ -164,7 +164,7 @@ class World:
             {"watchers": 40, "movie": movie(360920, "The Grinch", 2018, "tt2709692")},
             {"watchers": 30, "movie": movie(1003, "Heartland", 2026)},
         ]
-        self.trakt.lists["dominik/christmas"] = [
+        self.trakt.lists["moviefan/christmas"] = [
             {"rank": 1, "type": "movie", "movie": movie(360920, "The Grinch", 2018, "tt2709692")},
             {"rank": 2, "type": "season", "season": {"number": 1}, "show": {"title": "Lupin", "year": 2021,
                                                                             "ids": {"tmdb": 96677}}},
@@ -219,22 +219,22 @@ class World:
             "by/rating": ["steps", "the-grinch"],
         }
         site.pages = {
-            "dominik/list/snow-days": {"title": "Snow days", "slugs": ["the-grinch", "lupin", "never-surrender", "home-video"]},
-            "dominik/list/snow-days/by/rating": {"title": "Snow days", "slugs": ["lupin", "the-grinch"]},
-            "dominik/watchlist": {"title": "Dominik’s Watchlist", "slugs": ["steps", "guarding-stars"]},
-            "dominik/films/by/date": {"title": "Dominik’s films", "slugs": ["the-grinch"]},
-            "dominik/likes/films": {"title": "Films Dominik likes", "slugs": ["guarding-stars", "steps"]},
+            "moviefan/list/snow-days": {"title": "Snow days", "slugs": ["the-grinch", "lupin", "never-surrender", "home-video"]},
+            "moviefan/list/snow-days/by/rating": {"title": "Snow days", "slugs": ["lupin", "the-grinch"]},
+            "moviefan/watchlist": {"title": "Moviefan’s Watchlist", "slugs": ["steps", "guarding-stars"]},
+            "moviefan/films/by/date": {"title": "Moviefan’s films", "slugs": ["the-grinch"]},
+            "moviefan/likes/films": {"title": "Films Moviefan likes", "slugs": ["guarding-stars", "steps"]},
             "newcomer/watchlist": {"title": "Newcomer’s Watchlist", "slugs": []},
             "secret/watchlist": {"title": "", "slugs": [], "private": True},
         }
-        site.feeds["dominik"] = [
+        site.feeds["moviefan"] = [
             {"title": "The Grinch", "year": 2018, "tmdb": 360920, "watched": "2026-12-12"},
             {"list": "Snow days"},
             {"title": "Lupin", "year": 2021, "tmdb": 96677, "tag": "tvId", "watched": "2026-12-19"},
             {"title": "The Grinch", "year": 2018, "tmdb": 360920, "watched": "2025-12-24"},
             {"title": "Steps", "year": 2026, "pub": "Mon, 14 Dec 2026 08:30:00 +1300"},  # a review without a day
         ]
-        site.short["Xy1"] = "dominik/list/snow-days"
+        site.short["Xy1"] = "moviefan/list/snow-days"
         site.short["Fi1m"] = "film/the-grinch"
 
     async def enable_libraries(self) -> None:

@@ -176,7 +176,7 @@ TOP10_FLOW = {
          "config": {"metric": "imdb", "min": 6, "missing": "match"}},
         {"id": "radarr1", "type": "radarr", "position": {"x": 870, "y": 0},
          "config": {"quality_profile": 1, "root_folder": "/data/movies", "tags": ["top-10"], "limit": 5,
-                    "compare": ["dominik/netflix-ch"]}},
+                    "compare": ["moviefan/netflix-ch"]}},
         {"id": "sonarr1", "type": "sonarr", "position": {"x": 870, "y": 260},
          "config": {"quality_profile": 1, "root_folder": "/data/tv", "tags": ["top-10"]}},
         {"id": "collection1", "type": "collection", "position": {"x": 870, "y": 470},
@@ -408,7 +408,7 @@ async def build_lists(world) -> None:
     scrape.reset()
     await runs.preview("flixpatrol", runs.prepare("flixpatrol", {"platform": "netflix", "region": "switzerland",
                                                                  "sections": ["movies", "shows"], "limit": 10}))
-    await runs.preview("mdblist", runs.prepare("mdblist", {"list": "dominik/netflix-ch", "limit": 100}))
+    await runs.preview("mdblist", runs.prepare("mdblist", {"list": "moviefan/netflix-ch", "limit": 100}))
     await runs.preview("trakt", runs.prepare("trakt", {"chart": "trending", "type": "movies", "limit": 10}))
     power = store.find("show", 2010)
     await exclusions.exclude(None, None, power["id"], "Seen it")

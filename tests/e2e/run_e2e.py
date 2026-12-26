@@ -535,7 +535,7 @@ def run_browser(world, keep: bool, shots: Path | None) -> int:
         code = page.inner_text("[data-user-code]")
         assert world.mediux.approve() == code
         page.wait_for_selector("[data-mediux-account=connected]")
-        assert "Signed in as dominik" in page.inner_text("[data-mediux-account]")
+        assert "Signed in as moviefan" in page.inner_text("[data-mediux-account]")
         goto(page, "/settings/automation")
         page.wait_for_selector("text=Reload from MediUX")
         assert "You follow willtong93, designer-two." in page.inner_text("[data-follows]")
@@ -1071,7 +1071,7 @@ def run_browser(world, keep: bool, shots: Path | None) -> int:
         goto(page, "/lists")
         form.locator("button:has-text('Letterboxd')").click()
         form.locator("select[name=chart]").select_option("diary")
-        form.locator("input[name=user]").fill("https://letterboxd.com/dominik/")
+        form.locator("input[name=user]").fill("https://letterboxd.com/moviefan/")
         assert preview("letterboxd") == ["Lupin", "Steps", "The Grinch"]
         assert "2026-12-19" in page.locator(".entry").first.locator(".source-stats").inner_text()
         steps.ok("Letterboxd: what a member watched last", page)

@@ -30,7 +30,7 @@ async def test_sign_in_reads_follows_and_hides(world):
     world.mediux.approve()
     await _until(lambda: mediux_account.status()["connected"])
     state = mediux_account.status()
-    assert state["username"] == "dominik" and state["pending"] is None and state["error"] is None
+    assert state["username"] == "moviefan" and state["pending"] is None and state["error"] is None
     follows = settings.get("mediux_follows")
     assert len(follows["follow"]) == 150 and follows["hide"] == ["noisy"] and follows["at"]  # two pages
     form = world.mediux.auth_forms[0]
@@ -96,7 +96,7 @@ def test_account_routes(client, world):
     while time.time() < end and not client.get("/api/mediux/account").json()["connected"]:
         time.sleep(0.02)
     account = client.get("/api/mediux/account").json()
-    assert account["connected"] and account["username"] == "dominik"
+    assert account["connected"] and account["username"] == "moviefan"
     assert client.get("/api/settings").json()["follows"]["at"]
     world.mediux.relationships = [("follow", "later")]
     assert client.post("/api/mediux/follows/refresh").json()["follow"] == ["later"]

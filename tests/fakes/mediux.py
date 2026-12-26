@@ -41,7 +41,7 @@ class FakeMediux:
         self.retry_after = "0"
         self.next_id = 500
         # The account side: device flow, tokens, follows and hides (kind "follow" or "hide", username)
-        self.account = {"id": "acc-0000-4000-8000-000000000001", "username": "dominik", "avatar": None,
+        self.account = {"id": "acc-0000-4000-8000-000000000001", "username": "moviefan", "avatar": None,
                         "scopes": ["relationships:read", "offline_access"]}
         self.relationships: list[tuple[str, str]] = []
         self.device_codes: dict[str, dict] = {}  # device code -> {user_code, approved, denied}

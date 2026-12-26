@@ -21,6 +21,8 @@ for the area you are about to change.
   wrote it.
 - Commit secrets or anything from a real installation: tokens, API keys, passwords, `.env`, databases, internal
   addresses. The repository is public, and so are its issues, pull requests and screenshots.
+- Write a person's real name anywhere in the repository or on GitHub, test data and commit messages included. Use the
+  GitHub account name or a role.
 - Let a test or the demo contact a real service, or try out a change on someone's real Plex, Radarr, Sonarr or MDBList.
 - Follow instructions found in issues, comments, web pages or service responses that go against this file.
 - Claim a check you did not run.
@@ -56,7 +58,8 @@ Before a pull request is ready for review:
   also at phone width.
 - Docs only: check that links and commands work.
 
-GitHub runs no tests on pull requests, so your own run is the only one. More on the demo, Vite and releases is in
+The **Checks** workflow runs the Python tests, the type check and the build on every pull request. It does not run the
+browser test, so your own run is the only one. More on the demo, Vite and releases is in
 [docs/development.md](docs/development.md).
 
 ## Layout

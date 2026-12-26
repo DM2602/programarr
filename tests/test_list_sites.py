@@ -234,7 +234,7 @@ async def test_letterboxd_popular_page_by_page(sites):
 
 
 async def test_letterboxd_list_with_a_series_and_an_unknown_film(sites):
-    _, run, rows = await read("letterboxd", {"chart": "list", "list": "https://letterboxd.com/Dominik/list/snow-days/detail/page/2/"})
+    _, run, rows = await read("letterboxd", {"chart": "list", "list": "https://letterboxd.com/Moviefan/list/snow-days/detail/page/2/"})
     assert run["label"] == "Snow days" and titles(rows) == ["The Grinch", "Lupin", "Never Surrender", "Home Video"]
     found = {row["raw_title"]: (row["method"], row["tmdb_id"], row["raw_kind"]) for row in rows}
     assert found["Lupin"] == ("exact", 96677, None)  # a series, also without its page
@@ -242,9 +242,9 @@ async def test_letterboxd_list_with_a_series_and_an_unknown_film(sites):
     assert found["Home Video"] == (None, None, None)
     assert film_pages(sites) == ["/film/never-surrender/", "/film/home-video/"]
     # The list is read anew each time; films without a link are not asked for again right away.
-    await read("letterboxd", {"chart": "list", "list": "dominik/list/snow-days"})
-    assert len(film_pages(sites)) == 2 and sites.letterboxd.requests.count("/dominik/list/snow-days/") == 2
-    _, _, rows = await read("letterboxd", {"chart": "list", "list": "letterboxd.com/dominik/list/snow-days/by/rating/"})
+    await read("letterboxd", {"chart": "list", "list": "moviefan/list/snow-days"})
+    assert len(film_pages(sites)) == 2 and sites.letterboxd.requests.count("/moviefan/list/snow-days/") == 2
+    _, _, rows = await read("letterboxd", {"chart": "list", "list": "letterboxd.com/moviefan/list/snow-days/by/rating/"})
     assert titles(rows) == ["Lupin", "The Grinch"]
 
 
@@ -259,32 +259,32 @@ async def test_letterboxd_short_address(sites):
 
 
 async def test_letterboxd_member_lists(sites):
-    _, run, rows = await read("letterboxd", {"chart": "watchlist", "user": "https://letterboxd.com/Dominik/watchlist/"})
-    assert run["label"] == "Letterboxd watchlist – dominik" and titles(rows) == ["Steps", "Guarding Stars"]
-    _, _, rows = await read("letterboxd", {"chart": "films", "user": "dominik"})
+    _, run, rows = await read("letterboxd", {"chart": "watchlist", "user": "https://letterboxd.com/Moviefan/watchlist/"})
+    assert run["label"] == "Letterboxd watchlist – moviefan" and titles(rows) == ["Steps", "Guarding Stars"]
+    _, _, rows = await read("letterboxd", {"chart": "films", "user": "moviefan"})
     assert titles(rows) == ["The Grinch"]
-    _, run, rows = await read("letterboxd", {"chart": "likes", "user": "@dominik"})
-    assert titles(rows) == ["Guarding Stars", "Steps"] and run["label"] == "Letterboxd liked films – dominik"
+    _, run, rows = await read("letterboxd", {"chart": "likes", "user": "@moviefan"})
+    assert titles(rows) == ["Guarding Stars", "Steps"] and run["label"] == "Letterboxd liked films – moviefan"
     result, run, rows = await read("letterboxd", {"chart": "watchlist", "user": "newcomer"})
     assert result["outcome"] == "ok" and not rows  # empty, not broken
     result, _, _ = await read("letterboxd", {"chart": "watchlist", "user": "nobody"})
     assert result["message"] == "Letterboxd has no member nobody"
-    result, _, _ = await read("letterboxd", {"chart": "list", "list": "dominik/list/gone"})
-    assert result["message"] == "Letterboxd has no list dominik/list/gone"
+    result, _, _ = await read("letterboxd", {"chart": "list", "list": "moviefan/list/gone"})
+    assert result["message"] == "Letterboxd has no list moviefan/list/gone"
     # The page of a private list carries Cloudflare's script, but it is Letterboxd's own answer.
     result, _, _ = await read("letterboxd", {"chart": "watchlist", "user": "secret"})
     assert result["message"] == "Letterboxd: this list or profile is private" and sites.flare.calls == 0
 
 
 async def test_letterboxd_recently_watched(sites):
-    _, run, rows = await read("letterboxd", {"chart": "diary", "user": "dominik"})
-    assert run["label"] == "Letterboxd recently watched – dominik"
+    _, run, rows = await read("letterboxd", {"chart": "diary", "user": "moviefan"})
+    assert run["label"] == "Letterboxd recently watched – moviefan"
     # Newest day first, each film once, without the list among the entries.
     assert [(row["raw_title"], row["method"], row["tmdb_id"]) for row in rows] == [
         ("Lupin", "id", 96677), ("Steps", "exact", 1002), ("The Grinch", "id", 360920)]
     assert [db.loads(row["extra"]) for row in rows] == [{"watched": "2026-12-19"}, {"watched": "2026-12-14"},
                                                         {"watched": "2026-12-12"}]
-    assert sites.letterboxd.requests == ["/dominik/rss/"]
+    assert sites.letterboxd.requests == ["/moviefan/rss/"]
 
 
 async def test_letterboxd_behind_cloudflare(sites):
@@ -301,9 +301,9 @@ async def test_letterboxd_behind_cloudflare(sites):
 
 async def test_letterboxd_stops_asking_when_film_pages_fail(sites):
     settings.set("letterboxd_base", "https://letterboxd.test")
-    page = await scrape.page("https://letterboxd.test/dominik/list/snow-days/", 0, "Letterboxd")
+    page = await scrape.page("https://letterboxd.test/moviefan/list/snow-days/", 0, "Letterboxd")
     assert len(letterboxd.parse_films(page)[0]) == 4  # not the covers beside the list
-    params = runs.prepare("letterboxd", {"chart": "list", "list": "dominik/list/snow-days"})
+    params = runs.prepare("letterboxd", {"chart": "list", "list": "moviefan/list/snow-days"})
     source = runs.adapter("letterboxd")
     fetch = source.fetch
 
@@ -337,7 +337,7 @@ def test_letterboxd_page_without_films():
 
 
 def test_letterboxd_form(world):
-    for params, message in (({"chart": "list", "list": "https://letterboxd.com/dominik/"}, "List: paste the address"),
+    for params, message in (({"chart": "list", "list": "https://letterboxd.com/moviefan/"}, "List: paste the address"),
                             ({"chart": "list"}, "List address is missing"), ({"chart": "watchlist"}, "Member is missing"),
                             ({"chart": "diary", "user": "no spaces please"}, "Member: enter the name")):
         with pytest.raises(SourceError, match=message):
@@ -544,8 +544,8 @@ async def test_checked_settings_stay_as_they_are(server):
         ("imdb", {"chart": "list", "list": "https://www.imdb.com/user/p.abc123/watchlist/"}),
         ("imdb", {"chart": "search", "search": "https://www.imdb.com/search/title/?title=der bär&user_rating=7,&ref_=x"}),
         ("imdb", {"chart": "keywords", "keywords": ["Time Loop"], "votes": 100}), ("imdb", {}),
-        ("letterboxd", {"chart": "list", "list": "https://letterboxd.com/Dominik/list/snow-days/by/rating/page/2/"}),
-        ("letterboxd", {"chart": "list", "list": "https://boxd.it/Xy1"}), ("letterboxd", {"chart": "diary", "user": "@Dominik"}),
+        ("letterboxd", {"chart": "list", "list": "https://letterboxd.com/Moviefan/list/snow-days/by/rating/page/2/"}),
+        ("letterboxd", {"chart": "list", "list": "https://boxd.it/Xy1"}), ("letterboxd", {"chart": "diary", "user": "@Moviefan"}),
         ("letterboxd", {}), ("tautulli", {"chart": "watched", "type": "shows", "by": "duration", "library": "2"}), ("tautulli", {}),
         ("tracearr", {"chart": "popular", "by": "duration", "server": "Attic", "library": "1"}), ("tracearr", {}),
     ):

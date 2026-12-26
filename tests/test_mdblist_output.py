@@ -85,7 +85,7 @@ async def test_existing_static_list_and_rejected_writes(lists):
 
 async def test_mixed_list_keeps_movies_and_shows_separate(lists):
     flow = output(name="Mixed", private=False)
-    flow["nodes"][0].update(type="mdblist", config={"list": "dominik/netflix-ch"})
+    flow["nodes"][0].update(type="mdblist", config={"list": "moviefan/netflix-ch"})
     result = await engine.run(store.create("Mixed", flow), dry_run=False)
     assert result["outcome"] == "ok", result
     assert lists.mdblist.static[20]["private"] is False

@@ -174,7 +174,7 @@ class FakeMdblist:
         self.static: dict[int, dict] = {}
         self.ignore_description = False
         self.reject_add = False
-        self.names: dict[str, str] = {"dominik/netflix-ch": "Netflix CH"}  # list titles
+        self.names: dict[str, str] = {"moviefan/netflix-ch": "Netflix CH"}  # list titles
         # "movie:603" -> {"imdb": (7.5, 1200), "tomatoes": 88, "popcorn": 91}; optional "score" (MDBList's own)
         # and "tmdb", "trakt", "letterboxd" (their scores, 0-100)
         self.ratings: dict[str, dict] = {}
@@ -216,12 +216,12 @@ class FakeMdblist:
 
         @app.get("/user")
         async def user():
-            return {"user_id": 7, "username": "dominik", "api_requests": 1000, "api_requests_count": len(fake.calls),
+            return {"user_id": 7, "username": "moviefan", "api_requests": 1000, "api_requests_count": len(fake.calls),
                     "patron_status": "free"}
 
         @app.get("/lists/user")
         async def my_lists():
-            return [{"id": 11, "name": "Netflix CH", "slug": "netflix-ch", "user_name": "dominik", "items": 3,
+            return [{"id": 11, "name": "Netflix CH", "slug": "netflix-ch", "user_name": "moviefan", "items": 3,
                      "dynamic": False, "mediatype": "movie", "likes": 0}, *fake.static.values()]
 
         @app.post("/lists/user/add")

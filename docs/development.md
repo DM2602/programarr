@@ -30,6 +30,9 @@ python tests/e2e/run_e2e.py
 
 The build goes to `app/web/dist`, which FastAPI serves.
 
+On every pull request, the **Checks** workflow in GitHub Actions runs the Python tests, checks that the generated
+TypeScript types are current, and builds the web app. The browser test runs only locally.
+
 ## Demo and web app
 
 The demo simulates a Plex library and all services on `http://127.0.0.1:8796`. It creates the `demo-data/` folder

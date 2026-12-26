@@ -190,7 +190,7 @@ async def test_flixpatrol_errors_and_cloudflare(lists):
 # -- other sources ----------------------------------------------------------------------------------
 
 async def test_mdblist_list_trusts_imdb_over_wrong_tmdb(lists):
-    result = await runs.preview("mdblist", runs.prepare("mdblist", {"list": "https://mdblist.com/lists/dominik/netflix-ch",
+    result = await runs.preview("mdblist", runs.prepare("mdblist", {"list": "https://mdblist.com/lists/moviefan/netflix-ch",
                                                                      "limit": 10}))
     rows = entries_of(result["run"])
     # The list's order counts, not MDBList's popularity rank; the place counts among movies or shows.
@@ -203,7 +203,7 @@ async def test_mdblist_list_trusts_imdb_over_wrong_tmdb(lists):
     assert lists.tmdb.searches == []  # IDs, no title search
     # The run carries the list's title from MDBList, and so does every later description.
     assert db.get().scalar("SELECT label FROM parser_runs WHERE id=?", (result["run"],)) == "Netflix CH"
-    assert runs.adapter("mdblist").describe({"list": "dominik/netflix-ch"}) == "Netflix CH"
+    assert runs.adapter("mdblist").describe({"list": "moviefan/netflix-ch"}) == "Netflix CH"
 
 
 def _mdblist_row(tmdb: int, title: str, kind: str = "movie") -> dict:
@@ -211,11 +211,11 @@ def _mdblist_row(tmdb: int, title: str, kind: str = "movie") -> dict:
 
 
 async def test_mdblist_list_pages_in_the_lists_order(lists):
-    lists.mdblist.lists["dominik/mixed"] = {"items": [
+    lists.mdblist.lists["moviefan/mixed"] = {"items": [
         _mdblist_row(5001, "Movie A"), _mdblist_row(5002, "Show B", "show"), _mdblist_row(5003, "Movie C"),
         _mdblist_row(5004, "Show D", "show"), _mdblist_row(5005, "Movie E")]}
     lists.mdblist.page = 2  # MDBList answers in pages
-    result = await runs.preview("mdblist", runs.prepare("mdblist", {"list": "dominik/mixed", "limit": 4}))
+    result = await runs.preview("mdblist", runs.prepare("mdblist", {"list": "moviefan/mixed", "limit": 4}))
     rows = entries_of(result["run"])
     assert [(row["position"], row["raw_title"], row["raw_kind"], db.loads(row["extra"])["rank"]) for row in rows] == [
         (1, "Movie A", "movie", 1), (2, "Show B", "show", 1), (3, "Movie C", "movie", 2), (4, "Show D", "show", 2)]
@@ -224,13 +224,13 @@ async def test_mdblist_list_pages_in_the_lists_order(lists):
 
 
 async def test_mdblist_list_answered_per_kind_keeps_the_shows(lists):
-    lists.mdblist.lists["dominik/mixed"] = {"items": [
+    lists.mdblist.lists["moviefan/mixed"] = {"items": [
         _mdblist_row(5001, "Movie A"), _mdblist_row(5003, "Movie C"), _mdblist_row(5005, "Movie E"),
         _mdblist_row(5002, "Show B", "show")]}
     for mode in ("ignored", "empty"):  # one array per kind; or nothing when asked for one array
         lists.mdblist.unified = mode
         lists.mdblist.item_queries.clear()
-        result = await runs.preview("mdblist", runs.prepare("mdblist", {"list": "dominik/mixed", "limit": 2}))
+        result = await runs.preview("mdblist", runs.prepare("mdblist", {"list": "moviefan/mixed", "limit": 2}))
         rows = entries_of(result["run"])
         assert [(row["raw_title"], db.loads(row["extra"])["rank"]) for row in rows] == [
             ("Movie A", 1), ("Movie C", 2), ("Show B", 1)], mode
@@ -251,10 +251,10 @@ async def test_trakt_and_tmdb_sources(lists):
     trending = await runs.preview("trakt", runs.prepare("trakt", {"chart": "trending", "type": "movies", "limit": 2}))
     assert [row["tmdb_id"] for row in entries_of(trending["run"])] == [1001, 360920]
     user_list = await runs.preview("trakt", runs.prepare("trakt", {
-        "chart": "list", "type": "both", "list": "https://trakt.tv/users/dominik/lists/christmas", "limit": 20}))
+        "chart": "list", "type": "both", "list": "https://trakt.tv/users/moviefan/lists/christmas", "limit": 20}))
     assert [(row["raw_kind"], row["tmdb_id"]) for row in entries_of(user_list["run"])] == [("movie", 360920), ("show", 96677)]
     shows_only = await runs.preview("trakt", runs.prepare("trakt", {"chart": "list", "type": "shows",
-                                                                    "list": "dominik/christmas", "limit": 20}))
+                                                                    "list": "moviefan/christmas", "limit": 20}))
     assert [row["tmdb_id"] for row in entries_of(shows_only["run"])] == [96677]
     with pytest.raises(SourceError, match="per type"):
         runs.prepare("trakt", {"chart": "popular", "type": "both", "limit": 5})
@@ -455,7 +455,7 @@ def test_lists_api(client, lists):
     assert again["result"]["run"] > run_id
     assert client.get(f"/api/lists/runs/{again['result']['run']}").json()["previous"] == run_id
     mine = client.get("/api/lists/mdblist/mine").json()["lists"]
-    assert mine == [{"id": 11, "name": "Netflix CH", "slug": "netflix-ch", "user": "dominik", "items": 3,
+    assert mine == [{"id": 11, "name": "Netflix CH", "slug": "netflix-ch", "user": "moviefan", "items": 3,
                      "dynamic": False, "mediatype": "movie"}]
     media = client.get(f"/api/media/{grinch['media']['id']}").json()
     assert media["title"] == "The Grinch" and client.get("/api/media/999999").status_code == 404
@@ -463,7 +463,7 @@ def test_lists_api(client, lists):
 
 def test_connection_tests_and_settings(client, lists):
     mdb = client.post("/api/test/mdblist", json={}).json()
-    assert mdb["ok"] and mdb["message"].startswith("Connected as dominik")
+    assert mdb["ok"] and mdb["message"].startswith("Connected as moviefan")
     assert client.post("/api/test/mdblist", json={"value": "wrong"}).json() == {"ok": False, "message": "Invalid API key"}
     assert client.post("/api/test/trakt", json={}).json() == {"ok": True, "message": "Trakt client ID is valid"}
     assert not client.post("/api/test/trakt", json={"value": "nope"}).json()["ok"]
