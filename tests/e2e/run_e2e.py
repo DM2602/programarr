@@ -1178,7 +1178,7 @@ def run_browser(world, keep: bool, shots: Path | None) -> int:
         page.wait_for_selector("text=Nothing unresolved")
         assert "under All matches" in page.inner_text("main") and page.locator("[data-action=clear]").count() == 0
         page.click("[data-tab=all]")
-        page.click("main button:has-text('Unresolved') >> nth=-1")
+        page.click("[role=group][aria-label=Status] button:has-text('Unresolved')")  # not the tab of that name
         page.wait_for_selector(".entry >> text=The Altruists")
         steps.ok("Match log: unresolved titles cleared, still under All matches", page)
 
