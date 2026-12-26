@@ -56,6 +56,8 @@ class FakePlex:
         self.transcode_composites = True  # False: the photo transcoder fails for composites
         self.up = True
         self.broken: dict[str, int] = {}  # "GET /library/sections/2" -> status for requests starting so
+        self.cut_off: dict[str, int] = {}  # section -> its listing fails from this entry on
+        self.pages: list[tuple[str, int, int]] = []  # listings asked for: section, first entry, size
         self.read_local_on_refresh = True
         self.video_filters = {"resolution", "hdr", "dovi"}  # without "dovi": a Plex before 1.41.6
         self.episode_prefix: bool | None = None  # True/False: episodes filtered only with/without "episode."
@@ -71,12 +73,18 @@ class FakePlex:
     def local(self, plex_path: str) -> Path:
         return self.media_root / plex_path[len(self.plex_root) + 1:]
 
+    def add_movie_library(self, key: str, title: str, folder: str) -> None:
+        self.sections[key] = {"title": title, "type": "movie", "path": f"{self.plex_root}/{folder}",
+                              "agent": "tv.plex.agents.movie"}
+        self.hub_order[key] = []
+
     def add_movie(self, title: str, year: int, tmdb: str | None, imdb: str | None = None,
-                  folder: str | None = None, file_name: str | None = None, collection: str | None = None) -> str:
+                  folder: str | None = None, file_name: str | None = None, collection: str | None = None,
+                  section: str = "1") -> str:
         key = self._key()
         folder = folder or f"{title} ({year})".replace(":", "")
         file_name = file_name or f"{title} ({year}).mkv".replace(":", "")
-        plex_file = f"{self.plex_root}/movies/{folder}/{file_name}"
+        plex_file = f"{self.sections[section]['path']}/{folder}/{file_name}"
         path = self.local(plex_file)
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(b"video")
@@ -85,12 +93,18 @@ class FakePlex:
             guids.append({"id": f"imdb://{imdb}"})
         now = int(time.time())
         self.items[key] = {
-            "ratingKey": key, "type": "movie", "title": title, "year": year, "section": "1",
+            "ratingKey": key, "type": "movie", "title": title, "year": year, "section": section,
             "guids": guids, "file": plex_file, "addedAt": now, "updatedAt": now, "locked": set(),
             "agent_poster": f"https://tmdb-images.test/agent/{key}.jpg", "selected": "agent", "local": None,
             "video": {"resolution": "1080", "hdr": False, "dovi": False},
         }
         return key
+
+    def set_movie(self, key: str, **values) -> None:
+        """Plex' attributes duration (milliseconds), addedAt, viewCount and lastViewedAt, the last two for the
+        token's account. Plex lists none of them without a value: None takes one away."""
+        assert set(values) <= {"duration", "addedAt", "viewCount", "lastViewedAt"}, values
+        self.items[key].update(values)
 
     def set_video(self, key: str, resolution: str | None = None, hdr: bool | None = None,
                   dovi: bool | None = None) -> None:
@@ -380,6 +394,10 @@ class FakePlex:
             "guid": f"plex://movie/{item['ratingKey']}",
             "Media": [{"videoResolution": item["video"]["resolution"], "Part": [{"file": item["file"]}]}],
         }
+        for name in ("duration", "addedAt", "viewCount", "lastViewedAt"):
+            data.pop(name, None)
+            if item.get(name) is not None:
+                data[name] = item[name]
         if details:
             data["Field"] = self._fields(item)
         return data
@@ -480,6 +498,9 @@ class FakePlex:
             kind = int(request.query_params.get("type", "0"))
             start = int(request.query_params.get("X-Plex-Container-Start", "0"))
             size = int(request.query_params.get("X-Plex-Container-Size", "50"))
+            plex.pages.append((section, start, size))
+            if start >= plex.cut_off.get(section, start + 1):
+                return Response(status_code=502)
             wanted, refused = video_filter(request.query_params)
             if kind == 1:
                 rows = [plex._movie_json(i) for i in plex.items.values() if i["section"] == section

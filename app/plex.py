@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import re
 from collections.abc import AsyncIterator
+from datetime import datetime
+from typing import NamedTuple
 from urllib.parse import urlsplit
 
 import httpx
@@ -15,6 +17,8 @@ TYPE_SHOW = 2
 TYPE_SEASON = 3
 TYPE_EPISODE = 4
 TYPE_COLLECTION = 18
+
+MOVIE_PAGE = 500  # movies per request when reading their runtime and plays
 
 # Collection order in Plex' advanced settings
 COLLECTION_SORT = {"release": 0, "alpha": 1, "custom": 2}
@@ -30,6 +34,14 @@ class PlexError(Exception):
     def __init__(self, message: str, status: int | None = None):
         super().__init__(message)
         self.status = status
+
+
+class MovieState(NamedTuple):
+    """What Plex lists about a movie; None where it has no value. Plays are those of the token's account."""
+    runtime: int | None  # milliseconds
+    added_at: int | None
+    plays: int | None  # finished plays, 0 for an unwatched movie
+    played_at: int | None  # last play, also of a movie that was only started
 
 
 class Plex:
@@ -162,6 +174,12 @@ class Plex:
                                        {"type": plex_type, "includeGuids": 1}, 500):
             items.extend(batch)
         return items
+
+    async def movie_states(self, section_key: str) -> AsyncIterator[dict[str, MovieState]]:
+        """Runtime, date added and plays of all movies in a library by rating key, page by page. When the
+        listing breaks off (PlexError), the pages before stay usable."""
+        async for batch in self._pages(f"/library/sections/{section_key}/all", {"type": TYPE_MOVIE}, MOVIE_PAGE):
+            yield {str(meta["ratingKey"]): movie_state(meta) for meta in batch}
 
     async def filtered(self, section_key: str, plex_type: int, filters: dict) -> list[dict]:
         """What Plex lists with its own filters (resolution=4k, hdr=1, dovi=1): rating keys, for
@@ -408,6 +426,32 @@ def parse_guids(meta: dict) -> dict:
         elif agent == "imdb" and not ids["imdb"]:
             ids["imdb"] = ident
     return ids
+
+
+def _count(value) -> int | None:
+    try:
+        count = int(value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return count if count >= 0 else None
+
+
+def _moment(value) -> int | None:
+    """Epoch seconds, as long as they make a date that can be shown."""
+    seconds = _count(value) or None
+    try:
+        datetime.fromtimestamp(seconds or 0)
+    except (ValueError, OverflowError, OSError):
+        return None
+    return seconds
+
+
+def movie_state(meta: dict) -> MovieState:
+    """Plex leaves out viewCount and lastViewedAt as long as the account has not played the movie."""
+    plays, played_at = _count(meta.get("viewCount") or 0), _moment(meta.get("lastViewedAt"))
+    if meta.get("lastViewedAt") and played_at is None:
+        plays = plays or None  # played at a time that cannot be read, which is not the same as never
+    return MovieState(_count(meta.get("duration")) or None, _moment(meta.get("addedAt")), plays, played_at)
 
 
 def locked_fields(meta: dict) -> list[str]:

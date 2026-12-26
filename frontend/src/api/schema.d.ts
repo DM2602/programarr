@@ -4514,6 +4514,8 @@ export interface components {
             ports: components["schemas"]["NodeTypePort"][];
             /** Fields */
             fields: components["schemas"]["SourceField"][];
+            /** Hint */
+            hint: string | null;
             /** Missing */
             missing: string | null;
             /**

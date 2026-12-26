@@ -1198,6 +1198,79 @@ def run_browser(world, keep: bool, shots: Path | None) -> int:
         world.radarr.down = False
         steps.ok("The waiting flow can be cancelled", page)
 
+        # 42f
+        goto(page, "/flows")
+        page.click("[data-action=new-flow]")
+        page.fill("[role=dialog] input", "Tonight")
+        page.click("[role=dialog] button[type=submit]")
+        page.wait_for_url(re.compile(r".*/flows/\d+$"))
+
+        def add_node(node: str, category: str, before: str = "", port: str = "match", **values: str) -> None:
+            """A node with these settings, connected to the one before."""
+            page.click(f"[data-add-menu={category}]")
+            page.click(f".add-menu [data-add={node.rstrip('0123456789')}]")
+            panel = page.locator(f"[data-panel={node}]")
+            panel.wait_for()
+            for name, value in values.items():
+                field = panel.locator(f"[data-field={name}]")
+                if field.evaluate("el => el.tagName") == "SELECT":
+                    field.locator(f"option[value='{value}']").wait_for(state="attached")
+                    field.select_option(value)
+                else:
+                    field.fill(value)
+            page.click("[data-action=close-panel]")
+            if before:  # once checked: a card grows with its summary
+                page.locator(f"[data-node={node}] .sr-only", has_text="Connect an input").wait_for(state="attached")
+                drag(page, page.locator(f"[data-node={before}] [data-handleid={port}]"),
+                     page.locator(f"[data-node={node}] .react-flow__handle.target"))
+
+        add_node("plex_library1", "source", library="2")  # shows, which the filter does not take
+        add_node("plex_movie1", "filter", "plex_library1", "out", mode="unwatched")
+        page.click("[data-node=plex_movie1]")
+        panel = page.locator("[data-panel=plex_movie1]")
+        assert panel.locator("[data-hint]").inner_text() == (
+            "Source: one Plex movie library. Watch history: account of the Plex token under Settings › Plex.")
+        needs = "Needs exactly one Plex movie library as source, connected: Serien (shows)"
+        panel.locator(".node-problems", has_text=needs).wait_for()
+        steps.ok("Plex movie filter: names the account and what it needs as source", page)
+        page.click("[data-action=close-panel]")
+        page.click("[data-node=plex_library1]")
+        page.locator("[data-panel=plex_library1] select[data-field=library]").select_option("1")
+        page.click("[data-action=close-panel]")
+        add_node("plex_movie2", "filter", "plex_movie1", mode="added", days="30")
+        add_node("plex_movie3", "filter", "plex_movie2", mode="runtime", under="90")
+        add_node("collection1", "output", "plex_movie3", library="1", name="Tonight")
+        page.wait_for_selector("[data-checks=ok]")
+        world.router.log.clear()
+        page.click("[data-action=dry-run]")
+        page.wait_for_url(re.compile(r".*/flows/runs/\d+$"))
+        page.wait_for_selector(".output-card [data-output=collection1]")
+        assert page.inner_text(".output-card [data-outcome=added]").strip() == "1 to add"
+
+        def paths() -> dict[str, list[str]]:
+            """What each filter saw of a title."""
+            return {row.get_attribute("data-title"): [step for step in row.locator("p > span > span").all_inner_texts()
+                                                      if step.startswith("Plex movie: ")]
+                    for row in page.locator(".flow-title").all()}
+
+        seen = paths()
+        assert len(seen) == 6 and seen["Dune"] == ["Plex movie: No match (Watched 2 times)"], seen
+        assert [step.split(" 20")[0] for step in seen["The Grinch"]] == [
+            "Plex movie: Match (Never played)", "Plex movie: Match (Added", "Plex movie: Match (Runtime 85 min 12 s)"]
+        assert [step.split(" 20")[0] for step in seen["The Lord of the Rings: The Fellowship of the Ring"]] == [
+            "Plex movie: Match (Unwatched, last played", "Plex movie: No match (Added"]
+        assert seen["Oppenheimer"][-1] == "Plex movie: No match (Runtime 180 min 12 s)"
+        assert world.router.log and all(entry.startswith("GET ") for entry in world.router.log), world.router.log
+        assert world.plex.find_collection("Tonight") is None
+        steps.ok("Dry run: unwatched movies under 90 minutes, added in the last 30 days", page)
+        world.plex.cut_off["1"] = 0  # Plex fails while it lists the movies
+        page.click("[data-action=again]")
+        page.wait_for_selector(".run-node[data-node=plex_movie1] [data-unread='6']")
+        assert "Filme: 6 movies not read from Plex (Plex returned 502" in page.inner_text(".run-notes")
+        wait_for(lambda: list(paths().values()) == [["Plex movie: Not read from Plex"]] * 6, what="titles left unread")
+        world.plex.cut_off.clear()
+        steps.ok("A failed read is no No match: the run says what Plex did not answer", page)
+
         # 43
         visited: set[str] = set()
         for path in MAIN_PAGES:

@@ -340,6 +340,11 @@ function NodePanel({ node, info, problems, ports, onChange, onRemove, onClose }:
           <Notice tone="red">Unknown node type: {node.data.type}</Notice>
         </div>
       )}
+      {info?.hint && (
+        <p className="mt-2 text-xs text-gray-400" data-hint>
+          {info.hint}
+        </p>
+      )}
       {info?.missing && (
         <div className="mt-3">
           <Notice>{link ? <Link to={link} className="underline underline-offset-2">{info.missing}</Link> : info.missing}</Notice>

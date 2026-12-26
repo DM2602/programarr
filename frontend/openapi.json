@@ -12713,6 +12713,17 @@
             "type": "array",
             "title": "Fields"
           },
+          "hint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hint"
+          },
           "missing": {
             "anyOf": [
               {
@@ -12749,6 +12760,7 @@
           "inputs",
           "ports",
           "fields",
+          "hint",
           "missing",
           "rules",
           "each_default"

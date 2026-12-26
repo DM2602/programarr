@@ -1240,6 +1240,7 @@ class NodeTypeView(Model):
     inputs: bool
     ports: list[NodeTypePort]
     fields: list[SourceField]  # for a filter with rules: the fields of one rule
+    hint: str | None = None  # what it needs and whose data it uses, above the fields
     missing: str | None = None
     rules: bool = False  # one output per rule, plus No match
     each_default: bool | None = None  # a title fitting several rules goes to each of them

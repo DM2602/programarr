@@ -13,7 +13,7 @@ library.
 
 | Option | What it does |
 | --- | --- |
-| **Mirror** | Removes titles that are no longer in the result. If a source was incomplete, all members stay. |
+| **Mirror** | Removes titles that are no longer in the result. If a source or filter was incomplete, all members stay. |
 | **Append** | Adds new titles and keeps the others. |
 | Order | By list, release date, or title. |
 | Maximum size | Keeps the collection short. |

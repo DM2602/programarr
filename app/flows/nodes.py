@@ -8,8 +8,8 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
-from datetime import date
-from typing import Any, ClassVar
+from datetime import date, datetime
+from typing import Any, ClassVar, NamedTuple
 
 from .. import db, services, settings
 from ..arr.library import TAG, clean_tag, profile_name
@@ -17,6 +17,7 @@ from ..collections import store as collection_store
 from ..lists import runs
 from ..lists.base import Adapter, Field, SourceError, clean_values
 from ..lists.mdblist import list_ref
+from ..plex import MovieState
 from .codes import COUNTRIES, GENRE_NAMES, GENRES, LANGUAGES, genre_ids
 
 
@@ -30,6 +31,12 @@ class Port:
     label: str
 
 
+class PlexItem(NamedTuple):
+    """One copy of a title in Plex."""
+    library: str
+    key: str
+
+
 @dataclass
 class Title:
     """One title on its way through a flow."""
@@ -37,6 +44,8 @@ class Title:
     media: dict
     rank: int | None = None
     in_plex: bool | None = None
+    copies: tuple[PlexItem, ...] = ()  # where a Plex library source found it
+    movie: MovieState | None = None  # only for the Plex movie filter, which takes no title without it
 
 
 def by_rank(titles: list[Title]) -> list[Title]:
@@ -60,9 +69,15 @@ class NodeType:
     inputs: ClassVar[bool] = True
     ports: ClassVar[list[Port]] = []
     fields: ClassVar[list[Field]] = []
+    hint: ClassVar[str | None] = None  # a short line above the settings
 
     def missing(self) -> str | None:
         """What has to be set up first, or None."""
+        return None
+
+    def check_sources(self, sources: list[tuple[NodeType, dict | None]]) -> str | None:
+        """What is wrong with the sources whose titles reach this node, or None. Each comes with its checked
+        settings, None while they have problems of their own."""
         return None
 
     def clean(self, config: dict) -> dict:
@@ -87,6 +102,7 @@ class NodeType:
             "inputs": self.inputs,
             "ports": [{"key": port.key, "label": port.label} for port in self.ports],
             "fields": [spec.as_dict() for spec in self.fields],
+            "hint": self.hint,
             "missing": self.missing(),
         }
 
@@ -561,6 +577,123 @@ class PlexFilter(Filter):
         return (["match"], "In Plex") if title.in_plex else (["no_match"], "Not in Plex")
 
 
+DAY = 86400
+
+
+def one_movie(copies: list[MovieState]) -> MovieState:
+    """Several copies in a library count as one movie, with the most plays, the latest play, the earliest date
+    added and the longest runtime of any copy. A copy without a value leaves it to the others."""
+    plays = [copy.plays for copy in copies]
+    return MovieState(
+        runtime=max((copy.runtime for copy in copies if copy.runtime), default=None),
+        added_at=min((copy.added_at for copy in copies if copy.added_at), default=None),
+        plays=max((count for count in plays if count), default=None if None in plays else 0),
+        played_at=max((copy.played_at for copy in copies if copy.played_at), default=None),
+    )
+
+
+def _when(seconds: int) -> str:
+    return datetime.fromtimestamp(seconds).strftime("%Y-%m-%d %H:%M")
+
+
+class PlexMovieFilter(RuleFilter):
+    """Plays, runtime and date added of the movies in one Plex library. The engine reads them from Plex while
+    the flow runs; a movie it could not read never gets here."""
+    key = "plex_movie"
+    label = "Plex movie"
+    hint = "Source: one Plex movie library. Watch history: account of the Plex token under Settings › Plex."
+    rule_fields: ClassVar[list[Field]] = [
+        Field("mode", "Condition", "select", options=[
+            ("unwatched", "Unwatched"), ("watched", "Watched"), ("runtime", "Runtime"),
+            ("added", "Added within the last"), ("played", "Last played more than")], default="unwatched"),
+        Field("min", "At least (minutes)", "number", default=None, required=False, min=1, max=1440,
+              when={"mode": ["runtime"]}),
+        Field("under", "Under (minutes)", "number", default=None, required=False, min=1, max=1440,
+              when={"mode": ["runtime"]}),
+        Field("days", "Days", "number", default=30, min=1, max=36500, when={"mode": ["added", "played"]}),
+        Field("never", "Never played", "select", options=[("no_match", "No match"), ("match", "Match")],
+              default="no_match", when={"mode": ["played"]}),
+    ]
+
+    def missing(self) -> str | None:
+        if not (settings.get("plex_url") and settings.get("plex_token")):
+            return "Set up Plex under Settings › Plex"
+        return None
+
+    def check_sources(self, sources: list[tuple[NodeType, dict | None]]) -> str | None:
+        connected: dict[str, str] = {}
+        fits = True
+        for node_type, config in sources:
+            if not isinstance(node_type, PlexSource):
+                connected[node_type.key], fits = node_type.label, False
+            elif config is not None and (lib := _library(config["library"])):
+                movies = lib["type"] == "movie"
+                connected[f"{node_type.key}:{lib['key']}"] = lib["title"] if movies else f"{lib['title']} (shows)"
+                fits = fits and movies
+        if fits and len(connected) <= 1:
+            return None
+        return f"Needs exactly one Plex movie library as source, connected: {', '.join(connected.values())}"
+
+    def clean_rule(self, rule: dict) -> dict:
+        clean = super().clean_rule(rule)
+        if clean["mode"] == "runtime":
+            if clean["min"] is None and clean["under"] is None:
+                raise ConfigError("Set a minimum or maximum runtime")
+            if clean["min"] is not None and clean["under"] is not None and clean["min"] >= clean["under"]:
+                raise ConfigError("Minimum runtime is not below the maximum")
+        return clean
+
+    def at(self, config: dict, now: int) -> dict:
+        """The settings with days as a moment, counted back once per run: all titles and filters share it."""
+        return {**config, "rules": [
+            {**rule, "since": now - rule["days"] * DAY} if rule["mode"] in ("added", "played") else rule
+            for rule in config["rules"]]}
+
+    def rule_label(self, rule: dict) -> str:
+        mode, days = rule["mode"], rule["days"]
+        if mode == "runtime":
+            low, under = rule["min"], rule["under"]
+            if under is None:
+                return f"Runtime {low} min or longer"
+            return f"Runtime under {under} min" if low is None else f"Runtime {low} to under {under} min"
+        if mode == "added":
+            return "Added in the last day" if days == 1 else f"Added in the last {days} days"
+        if mode == "played":
+            text = f"Last played over {days} day{'s' if days != 1 else ''} ago"
+            return f"{text} or never" if rule["never"] == "match" else text
+        return "Watched" if mode == "watched" else "Unwatched"
+
+    def rule_summary(self, rule: dict) -> str:
+        account = " (Plex account)" if rule["mode"] in ("unwatched", "watched", "played") else ""
+        return self.rule_label(rule) + account
+
+    def rule_test(self, rule: dict, title: Title) -> tuple[bool, str]:
+        movie, mode = title.movie, rule["mode"]
+        never = movie.plays == 0 and movie.played_at is None
+        if mode == "runtime":
+            if movie.runtime is None:
+                return False, "Runtime unknown"
+            minutes, rest = divmod(movie.runtime // 1000, 60)
+            low, under = rule["min"], rule["under"]
+            fits = (low is None or movie.runtime >= low * 60_000) and (under is None or movie.runtime < under * 60_000)
+            return fits, f"Runtime {minutes} min{f' {rest} s' if rest else ''}"
+        if mode == "added":
+            if movie.added_at is None:
+                return False, "Date added unknown"
+            return movie.added_at >= rule["since"], f"Added {_when(movie.added_at)}"
+        if mode == "played":
+            if never:
+                return rule["never"] == "match", "Never played"
+            if movie.played_at is None:
+                return False, "Last played unknown"
+            return movie.played_at < rule["since"], f"Last played {_when(movie.played_at)}"
+        if movie.plays is None:
+            return False, "Plays unknown"
+        if movie.plays:
+            return mode == "watched", "Watched once" if movie.plays == 1 else f"Watched {movie.plays} times"
+        return mode == "unwatched", "Never played" if never else f"Unwatched, last played {_when(movie.played_at)}"
+
+
 # -- outputs ----------------------------------------------------------------------------------------
 
 OUTCOMES = {
@@ -803,8 +936,8 @@ def _build() -> Registry:
     for adapter in runs.ADAPTERS.values():
         registry.types[adapter.key] = SourceNode(adapter)
     for node in (PlexSource(), TypeSwitch(), RatingFilter(), YearFilter(), GenreFilter(), CountryFilter(),
-                 LanguageFilter(), RankFilter(), SeasonsFilter(), PlexFilter(), RadarrOutput(), SonarrOutput(),
-                 CollectionOutput(), MdblistOutput()):
+                 LanguageFilter(), RankFilter(), SeasonsFilter(), PlexFilter(), PlexMovieFilter(), RadarrOutput(),
+                 SonarrOutput(), CollectionOutput(), MdblistOutput()):
         assert node.key not in registry.types, node.key
         registry.types[node.key] = node
     return registry

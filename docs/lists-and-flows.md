@@ -100,6 +100,32 @@ certain genres, to Radarr and into a Plex collection.
 and whether a title is in Plex. Filters with rules send a title to the first branch that fits, or to all of
 them. **No match** takes the rest.
 
+### Plex movie filter
+
+Sorts the movies of one Plex library by plays, runtime, and date added. Put several in a row to combine
+conditions. For unwatched movies under 90 minutes that you added in the past 30 days, connect a **Plex library**
+to **Unwatched**, then to **Runtime** under 90, then to **Added within the last** 30 days.
+
+| Condition | Matches |
+| --- | --- |
+| **Unwatched**, **Watched** | No finished play, or at least one. A movie that was only started is unwatched. |
+| **Runtime** | From **At least** to just below **Under**: 89:59 is under 90 minutes, 90:00 is not. |
+| **Added within the last** | The date added in Plex is at most that many days ago. |
+| **Last played more than** | The last play, finished or not, is more than that many days ago. **Never played** decides about movies without one. |
+
+- **One movie library**: the titles must come from exactly one **Plex library** with movies, directly or through
+  other filters. Otherwise the editor says what is connected, and the flow does not run.
+- **Plex account**: plays are those of the account whose token is under **Settings › Plex**, not of other users.
+  Every run reads them again. Apart from the values in its history, Programarr does not store them.
+- **Days** are 24 hours each, counted back from the start of the run.
+- **Several copies** of a movie in the library count as one, with the most plays, the latest play, the earliest
+  date added, and the longest runtime of any copy. So it is watched if one copy is. Copies in other libraries are
+  not read.
+
+The page of a run shows the value of each movie, such as `Runtime 89 min 59 s` or `Never played`. If Plex has no
+value, it says so, for example `Runtime unknown`, and the movie goes to **No match**. A movie that could not be
+read, because Plex failed or no longer has it, goes to no branch at all, and the result counts as incomplete.
+
 ## Outputs
 
 ### Radarr and Sonarr
@@ -116,7 +142,7 @@ them. **No match** takes the rest.
 - By default, the output creates a private static list and keeps using it, also after you rename it. You can
   choose a static list of your own instead.
 - **Append** keeps other titles in the list. **Mirror** removes them, so look at the dry run first. If a source
-  was incomplete, the list stays as it is.
+  or filter was incomplete, the list stays as it is.
 - The description is sent to MDBList, and you get a warning if MDBList does not confirm it. Its
   [public API](https://api.mdblist.com/docs/) names only the title and privacy as editable.
 

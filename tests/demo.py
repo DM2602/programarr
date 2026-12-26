@@ -111,6 +111,25 @@ async def build(world) -> None:
     await build_home(world)
     build_history(world)
     await build_overlays(world)
+    build_plays(world)
+
+
+def build_plays(world) -> None:
+    """Runtime, date added and plays of the movies in Plex, for its own account only: The Grinch, watched by
+    others in Tautulli, is the one unwatched movie under 90 minutes from the last 30 days. Set last, so that
+    nothing before sees other dates."""
+    import time
+
+    now, minute, day = int(time.time()), 60_000, 86400
+    keys = {item["title"]: key for key, item in world.plex.items.items()}
+    for title, runtime, added, plays, played in (
+        ("The Grinch", 85, None, None, None), ("Dune: Part Two", 166, None, 1, 3),
+        ("Oppenheimer", 180, None, None, None), ("Dune", 155, 400, 2, 90), ("Arrival", 116, 700, 1, 500),
+        ("Der Herr der Ringe: Die Gefährten", 179, 900, None, 12)):  # started, but not finished
+        world.plex.set_movie(keys[title], duration=runtime * minute + 12_000, viewCount=plays,
+                             lastViewedAt=played and now - played * day)
+        if added:
+            world.plex.set_movie(keys[title], addedAt=now - added * day)
 
 
 async def build_overlays(world) -> None:
