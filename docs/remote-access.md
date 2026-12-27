@@ -6,10 +6,13 @@
 
 ## HTTPS
 
-Use HTTPS when Programarr is reachable from outside. The session cookie then gets the **Secure** flag.
+Use HTTPS when Programarr is reachable from outside. The session cookie then gets the **Secure** flag and responses
+include `Strict-Transport-Security` (HSTS).
 
 Programarr accepts the forwarded scheme and client IP from proxies on the same machine and in private networks. Set
-`FORWARDED_ALLOW_IPS` in `.env` to the addresses or networks of your proxies to narrow this down.
+`FORWARDED_ALLOW_IPS` in `.env` to the addresses or networks of your proxies to narrow this down. Sign-in rate limiting
+tracks client IP addresses, so keeping `FORWARDED_ALLOW_IPS` matched to your proxy ensures visitors do not share a
+single limit.
 
 ## Sign-in through a proxy
 

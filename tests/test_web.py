@@ -495,3 +495,112 @@ def test_openapi_file_is_current(client):
     """The web app's TypeScript types come from frontend/openapi.json; regenerate it after API changes."""
     committed = json.loads((ROOT / "frontend" / "openapi.json").read_text())
     assert committed == client.app.openapi(), "Run: python -m app.openapi > frontend/openapi.json"
+
+
+def test_login_rate_limits_per_ip_and_globally(world, client, monkeypatch):
+    import asyncio
+    from types import SimpleNamespace
+
+    from fastapi import HTTPException
+
+    from app.web import auth
+    from app.web.schemas import LoginBody
+
+    clock = [1000.0]
+
+    async def no_sleep(_seconds):
+        return None
+
+    config.APP_PASSWORD = "secret"
+    auth.reset_rate_limit()
+    monkeypatch.setattr(auth, "_now", lambda: clock[0])
+    monkeypatch.setattr(auth.asyncio, "sleep", no_sleep)
+    try:
+        for _ in range(auth.LOGIN_IP_LIMIT):
+            res = client.post("/api/auth/login", json={"password": "wrong"})
+            assert res.status_code == 401
+        blocked = client.post("/api/auth/login", json={"password": "secret"})
+        assert blocked.status_code == 429
+        assert blocked.headers["retry-after"] == str(int(auth.LOGIN_WINDOW))
+        assert "Too many failed sign-in attempts" in blocked.json()["detail"]
+
+        # Window expiry allows login again without resetting state.
+        clock[0] += auth.LOGIN_WINDOW + 1
+        assert client.post("/api/auth/login", json={"password": "secret"}).status_code == 200
+
+        # A successful login clears that IP's failure count.
+        for _ in range(auth.LOGIN_IP_LIMIT - 1):
+            assert client.post("/api/auth/login", json={"password": "wrong"}).status_code == 401
+        ok = client.post("/api/auth/login", json={"password": "secret"})
+        assert ok.status_code == 200 and ok.json()["signed_in"] is True
+        for _ in range(auth.LOGIN_IP_LIMIT):
+            assert client.post("/api/auth/login", json={"password": "wrong"}).status_code == 401
+        assert client.post("/api/auth/login", json={"password": "secret"}).status_code == 429
+
+        # Concurrent requests cannot bypass the limit because failures are recorded before sleeping.
+        auth.reset_rate_limit()
+
+        async def slow_sleep(_seconds):
+            await asyncio.sleep(0.05)
+
+        monkeypatch.setattr(auth.asyncio, "sleep", slow_sleep)
+
+        async def burst():
+            req = SimpleNamespace(client=SimpleNamespace(host="203.0.113.10"), session={})
+            body = LoginBody(password="wrong")
+            return await asyncio.gather(*(auth.login(req, body) for _ in range(auth.LOGIN_IP_LIMIT + 5)),
+                                        return_exceptions=True)
+
+        outcomes = asyncio.run(burst())
+        statuses = sorted(exc.status_code for exc in outcomes if isinstance(exc, HTTPException))
+        assert statuses == [401] * auth.LOGIN_IP_LIMIT + [429] * 5
+
+        # Global cap blocks new IPs after LOGIN_GLOBAL_LIMIT failures inside the window.
+        monkeypatch.setattr(auth.asyncio, "sleep", no_sleep)
+        auth.reset_rate_limit()
+        for i in range(auth.LOGIN_GLOBAL_LIMIT):
+            auth._record_failure(f"198.51.100.{i}", clock[0])
+        global_blocked = client.post("/api/auth/login", json={"password": "secret"})
+        assert global_blocked.status_code == 429 and int(global_blocked.headers["retry-after"]) >= 1
+        clock[0] += auth.LOGIN_WINDOW + 1
+        assert client.post("/api/auth/login", json={"password": "secret"}).status_code == 200
+    finally:
+        auth.reset_rate_limit()
+
+
+def test_security_headers_and_hsts(world, client):
+    config.APP_PASSWORD = ""
+    responses = [
+        client.get("/api/auth/state"),
+        client.get("/health"),
+        client.get("/"),
+        client.post("/api/sync", headers={"X-Programarr": ""}),
+    ]
+    config.APP_PASSWORD = "secret"
+    responses.append(client.get("/api/status"))
+    for response in responses:
+        assert response.headers["x-content-type-options"] == "nosniff"
+        assert response.headers["referrer-policy"] == "same-origin"
+        assert response.headers["x-frame-options"] == "DENY"
+        csp = response.headers["content-security-policy"]
+        for directive in ("default-src 'self'", "script-src 'self'", "object-src 'none'",
+                          "base-uri 'self'", "form-action 'self'", "frame-ancestors 'none'"):
+            assert directive in csp
+        script_src = next(part.strip() for part in csp.split(";") if part.strip().startswith("script-src"))
+        assert "'unsafe-inline'" not in script_src
+        assert "strict-transport-security" not in response.headers
+
+    config.APP_PASSWORD = ""
+    docs = client.get("/api/docs")
+    assert docs.status_code == 200
+    assert docs.headers["x-frame-options"] == "DENY"
+    assert "https://cdn.jsdelivr.net" in docs.headers["content-security-policy"]
+    assert "frame-ancestors 'none'" in docs.headers["content-security-policy"]
+    assert "strict-transport-security" not in docs.headers
+
+    https = TestClient(client.app, base_url="https://testserver", headers={"X-Programarr": "1"})
+    for path in ("/api/auth/state", "/"):
+        response = https.get(path)
+        assert response.headers["strict-transport-security"] == "max-age=31536000"
+        assert response.headers["x-frame-options"] == "DENY"
+        assert "content-security-policy" in response.headers
