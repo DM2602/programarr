@@ -303,3 +303,46 @@ async def test_discord_webhook_restricts_host_path_and_redirects(world, client, 
 
     monkeypatch.setattr(http, "_transport", None)
     assert not notify.is_discord_webhook("https://discord.test/api/webhooks/1/abc")
+
+
+async def test_tpdb_preview_errors_do_not_trigger_login_or_full_download(world, monkeypatch):
+    from app.posters.sources import tpdb
+    from app.posters.sources.base import ImageRef, SourceError
+
+    requests: list[str] = []
+    mode = {"preview": "timeout"}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(str(request.url))
+        if request.url.path == "/thumb.jpg":
+            if mode["preview"] == "timeout":
+                raise httpx.ReadTimeout("timed out", request=request)
+            if mode["preview"] == "oversized":
+                return httpx.Response(200, headers={"content-type": "image/jpeg"},
+                                      content=b"\xff\xd8" + b"0" * (http.MAX_IMAGE_BYTES + 1))
+            if mode["preview"] == "404":
+                return httpx.Response(404)
+            if mode["preview"] == "410":
+                return httpx.Response(410)
+            return httpx.Response(503)
+        if request.url.path == "/api/assets/42":
+            return httpx.Response(200, headers={"content-type": "image/jpeg"}, content=b"\xff\xd8\xfffull")
+        raise AssertionError(f"Unexpected request: {request.url}")
+
+    monkeypatch.setattr(http, "_transport", httpx.MockTransport(handler))
+    ref = ImageRef("tpdb", "42", "movie", url="https://tpdb.test/api/assets/42",
+                   thumb_url="https://cdn.tpdb.test/thumb.jpg")
+
+    for preview_mode in ("timeout", "oversized", "503"):
+        mode["preview"] = preview_mode
+        requests.clear()
+        with pytest.raises(SourceError, match="ThePosterDB preview"):
+            await tpdb.fetch(ref, thumb=True)
+        assert requests == ["https://cdn.tpdb.test/thumb.jpg"], preview_mode
+
+    for missing_mode in ("404", "410"):
+        mode["preview"] = missing_mode
+        requests.clear()
+        data, content_type = await tpdb.fetch(ref, thumb=True)
+        assert data == b"\xff\xd8\xfffull" and content_type == "image/jpeg"
+        assert requests == ["https://cdn.tpdb.test/thumb.jpg", "https://tpdb.test/api/assets/42"]

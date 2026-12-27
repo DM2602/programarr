@@ -499,7 +499,7 @@ async def fetch(ref: ImageRef, thumb: bool = False) -> tuple[bytes, str]:
             data, content_type = await http.fetch_public(
                 ref.thumb_url, headers={"User-Agent": _ua(), "Referer": _base() + "/"})
         except http.FetchError as exc:
-            if "own network" in str(exc) or "Only " in str(exc):
+            if exc.status not in (404, 410):
                 raise SourceError(f"ThePosterDB preview: {exc}") from exc
         else:
             if _looks_like_image(httpx.Headers({"content-type": content_type}), data):

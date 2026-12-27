@@ -42,6 +42,10 @@ def is_challenge(status: int, text: str) -> bool:
 class FetchError(Exception):
     """A download failed; the message is meant for the UI."""
 
+    def __init__(self, message: str, *, status: int | None = None) -> None:
+        super().__init__(message)
+        self.status = status
+
 
 def set_transport(transport: httpx.AsyncBaseTransport | None) -> None:
     global _transport
@@ -188,7 +192,7 @@ async def fetch_public(url: str, allow_private: bool = False, max_redirects: int
                         current = urljoin(current, location)
                         continue
                     if response.status_code >= 400:
-                        raise FetchError(f"Server returned {response.status_code}")
+                        raise FetchError(f"Server returned {response.status_code}", status=response.status_code)
                     data = await read_limited(response)
                     return data, response.headers.get("content-type", "")
             except httpx.HTTPError as exc:

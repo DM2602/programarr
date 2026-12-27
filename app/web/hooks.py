@@ -99,10 +99,11 @@ def _check(request: Request, token: str | None) -> None:
         )
     expected = str(settings.get("hook_token") or "")
     supplied = _extract_token(request, token)
-    if not expected or not supplied or not hmac.compare_digest(supplied, expected):
+    if not expected or not supplied or not hmac.compare_digest(
+        supplied.encode("utf-8"), expected.encode("utf-8")
+    ):
         _record_failure(ip, now)
         raise HTTPException(403, "Missing or invalid token")
-    _failures_by_ip.pop(ip, None)
 
 
 def _object(value) -> dict:

@@ -734,7 +734,34 @@ def test_webhooks_accept_header_tokens_and_rate_limit_failures(world, client, mo
         settings.set("hook_token", token)
         hooks.reset_rate_limit()
 
+        # Credential precedence: X-Programarr-Token > Authorization: Bearer > ?token=.
+        hooks.reset_rate_limit()
+        assert client.post(f"/api/hooks/sonarr?token={token}",
+                           headers={"Authorization": "Bearer unrelated"},
+                           json={"eventType": "Test"}).status_code == 403
+        assert client.post("/api/hooks/sonarr",
+                           headers={"X-Programarr-Token": token, "Authorization": "Bearer unrelated"},
+                           json={"eventType": "Test"}).status_code == 200
+        assert client.post(f"/api/hooks/sonarr?token={token}",
+                           headers={"X-Programarr-Token": "wrong"},
+                           json={"eventType": "Test"}).status_code == 403
+
+        # Non-ASCII token is treated as a normal 403 and counts as one failure.
+        hooks.reset_rate_limit()
+        res = client.post("/api/hooks/sonarr", params={"token": "töken"}, json={"eventType": "Test"})
+        assert res.status_code == 403
+        assert sum(len(bucket) for bucket in hooks._failures_by_ip.values()) == 1
+
+        # Valid calls do not clear earlier failures inside the rolling window.
+        hooks.reset_rate_limit()
+        for _ in range(hooks.HOOK_IP_LIMIT - 1):
+            assert client.post("/api/hooks/sonarr?token=wrong", json={"eventType": "Test"}).status_code == 403
+        assert client.post(f"/api/hooks/sonarr?token={token}", json={"eventType": "Test"}).status_code == 200
+        assert client.post("/api/hooks/sonarr?token=wrong", json={"eventType": "Test"}).status_code == 403
+        assert client.post(f"/api/hooks/sonarr?token={token}", json={"eventType": "Test"}).status_code == 429
+
         # Repeated invalid tokens trigger 429 with Retry-After and log a warning.
+        hooks.reset_rate_limit()
         with caplog.at_level(logging.WARNING, logger="programarr"):
             for _ in range(hooks.HOOK_IP_LIMIT):
                 res = client.post("/api/hooks/sonarr?token=wrong", json={"eventType": "Test"})
