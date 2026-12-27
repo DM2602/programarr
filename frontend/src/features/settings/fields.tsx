@@ -1,10 +1,11 @@
 import { CheckCircleIcon, ExclamationCircleIcon } from "@heroicons/react/20/solid";
 import { useQueryClient } from "@tanstack/react-query";
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { api, errorText, unwrap, type Schemas } from "../../api/client";
 import { Button } from "../../components/Button";
 import { STICKY_BAR, Switch } from "../../components/Controls";
 import { Card, Spinner } from "../../components/ui";
+import { sameOrigin } from "../../lib/format";
 
 export type Values = Schemas["SettingsValues"];
 export type Key = keyof Values;
@@ -172,12 +173,20 @@ export function CheckRow({ form, name, label, hint }: { form: Form; name: Key; l
   );
 }
 
-export function SecretField({ form, name, label, hint, autoComplete = "off" }: { form: Form; name: Key; label: string; hint?: ReactNode; autoComplete?: string }) {
+export function originChanged(form: Form, urlKey: Key | undefined): boolean {
+  if (!urlKey || !(urlKey in form.draft)) return false;
+  const oldUrl = String(form.original[urlKey] ?? "").trim().replace(/\/+$/, "");
+  const newUrl = String(form.get(urlKey) ?? "").trim().replace(/\/+$/, "");
+  return oldUrl !== newUrl && !sameOrigin(oldUrl, newUrl);
+}
+
+export function SecretField({ form, name, label, hint, autoComplete = "off", urlKey }: { form: Form; name: Key; label: string; hint?: ReactNode; autoComplete?: string; urlKey?: Key }) {
   const id = `f-${name}`;
   const stored = form.original[name] === true;
   const pending = form.draft[name];
   const clearing = pending === false;
-  const placeholder = clearing ? "Removed when you save" : stored ? "Saved. Leave empty to keep it." : "";
+  const willClear = stored && !clearing && typeof pending !== "string" && originChanged(form, urlKey);
+  const placeholder = clearing ? "Removed when you save" : willClear ? "Cleared when you save. Enter it again." : stored ? "Saved. Leave empty to keep it." : "";
   return (
     <Row label={label} hint={hint} htmlFor={id}>
       <div className="flex gap-2">
@@ -197,6 +206,11 @@ export function SecretField({ form, name, label, hint, autoComplete = "off" }: {
           </Button>
         )}
       </div>
+      {willClear && (
+        <p className="mt-1.5 text-xs text-yellow-300" role="alert" data-origin-warning={name}>
+          Saving this address clears the stored {label.toLowerCase()}. Enter it again to keep connecting.
+        </p>
+      )}
     </Row>
   );
 }
@@ -207,8 +221,15 @@ export function typed(form: Form, name: Key): string | null {
   return typeof pending === "string" && pending ? pending : null;
 }
 
-export function TestButton({ what, label, body }: { what: string; label: string; body: () => { value?: string | null; extra?: string | null } }) {
+export function TestButton({ what, label, body, resetKey }: { what: string; label: string; body: () => { value?: string | null; extra?: string | null }; resetKey?: string }) {
   const [result, setResult] = useState<Result | null>(null);
+  const lastReset = useRef(resetKey);
+  useEffect(() => {
+    if (resetKey !== lastReset.current) {
+      lastReset.current = resetKey;
+      setResult(null);
+    }
+  }, [resetKey]);
   const test = async () => {
     setResult({ busy: true, text: "Testing…" });
     try {

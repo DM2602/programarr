@@ -16,7 +16,7 @@ from bs4 import BeautifulSoup
 from bs4.element import Tag
 
 from .. import cache, http, jobs, settings
-from ..util import split_title_year
+from ..util import safe_http_url, split_title_year
 from .base import Adapter, Fetched, Field, RawEntry, SourceError, int_or_none
 from .scrape import NotFound, page
 
@@ -130,7 +130,7 @@ def parse_feed(xml: str) -> list[dict]:
         movie, show = int_or_none(_text(item, "tmdb:movieId")), int_or_none(_text(item, "tmdb:tvId"))
         films.append({"title": title, "year": int_or_none(_text(item, "letterboxd:filmYear")), "tmdb": movie or show,
                       "kind": "movie" if movie else "show" if show else None, "watched": watched,
-                      "url": _text(item, "link")})
+                      "url": safe_http_url(_text(item, "link")) or ""})
     films.sort(key=lambda film: film["watched"], reverse=True)
     once: dict[tuple, dict] = {}
     for film in films:

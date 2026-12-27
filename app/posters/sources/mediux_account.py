@@ -12,16 +12,17 @@ from __future__ import annotations
 import asyncio
 import time
 from typing import Any
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 import httpx
 
 from ... import http, settings
-from ...util import event
+from ...util import event, safe_http_url
 from . import mediux
 from .base import SourceError
 
 CLIENT_ID = "iMTiIKRXJjOSxVjrZuGdLfOiwqbnntkD"  # Programarr's app at MediUX: public, a device-flow client has no secret
+CANONICAL_LINK = "https://mediux.io/link"
 SCOPES = "relationships:read offline_access"
 REFRESH_EARLY = 60  # seconds before it runs out, the access token is refreshed
 PER_PAGE = 100  # relationships in one page, MediUX' maximum
@@ -132,6 +133,19 @@ def _expires(token: dict) -> float:
     return time.time() + (float(seconds) if isinstance(seconds, (int, float)) and seconds > 0 else 3600.0)
 
 
+def _mediux_link(value: Any) -> str | None:
+    """Accept only https links on MediUX's own host for device-flow approval."""
+    url = safe_http_url(str(value) if value else None)
+    if not url:
+        return None
+    parts = urlsplit(url)
+    site_host = (urlsplit(mediux._site()).hostname or "").lower()
+    allowed = {host for host in (site_host, "mediux.io", "www.mediux.io") if host}
+    if parts.scheme.lower() != "https" or (parts.hostname or "").lower() not in allowed:
+        return None
+    return url
+
+
 # -- sign in ---------------------------------------------------------------------------------
 async def start() -> dict:
     """Ask MediUX for a code to approve at mediux.io/link and wait for the approval in the background."""
@@ -143,10 +157,11 @@ async def start() -> dict:
     if not code.get("device_code") or not code.get("user_code"):
         raise SourceError("MediUX sent no sign-in code")
     expires_in = code.get("expires_in") if isinstance(code.get("expires_in"), (int, float)) else 900
+    fallback = _mediux_link(f"{mediux._site()}/link") or CANONICAL_LINK
     pending = {
         "user_code": str(code["user_code"]),
-        "verification_uri": str(code.get("verification_uri") or f"{mediux._site()}/link"),
-        "verification_uri_complete": str(code.get("verification_uri_complete") or "") or None,
+        "verification_uri": _mediux_link(code.get("verification_uri")) or fallback,
+        "verification_uri_complete": _mediux_link(code.get("verification_uri_complete")),
         "expires_at": int(time.time() + expires_in),
     }
     if _waiter and not _waiter.done():

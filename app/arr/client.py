@@ -12,6 +12,7 @@ from urllib.parse import quote
 import httpx
 
 from .. import http, jobs, services, settings
+from ..util import safe_http_url
 
 SERVICES = {
     "radarr": {"label": "Radarr", "kind": "movie"},
@@ -59,7 +60,8 @@ def configured(service: str) -> bool:
 
 def link_base(service: str) -> str:
     """Address for links in the browser: the external one if set, else the one Programarr uses."""
-    return (settings.get(f"{service}_external_url") or settings.get(f"{service}_url") or "").rstrip("/")
+    raw = safe_http_url(settings.get(f"{service}_external_url")) or safe_http_url(settings.get(f"{service}_url"))
+    return raw.rstrip("/") if raw else ""
 
 
 def _problem(name: str, response: httpx.Response) -> str:
@@ -177,7 +179,7 @@ async def lookup(kind: str, tmdb_id: str | int | None, tvdb_id: str | int | None
     found = next((row for row in rows if isinstance(row, dict)), None) if isinstance(rows, list) else None
     if found and found.get("titleSlug"):
         result.update(present=True, monitored=bool(found.get("monitored")),
-                      url=f"{base}/{'movie' if service == 'radarr' else 'series'}/{found['titleSlug']}")
+                      url=f"{base}/{'movie' if service == 'radarr' else 'series'}/{found['titleSlug']}" if base else None)
         if service == "radarr":
             result["downloaded"] = bool(found.get("hasFile"))
         else:
@@ -189,5 +191,5 @@ async def lookup(kind: str, tmdb_id: str | int | None, tvdb_id: str | int | None
         term = f"tmdb:{tmdb_id}" if tmdb_id else f"imdb:{imdb_id}" if imdb_id else title
     else:
         term = f"tvdb:{tvdb_id}" if tvdb_id else title
-    result["url"] = f"{base}/add/new?term={quote(str(term))}" if term else None
+    result["url"] = f"{base}/add/new?term={quote(str(term))}" if base and term else None
     return result

@@ -495,3 +495,73 @@ def test_openapi_file_is_current(client):
     """The web app's TypeScript types come from frontend/openapi.json; regenerate it after API changes."""
     committed = json.loads((ROOT / "frontend" / "openapi.json").read_text())
     assert committed == client.app.openapi(), "Run: python -m app.openapi > frontend/openapi.json"
+
+
+def test_settings_and_connection_tests_protect_secrets_and_urls(world, client):
+    from app import arr
+    from app.posters import views
+
+    fixed = ("mediux_api", "mediux_site", "tpdb_base", "tmdb_api", "tmdb_image",
+             "fanart_api", "tvmaze_api", "mdblist_api", "trakt_api", "flixpatrol_base")
+    before = {key: settings.get(key) for key in fixed}
+    saved = client.post("/api/settings", json={key: "https://evil.test" for key in fixed})
+    assert saved.status_code == 200 and saved.json()["saved"] == []
+    assert {key: settings.get(key) for key in fixed} == before
+
+    for key in ("plex_url", "radarr_external_url", "base_url", "discord_webhook"):
+        for bad_url in ("javascript:alert(1)", "data:text/html,x", "ftp://example.com"):
+            assert client.post("/api/settings", json={key: bad_url}).status_code == 400, (key, bad_url)
+
+    # Changing a service URL to another origin without a new secret clears the stored secret.
+    world.fill_lists()
+    assert settings.get("plex_token") and settings.get("radarr_key") and settings.get("sonarr_key")
+    assert settings.get("tautulli_key") and settings.get("tracearr_key")
+    res = client.post("/api/settings", json={"plex_url": "https://other.test:32400"}).json()
+    assert set(res["saved"]) == {"plex_url", "plex_token"} and settings.get("plex_token") == ""
+    res = client.post("/api/settings", json={"radarr_url": ""}).json()
+    assert set(res["saved"]) == {"radarr_url", "radarr_key"} and settings.get("radarr_key") == ""
+    res = client.post("/api/settings", json={"sonarr_url": "http://sonarr.test:8989/sonarr"}).json()
+    assert res["saved"] == ["sonarr_url"] and settings.get("sonarr_key")
+    res = client.post("/api/settings", json={"tautulli_url": "https://tautulli2.test", "tautulli_key": "new-key"}).json()
+    assert set(res["saved"]) == {"tautulli_url", "tautulli_key"} and settings.get("tautulli_key") == "new-key"
+
+    # Connection tests refuse cross-origin secret fallback and non-http(s) addresses.
+    settings.set("plex_url", "https://plex.test")
+    settings.set("plex_token", world.plex.token)
+    world.router.log.clear()
+    for what, secret_label in (("plex", "token"), ("sonarr", "API key"),
+                               ("tautulli", "API key"), ("tracearr", "API key")):
+        out = client.post(f"/api/test/{what}", json={"extra": "https://evil.test"}).json()
+        assert out == {"ok": False, "message": f"Enter the {secret_label} again to test a different address"}
+    assert not any("evil.test" in line for line in world.router.log)
+    for what, payload in (
+        ("plex", {"extra": "javascript:alert(1)", "value": "tok"}),
+        ("flaresolverr", {"value": "javascript:alert(1)"}),
+        ("discord", {"value": "ftp://evil.test/hook"}),
+    ):
+        assert client.post(f"/api/test/{what}", json=payload).json() == {
+            "ok": False, "message": "Address must start with http:// or https://"}
+
+    # Link builders drop unsafe URLs.
+    settings.set("mediux_site", "javascript:alert(1)")
+    links = views.external_links({"type": "movie", "tmdb_id": "1", "tpdb_url": "javascript:alert(2)"})
+    assert [link["label"] for link in links] == ["TMDB"]
+    settings.set("radarr_external_url", "javascript:alert(3)")
+    settings.set("radarr_url", "http://radarr.test:7878")
+    assert arr.link_base("radarr") == "http://radarr.test:7878"
+    settings.set("radarr_url", "javascript:alert(4)")
+    assert arr.link_base("radarr") == ""
+
+    # Equivalent Unicode/Punycode hostnames keep the stored secret; genuine host changes clear it.
+    from app import util
+
+    assert util.same_origin("https://bücher.test", "https://xn--bcher-kva.test") is True
+    assert util.same_origin("https://bücher.test", "https://other.test") is False
+    assert util.safe_http_url("http://trusted.test\\@evil.test") is None
+    assert client.post("/api/settings", json={"plex_url": "http://trusted.test\\@evil.test"}).status_code == 400
+    settings.set("plex_url", "https://bücher.test")
+    settings.set("plex_token", world.plex.token)
+    res = client.post("/api/settings", json={"plex_url": "https://xn--bcher-kva.test"}).json()
+    assert res["saved"] == ["plex_url"] and settings.get("plex_token") == world.plex.token
+    res = client.post("/api/settings", json={"plex_url": "https://other.test"}).json()
+    assert set(res["saved"]) == {"plex_url", "plex_token"} and settings.get("plex_token") == ""
