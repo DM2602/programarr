@@ -132,8 +132,8 @@ async def _run_output(collection_id: int, titles: list[Title], arr_titles: dict[
         for title in target[limit:]:
             outcome.put(title.media_id, "skipped", f"Over the limit of {limit}")
         target = target[:limit]
-    in_library = media_store.in_plex([title.media_id for title in target], lib["key"])
-    asked, notes = await requested([title for title in target if title.media_id not in in_library], arr_titles)
+    copies = media_store.copies_in_plex([title.media_id for title in target], lib["key"])
+    asked, notes = await requested([title for title in target if title.media_id not in copies], arr_titles)
     outcome.notes.extend(notes)
     plex = Plex.from_settings()
     current = ({row["media_id"]: row for row in store.items(collection_id)}
@@ -144,6 +144,7 @@ async def _run_output(collection_id: int, titles: list[Title], arr_titles: dict[
         outcome.notes.append(f"{outcome.title}: {exc}")
         members = [row["item_key"] for row in current.values() if row["state"] == "in_plex" and row["item_key"]]
     in_collection = set(members or [])
+    in_library = _member_keys(target, copies, current, in_collection, swap=mirror and not incomplete_mirror)
     now = db.now()
     days = store.queue_days()
     rows: dict[int, dict] = {}
@@ -210,6 +211,22 @@ async def _run_output(collection_id: int, titles: list[Title], arr_titles: dict[
             if verdict.port in ("added", "removed"):
                 outcome.put(media_id, "failed", str(exc))
     return outcome
+
+
+def _member_keys(target: list[Title], copies: dict[int, list[str]], current: dict[int, dict], in_collection: set[str],
+                 swap: bool) -> dict[int, str]:
+    """The copy of each title Plex has that belongs into the collection: one that met the flow's filters, where they
+    told copies apart. A copy that is there already stays, unless another one met them and the mirror takes it out."""
+    chosen: dict[int, str] = {}
+    for title in target:
+        available = copies.get(title.media_id)
+        if not available:
+            continue
+        met = [key for key in available if key in title.picked]
+        there = (current.get(title.media_id) or {}).get("item_key")
+        stays = there in available and there in in_collection and (there in met or not met or not swap)
+        chosen[title.media_id] = there if stays else (met or available)[0]
+    return chosen
 
 
 # -- Plex ----------------------------------------------------------------------------------------------

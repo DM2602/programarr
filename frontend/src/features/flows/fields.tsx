@@ -2,6 +2,7 @@ import { XMarkIcon } from "@heroicons/react/20/solid";
 import { useEffect, useId, useMemo, useState, type KeyboardEvent } from "react";
 import { useArrOptions, useMdblistLists, usePlexLibraries, useTracearrServers } from "../../api/queries";
 import type { NodeField } from "./common";
+import { ValueSearch } from "./ValueSearch";
 
 type Values = Record<string, unknown>;
 type Option = { value: string; label: string };
@@ -29,7 +30,7 @@ function codeName(kind: string | null | undefined, code: string): string {
 }
 
 export function fieldDefaults(fields: NodeField[]): Values {
-  return Object.fromEntries(fields.map((field) => [field.key, field.default ?? (field.type === "multi" || field.type === "tokens" ? [] : field.type === "bool" ? false : "")]));
+  return Object.fromEntries(fields.map((field) => [field.key, field.default ?? (["multi", "tokens", "lookup"].includes(field.type) ? [] : field.type === "bool" ? false : "")]));
 }
 
 export type Rule = Values & { id: string; label?: string };
@@ -151,7 +152,9 @@ function Tokens({ field, value, onChange }: { field: NodeField; value: unknown; 
     ? dynamic.options
     : field.suggestions.map((code) => ({ value: code, label: codeName(field.dynamic, code) }));
   const add = (raw: string) => {
-    const entry = raw.trim();
+    const typed = raw.trim();
+    // A name from the list stands for its code.
+    const entry = suggestions.find((option) => option.label.toLowerCase() === typed.toLowerCase())?.value ?? typed;
     if (!entry || items.includes(entry)) return setText("");
     onChange([...items, entry]);
     setText("");
@@ -247,6 +250,15 @@ export function ConfigField({ field, value, onChange }: { field: NodeField; valu
   if (field.type === "bool") return <Toggle field={field} value={value} onChange={onChange} />;
   if (field.type === "tokens") return <Tokens field={field} value={value} onChange={onChange} />;
   if (field.type === "select" && field.dynamic) return <DynamicSelect field={field} value={value} onChange={onChange} />;
+  if (field.type === "lookup") {
+    return (
+      <div>
+        <Label htmlFor={id}>{field.label}</Label>
+        <ValueSearch id={id} field={field} value={value} onChange={onChange} />
+        <Hint field={field} />
+      </div>
+    );
+  }
   if (field.type === "multi") {
     const chosen = Array.isArray(value) ? (value as string[]) : [];
     return (
