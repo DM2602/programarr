@@ -152,8 +152,6 @@ These are settled. They can look like gaps or bugs, so do not "fix" them on the 
 - Specials are named `season-specials-poster.<ext>` in every mode, because Plex reads only this name for them.
 - Only certain matches reach an output. Uncertain and excluded titles never do.
 - MediUX is read through its public API at `api.mediux.io`. The old endpoints are gone.
-- No collections for franchises, studios, networks or people. Plex creates franchises itself, Programarr only draws
-  their posters.
 - **Continue Watching** stays at the top of Home. Rotation changes only the order of rows.
 - Sonarr 4 is required.
 
