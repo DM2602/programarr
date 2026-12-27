@@ -36,7 +36,7 @@ class Fetched:
 class Field:
     key: str
     label: str
-    type: str  # text | number | decimal | select | multi | bool | tokens (a list of free values)
+    type: str  # text | number | decimal | select | multi | bool | tokens (free values) | lookup (values with an id)
     options: list[tuple[str, str]] = field(default_factory=list)
     default: Any = None
     required: bool = True
@@ -120,6 +120,18 @@ def clean_values(fields: list[Field], params: dict, error: type[Exception]) -> d
             value = seen
             if required and not value:
                 raise error(f"{spec.label}: add at least one")
+        elif spec.type == "lookup":
+            found: dict[str, dict] = {}
+            for item in value if isinstance(value, list) else []:
+                entry = {key: " ".join(str(item.get(key) or "").split())[:200] for key in ("id", "name", "note")} \
+                    if isinstance(item, dict) else {}
+                if entry.get("id") and entry["name"]:
+                    found.setdefault(entry["id"], {**entry, "note": entry["note"] or None})
+            value = list(found.values())
+            if required and not value:
+                raise error(f"{spec.label}: add at least one")
+            if spec.max is not None and len(value) > spec.max:
+                raise error(f"{spec.label}: at most {int(spec.max)}")
         elif spec.type == "select":
             allowed = [option for option, _ in spec.options]
             if spec.dynamic:

@@ -4396,6 +4396,74 @@
         }
       }
     },
+    "/api/plex/values": {
+      "get": {
+        "tags": [
+          "collections"
+        ],
+        "summary": "Plex Library Values",
+        "description": "Actors, directors, studios or labels of a movie library whose name fits, for the flow editor.",
+        "operationId": "plex_library_values_api_plex_values_get",
+        "parameters": [
+          {
+            "name": "library",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Library"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "enum": [
+                "actor",
+                "director",
+                "studio",
+                "label"
+              ],
+              "type": "string",
+              "title": "Kind"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Q"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlexValues"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/franchises": {
       "get": {
         "tags": [
@@ -13889,6 +13957,57 @@
         ],
         "title": "PlexLibrary"
       },
+      "PlexValue": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "note"
+        ],
+        "title": "PlexValue"
+      },
+      "PlexValues": {
+        "properties": {
+          "values": {
+            "items": {
+              "$ref": "#/components/schemas/PlexValue"
+            },
+            "type": "array",
+            "title": "Values"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          }
+        },
+        "type": "object",
+        "required": [
+          "values",
+          "total"
+        ],
+        "title": "PlexValues"
+      },
       "PortCount": {
         "properties": {
           "key": {
@@ -16062,7 +16181,8 @@
               "select",
               "multi",
               "bool",
-              "tokens"
+              "tokens",
+              "lookup"
             ],
             "title": "Type"
           },

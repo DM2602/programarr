@@ -1832,6 +1832,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/plex/values": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Plex Library Values
+         * @description Actors, directors, studios or labels of a movie library whose name fits, for the flow editor.
+         */
+        get: operations["plex_library_values_api_plex_values_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/franchises": {
         parameters: {
             query?: never;
@@ -4905,6 +4925,22 @@ export interface components {
             /** Type */
             type: string;
         };
+        /** PlexValue */
+        PlexValue: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Note */
+            note: string | null;
+        };
+        /** PlexValues */
+        PlexValues: {
+            /** Values */
+            values: components["schemas"]["PlexValue"][];
+            /** Total */
+            total: number;
+        };
         /** PortCount */
         PortCount: {
             /** Key */
@@ -5666,7 +5702,7 @@ export interface components {
              * Type
              * @enum {string}
              */
-            type: "text" | "number" | "decimal" | "select" | "multi" | "bool" | "tokens";
+            type: "text" | "number" | "decimal" | "select" | "multi" | "bool" | "tokens" | "lookup";
             /** Options */
             options: components["schemas"]["FieldOption"][];
             /** Default */
@@ -9063,6 +9099,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PlexLibraries"];
+                };
+            };
+        };
+    };
+    plex_library_values_api_plex_values_get: {
+        parameters: {
+            query: {
+                library: string;
+                kind: "actor" | "director" | "studio" | "label";
+                q?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlexValues"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

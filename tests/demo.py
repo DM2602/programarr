@@ -112,6 +112,7 @@ async def build(world) -> None:
     build_history(world)
     await build_overlays(world)
     build_plays(world)
+    build_people(world)
 
 
 def build_plays(world) -> None:
@@ -130,6 +131,23 @@ def build_plays(world) -> None:
                              lastViewedAt=played and now - played * day)
         if added:
             world.plex.set_movie(keys[title], addedAt=now - added * day)
+
+
+def build_people(world) -> None:
+    """Directors, cast, studios and labels of the movies in Plex, all made up: two people are called Ana Ruíz, and
+    Oppenheimer has no cast at all."""
+    plex = world.plex
+    keys = {item["title"]: key for key, item in plex.items.items()}
+    one, other = plex.add_tag("actor", "Ana Ruíz"), plex.add_tag("actor", "Ana Ruíz")
+    for title, director, cast, studio, labels in (
+        ("Dune", "Mia Falk", [one, "Bo Lind", "Søren Bøg", "Eli Moss"], "Nordlicht Film", ["Favorites"]),
+        ("Dune: Part Two", "Mia Falk", [one, "Bo Lind", "Eli Moss"], "Nordlicht Film", []),
+        ("Arrival", "Mia Falk", ["Eli Moss", other], "Ähre Pictures", ["Favorites", "Movie night"]),
+        ("Oppenheimer", "Jan Novák", [], "Nordlicht Film", []),
+        ("The Grinch", "Eva Sand", ["Bo Lind", "Zoë Ott", "Ada Berg", "Eli Moss"], "Ähre Pictures", ["Christmas", "Kids"]),
+        ("Der Herr der Ringe: Die Gefährten", "Jan Novák", [other, "Ada Berg"], "Drei Quellen", ["Favorites"])):
+        plex.set_movie(keys[title], studio=studio)
+        plex.set_tags(keys[title], director=[director], actor=cast, label=labels)
 
 
 async def build_overlays(world) -> None:

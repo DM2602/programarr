@@ -3,10 +3,11 @@ from __future__ import annotations
 
 import json
 from datetime import date
+from typing import Literal
 
 from fastapi import APIRouter, HTTPException
 
-from .. import db
+from .. import db, plex_values
 from ..collections import home, posters
 from ..collections import store
 from ..collections import sync
@@ -27,6 +28,7 @@ from .schemas import (
     Ok,
     OtherCollections,
     PlexLibraries,
+    PlexValues,
     QueuePage,
     TokenBody,
     TpdbResults,
@@ -260,3 +262,14 @@ async def plex_libraries():
     rows = db.get().query("SELECT key, title, type FROM libraries WHERE enabled=1 "
                           "ORDER BY CASE type WHEN 'movie' THEN 0 ELSE 1 END, title")
     return {"libraries": rows}
+
+
+@router.get("/plex/values", response_model=PlexValues)
+async def plex_library_values(library: str, kind: Literal["actor", "director", "studio", "label"], q: str = ""):
+    """Actors, directors, studios or labels of a movie library whose name fits, for the flow editor."""
+    if not db.get().one("SELECT key FROM libraries WHERE key=? AND type='movie' AND enabled=1", (library,)):
+        raise HTTPException(404, "Plex movie library not found")
+    try:
+        return await plex_values.search(library, kind, q)
+    except PlexError as exc:
+        raise HTTPException(502, str(exc)) from exc

@@ -1271,6 +1271,92 @@ def run_browser(world, keep: bool, shots: Path | None) -> int:
         world.plex.cut_off.clear()
         steps.ok("A failed read is no No match: the run says what Plex did not answer", page)
 
+        # 42g
+        goto(page, "/flows")
+        page.click("[data-action=new-flow]")
+        page.fill("[role=dialog] input", "People")
+        page.click("[role=dialog] button[type=submit]")
+        page.wait_for_url(re.compile(r".*/flows/\d+$"))
+        people = page.url.removeprefix(BASE)
+        add_node("plex_metadata1", "filter")
+        page.click("[data-node=plex_metadata1]")
+        panel = page.locator("[data-panel=plex_metadata1]")
+        panel.get_by_text("Connect one Plex movie library").wait_for()  # nothing to search without one
+        assert panel.get_by_role("combobox", name="Actors").is_disabled()
+        page.click("[data-action=remove-node]")
+        add_node("plex_library1", "source", library="1")
+        add_node("plex_metadata1", "filter", "plex_library1", "out", kind="director")
+        page.click("[data-node=plex_metadata1]")
+        search = panel.get_by_role("combobox", name="Directors")
+        search.fill("novak")  # Jan Novák
+        panel.locator("[data-values='1']").wait_for()
+        search.press("Enter")
+        panel.get_by_role("button", name="Remove Jan Novák").wait_for()
+        search.fill("falk")
+        panel.get_by_role("option", name="Mia Falk").click()
+        search.press("Backspace")  # takes the last one out again
+        assert panel.locator("[data-token]").all_inner_texts() == ["Jan Novák"]
+        # The second output: one of two people of the same name.
+        page.click("[data-action=add-rule]")
+        second = panel.locator("[data-rule=r2]")
+        search = second.get_by_role("combobox", name="Actors")
+        search.click()
+        second.get_by_role("option", name="Eli Moss").wait_for()  # everyone Plex offers
+        search.fill("ana ruiz")
+        second.locator("[data-values='2']").wait_for()
+        assert second.get_by_role("listbox").get_by_role("option").all_inner_texts() == [
+            "Ana Ruíz\nDune, Dune: Part Two", "Ana Ruíz\nArrival, Der Herr der Ringe: Die Gefährten"]
+        search.press("ArrowDown")
+        search.press("ArrowUp")
+        search.press("Enter")
+        second.get_by_role("button", name="Remove Ana Ruíz (Dune, Dune: Part Two)").wait_for()
+        assert "leading cast" in second.inner_text()
+        search.press("ArrowDown")
+        second.get_by_role("option", name="Ana Ruíz Dune, Dune: Part Two", selected=True).wait_for()
+        search.press("Escape")  # closes the list, not the panel
+        second.get_by_role("listbox").wait_for(state="detached")
+        steps.ok("Plex metadata filter: finds people without accents and tells two of the same name apart", page)
+        page.click("[data-action=close-panel]")
+        add_node("plex_metadata2", "filter", "plex_metadata1", "r2", kind="label", mode="none")
+        page.click("[data-node=plex_metadata2]")
+        labels = page.locator("[data-panel=plex_metadata2]")
+        for name in ("Kids", "Favorites"):
+            labels.get_by_role("combobox", name="Labels").fill(name)
+            labels.get_by_role("option", name=name).click()
+        page.click("[data-action=close-panel]")
+        add_node("collection1", "output", "plex_metadata1", library="1", name="People")
+        page.locator("[data-node=collection1] .sr-only", has_text="Connect an input").wait_for(state="detached")
+        drag(page, page.locator("[data-node=plex_metadata2] [data-handleid=match]"),
+             page.locator("[data-node=collection1] .react-flow__handle.target"))
+        page.wait_for_selector("[data-checks=ok]")
+        page.click("[data-action=save]")
+        page.wait_for_selector("[data-action=save]:disabled")
+        goto(page, people)
+        page.click("[data-node=plex_metadata1]")
+        assert panel.locator("[data-token]").all_inner_texts() == ["Jan Novák", "Ana Ruíz (Dune, Dune: Part Two)"]
+        assert panel.get_by_role("textbox", name="Name of output 2").get_attribute("placeholder") == \
+            "Actor Ana Ruíz (Dune, Dune: Part Two)"
+        page.click("[data-action=close-panel]")
+        world.router.log.clear()
+        page.click("[data-action=dry-run]")
+        page.wait_for_url(re.compile(r".*/flows/runs/\d+$"))
+        page.wait_for_selector(".output-card [data-output=collection1]")
+        assert page.inner_text(".output-card [data-outcome=added]").strip() == "3 to add"
+        actor = "Actor Ana Ruíz (Dune, Dune: Part Two)"
+        shown = {row.get_attribute("data-title"): row.locator("p > span > span").all_inner_texts()[1:]
+                 for row in page.locator(".flow-title").all()}
+        assert shown == {
+            "Dune": [f"Plex metadata: {actor} (Not director Jan Novák, {actor})", "Plex metadata: No match (Label Favorites)"],
+            "Dune: Part Two": [f"Plex metadata: {actor} (Not director Jan Novák, {actor})",
+                               "Plex metadata: Match (Not label Kids or Favorites)"],
+            "Oppenheimer": ["Plex metadata: Director Jan Novák"],
+            "The Lord of the Rings: The Fellowship of the Ring": ["Plex metadata: Director Jan Novák"],
+            "Arrival": [f"Plex metadata: No match (Not director Jan Novák, Not {actor[0].lower()}{actor[1:]})"],
+            "The Grinch": [f"Plex metadata: No match (Not director Jan Novák, Not {actor[0].lower()}{actor[1:]})"]}, shown
+        assert world.router.log and all(entry.startswith("GET ") for entry in world.router.log), world.router.log
+        assert world.plex.find_collection("People") is None
+        steps.ok("Saved and opened again, a dry run sorts by director, actor and label", page)
+
         # 43
         visited: set[str] = set()
         for path in MAIN_PAGES:

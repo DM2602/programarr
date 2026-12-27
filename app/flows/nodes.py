@@ -18,6 +18,7 @@ from ..lists import runs
 from ..lists.base import Adapter, Field, SourceError, clean_values
 from ..lists.mdblist import list_ref
 from ..plex import MovieState
+from ..plex_values import KINDS, studio_id
 from .codes import COUNTRIES, GENRE_NAMES, GENRES, LANGUAGES, genre_ids
 
 
@@ -45,7 +46,7 @@ class Title:
     rank: int | None = None
     in_plex: bool | None = None
     copies: tuple[PlexItem, ...] = ()  # where a Plex library source found it
-    movie: MovieState | None = None  # only for the Plex movie filter, which takes no title without it
+    movie: MovieState | None = None  # only for the filters on a Plex library, which take no title without it
 
 
 def by_rank(titles: list[Title]) -> list[Title]:
@@ -244,7 +245,8 @@ class RuleFilter(Filter):
         """The rule in a few words, for its output."""
         return self.rule_summary(rule)
 
-    def rule_test(self, rule: dict, title: Title) -> tuple[bool, str]:
+    def rule_test(self, rule: dict, title: Title) -> tuple[bool | None, str]:
+        """Whether the title fits, None if that could not be found out, and what the rule saw."""
         raise NotImplementedError
 
     def ports_for(self, config: dict) -> list[Port]:
@@ -264,15 +266,18 @@ class RuleFilter(Filter):
     def route(self, config: dict, title: Title) -> tuple[list[str], str]:
         matched: list[str] = []
         details: list[str] = []
+        undecided = False
         for rule in config["rules"]:
             hit, detail = self.rule_test(rule, title)
             if detail and detail not in details:
                 details.append(detail)
             if hit:
                 matched.append(rule["id"])
-                if not config["each"]:
-                    break
-        return matched or ["no_match"], ", ".join(details)
+            undecided = undecided or hit is None
+            if hit is not False and not config["each"]:
+                break
+        # Whether a title fits none or belongs to an earlier output is open as long as a rule is: it goes nowhere.
+        return matched or ([] if undecided else ["no_match"]), ", ".join(details)
 
 
 RATINGS = {
@@ -582,13 +587,15 @@ DAY = 86400
 
 def one_movie(copies: list[MovieState]) -> MovieState:
     """Several copies in a library count as one movie, with the most plays, the latest play, the earliest date
-    added and the longest runtime of any copy. A copy without a value leaves it to the others."""
+    added, the longest runtime and the studios of any copy. A copy without a value leaves it to the others."""
     plays = [copy.plays for copy in copies]
     return MovieState(
         runtime=max((copy.runtime for copy in copies if copy.runtime), default=None),
         added_at=min((copy.added_at for copy in copies if copy.added_at), default=None),
         plays=max((count for count in plays if count), default=None if None in plays else 0),
         played_at=max((copy.played_at for copy in copies if copy.played_at), default=None),
+        studios=frozenset().union(*(copy.studios for copy in copies)),
+        credits=frozenset().union(*(copy.credits for copy in copies)),
     )
 
 
@@ -596,24 +603,10 @@ def _when(seconds: int) -> str:
     return datetime.fromtimestamp(seconds).strftime("%Y-%m-%d %H:%M")
 
 
-class PlexMovieFilter(RuleFilter):
-    """Plays, runtime and date added of the movies in one Plex library. The engine reads them from Plex while
-    the flow runs; a movie it could not read never gets here."""
-    key = "plex_movie"
-    label = "Plex movie"
-    hint = "Source: one Plex movie library. Watch history: account of the Plex token under Settings › Plex."
-    rule_fields: ClassVar[list[Field]] = [
-        Field("mode", "Condition", "select", options=[
-            ("unwatched", "Unwatched"), ("watched", "Watched"), ("runtime", "Runtime"),
-            ("added", "Added within the last"), ("played", "Last played more than")], default="unwatched"),
-        Field("min", "At least (minutes)", "number", default=None, required=False, min=1, max=1440,
-              when={"mode": ["runtime"]}),
-        Field("under", "Under (minutes)", "number", default=None, required=False, min=1, max=1440,
-              when={"mode": ["runtime"]}),
-        Field("days", "Days", "number", default=30, min=1, max=36500, when={"mode": ["added", "played"]}),
-        Field("never", "Never played", "select", options=[("no_match", "No match"), ("match", "Match")],
-              default="no_match", when={"mode": ["played"]}),
-    ]
+class PlexLibraryFilter(RuleFilter):
+    """Looks at the movies of one Plex library. The engine reads them from Plex while the flow runs; a movie it
+    could not read never gets here."""
+    hint = "Source: one Plex movie library."
 
     def missing(self) -> str | None:
         if not (settings.get("plex_url") and settings.get("plex_token")):
@@ -633,6 +626,25 @@ class PlexMovieFilter(RuleFilter):
         if fits and len(connected) <= 1:
             return None
         return f"Needs exactly one Plex movie library as source, connected: {', '.join(connected.values())}"
+
+
+class PlexMovieFilter(PlexLibraryFilter):
+    """Plays, runtime and date added."""
+    key = "plex_movie"
+    label = "Plex movie"
+    hint = "Source: one Plex movie library. Watch history: account of the Plex token under Settings › Plex."
+    rule_fields: ClassVar[list[Field]] = [
+        Field("mode", "Condition", "select", options=[
+            ("unwatched", "Unwatched"), ("watched", "Watched"), ("runtime", "Runtime"),
+            ("added", "Added within the last"), ("played", "Last played more than")], default="unwatched"),
+        Field("min", "At least (minutes)", "number", default=None, required=False, min=1, max=1440,
+              when={"mode": ["runtime"]}),
+        Field("under", "Under (minutes)", "number", default=None, required=False, min=1, max=1440,
+              when={"mode": ["runtime"]}),
+        Field("days", "Days", "number", default=30, min=1, max=36500, when={"mode": ["added", "played"]}),
+        Field("never", "Never played", "select", options=[("no_match", "No match"), ("match", "Match")],
+              default="no_match", when={"mode": ["played"]}),
+    ]
 
     def clean_rule(self, rule: dict) -> dict:
         clean = super().clean_rule(rule)
@@ -692,6 +704,80 @@ class PlexMovieFilter(RuleFilter):
         if movie.plays:
             return mode == "watched", "Watched once" if movie.plays == 1 else f"Watched {movie.plays} times"
         return mode == "unwatched", "Never played" if never else f"Unwatched, last played {_when(movie.played_at)}"
+
+
+VALUE_MODES = {"any": "Any of", "all": "All of", "none": "None of"}
+MAX_VALUES = 25
+CAST_HINT = "Plex offers mostly leading cast. Chosen actors count in any credited role."
+
+
+def value_name(value: dict) -> str:
+    """A chosen value as shown, with what tells it from others of the same name."""
+    return f"{value['name']} ({value['note']})" if value.get("note") else value["name"]
+
+
+def _some(names: list[str], word: str) -> str:
+    """'A, B or C', and from the fourth on how many more."""
+    if len(names) > 3:
+        names = [*names[:2], f"{len(names) - 2} more"]
+    return f" {word} ".join(filter(None, [", ".join(names[:-1]), names[-1]]))
+
+
+class PlexMetadataFilter(PlexLibraryFilter):
+    """Actors, directors, studio and labels, see app/plex_values.py. Before titles get here, the engine adds the
+    movies behind each chosen value to its rule: "found" has pairs of value and plex_values.Holders."""
+    key = "plex_metadata"
+    label = "Plex metadata"
+    rule_fields: ClassVar[list[Field]] = [
+        Field("kind", "Filter by", "select", options=[(key, kind.label) for key, kind in KINDS.items()], default="actor"),
+        Field("mode", "Match", "select", options=list(VALUE_MODES.items()), default="any"),
+        *(Field(f"{key}s", f"{kind.label}s", "lookup", default=[], max=MAX_VALUES, dynamic=f"plex.{key}",
+                when={"kind": [key]}, hint=CAST_HINT if key == "actor" else None) for key, kind in KINDS.items()),
+    ]
+
+    def clean_rule(self, rule: dict) -> dict:
+        clean = super().clean_rule(rule)
+        clean["studios"] = [{**value, "id": studio_id(value["name"])} for value in clean["studios"]]
+        if clean["kind"] == "studio" and clean["mode"] == "all" and len(clean["studios"]) > 1:
+            raise ConfigError("Studios: a movie has only one, choose Any of")
+        return clean
+
+    @staticmethod
+    def chosen(rule: dict) -> list[dict]:
+        """The values of the field the rule looks at. The others keep theirs for when it is changed back."""
+        return rule[f"{rule['kind']}s"]
+
+    def rule_summary(self, rule: dict) -> str:
+        label, mode = KINDS[rule["kind"]].label, rule["mode"]
+        names = _some([value_name(value) for value in self.chosen(rule)], "and" if mode == "all" else "or")
+        return f"Not {label.lower()} {names}" if mode == "none" else f"{label} {names}"
+
+    def rule_test(self, rule: dict, title: Title) -> tuple[bool | None, str]:
+        kind, mode, movie = rule["kind"], rule["mode"], title.movie
+        label, _, unknown = KINDS[kind]
+        copies = {copy.key for copy in title.copies}
+        has, lacks, unread = [], [], []
+        for value, holders in rule["found"]:
+            name = value_name(value)
+            if holders.problem:
+                unread.append(f"{name} {holders.problem}")
+            else:
+                (has if copies & holders.keys else lacks).append(name)
+        if unknown and not has and not (movie.studios if kind == "studio" else kind in movie.credits):
+            return False, unknown  # in no way a movie without the chosen ones
+        if mode == "all":
+            hit = False if lacks else None if unread else True
+        else:
+            some = True if has else None if unread else False
+            hit = some if mode == "any" else None if some is None else not some
+        if hit is None:
+            return None, ", ".join(unread[:3])
+        if kind == "studio":
+            return hit, f"{label} {', '.join(sorted(movie.studios))}"
+        if not has:
+            return hit, f"Not {label.lower()} {_some(lacks, 'or')}"
+        missing = f", not {_some(lacks, 'or')}" if mode == "all" and lacks else ""
+        return hit, f"{label} {', '.join(has)}{missing}"
 
 
 # -- outputs ----------------------------------------------------------------------------------------
@@ -936,8 +1022,8 @@ def _build() -> Registry:
     for adapter in runs.ADAPTERS.values():
         registry.types[adapter.key] = SourceNode(adapter)
     for node in (PlexSource(), TypeSwitch(), RatingFilter(), YearFilter(), GenreFilter(), CountryFilter(),
-                 LanguageFilter(), RankFilter(), SeasonsFilter(), PlexFilter(), PlexMovieFilter(), RadarrOutput(),
-                 SonarrOutput(), CollectionOutput(), MdblistOutput()):
+                 LanguageFilter(), RankFilter(), SeasonsFilter(), PlexFilter(), PlexMovieFilter(), PlexMetadataFilter(),
+                 RadarrOutput(), SonarrOutput(), CollectionOutput(), MdblistOutput()):
         assert node.key not in registry.types, node.key
         registry.types[node.key] = node
     return registry

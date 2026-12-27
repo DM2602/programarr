@@ -42,6 +42,8 @@ class MovieState(NamedTuple):
     added_at: int | None
     plays: int | None  # finished plays, 0 for an unwatched movie
     played_at: int | None  # last play, also of a movie that was only started
+    studios: frozenset[str] = frozenset()  # one, unless several copies differ
+    credits: frozenset[str] = frozenset()  # "actor", "director": Plex names someone. A listing has only the first few
 
 
 class Plex:
@@ -181,8 +183,26 @@ class Plex:
         async for batch in self._pages(f"/library/sections/{section_key}/all", {"type": TYPE_MOVIE}, MOVIE_PAGE):
             yield {str(meta["ratingKey"]): movie_state(meta) for meta in batch}
 
+    async def filter_values(self, section_key: str, field: str) -> list[dict]:
+        """What Plex offers for one of its own filters (actor, director, studio, label), with key and title."""
+        path = f"/library/sections/{section_key}/{field}"
+        data = await self._get(path, timeout=120.0)
+        rows = data.get("Directory")
+        if rows is None and data.get("size") in (0, "0"):
+            rows = []
+        if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
+            raise PlexError(f"Unexpected response from Plex for {path}")
+        return rows
+
+    async def examples(self, section_key: str, plex_type: int, filters: dict, size: int) -> tuple[int, list[str]]:
+        """How many titles Plex lists with its own filters, and the names of the first."""
+        data = await self._get(f"/library/sections/{section_key}/all", {
+            "type": plex_type, **filters, "X-Plex-Container-Start": 0, "X-Plex-Container-Size": size})
+        titles = [str(meta["title"]) for meta in data.get("Metadata") or [] if meta.get("title")][:size]
+        return _count(data.get("totalSize", data.get("size"))) or len(titles), titles
+
     async def filtered(self, section_key: str, plex_type: int, filters: dict) -> list[dict]:
-        """What Plex lists with its own filters (resolution=4k, hdr=1, dovi=1): rating keys, for
+        """What Plex lists with its own filters (resolution=4k, hdr=1, dovi=1, actor=<id>): rating keys, for
         episodes with their show's key."""
         rows: list[dict] = []
         async for batch in self._pages(f"/library/sections/{section_key}/all", {"type": plex_type, **filters}, 1000):
@@ -451,7 +471,10 @@ def movie_state(meta: dict) -> MovieState:
     plays, played_at = _count(meta.get("viewCount") or 0), _moment(meta.get("lastViewedAt"))
     if meta.get("lastViewedAt") and played_at is None:
         plays = plays or None  # played at a time that cannot be read, which is not the same as never
-    return MovieState(_count(meta.get("duration")) or None, _moment(meta.get("addedAt")), plays, played_at)
+    return MovieState(
+        _count(meta.get("duration")) or None, _moment(meta.get("addedAt")), plays, played_at,
+        studios=frozenset(filter(None, [str(meta.get("studio") or "").strip()])),
+        credits=frozenset(field for field, element in (("actor", "Role"), ("director", "Director")) if meta.get(element)))
 
 
 def locked_fields(meta: dict) -> list[str]:

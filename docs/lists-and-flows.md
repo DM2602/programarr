@@ -97,8 +97,8 @@ Connect a source to one or more outputs, with filters in between. For example: a
 certain genres, to Radarr and into a Plex collection.
 
 **Filters** look at rating, release, genre, country, language, list position, number of seasons, movie or show,
-and whether a title is in Plex. Filters with rules send a title to the first branch that fits, or to all of
-them. **No match** takes the rest.
+and whether a title is in Plex. Two more look at what Plex knows about the movies in a library, see below. Filters
+with rules send a title to the first branch that fits, or to all of them. **No match** takes the rest.
 
 ### Plex movie filter
 
@@ -125,6 +125,31 @@ to **Unwatched**, then to **Runtime** under 90, then to **Added within the last*
 The page of a run shows the value of each movie, such as `Runtime 89 min 59 s` or `Never played`. If Plex has no
 value, it says so, for example `Runtime unknown`, and the movie goes to **No match**. A movie that could not be
 read, because Plex failed or no longer has it, goes to no branch at all, and the result counts as incomplete.
+
+### Plex metadata filter
+
+Sorts the movies of one Plex library by actor, director, studio, or label. Put several in a row to narrow the
+result: first a director, then a studio, then a label to leave out.
+
+| Match | Takes movies with |
+| --- | --- |
+| **Any of** | at least one of the chosen values |
+| **All of** | every chosen value. A movie has only one studio in Plex, so for studios choose **Any of**. |
+| **None of** | none of the chosen values, as long as Plex knows the field |
+
+- **Search**: the values come from the connected library, see **One movie library** above. Type part of a name, with
+  or without accents. People of the same name are listed with some of their movies. If Plex has the same person
+  twice, choose both.
+- **Cast**: Plex offers mostly the leading cast of each movie. Someone who only has smaller roles can be missing in
+  the list. Everyone you can choose counts in all movies that credit them, also in smaller roles.
+- **Unknown**: a movie without any cast, director, or studio in Plex goes to **No match**, also with **None of**.
+  A movie without labels has none of them.
+- **Labels** need a Plex token that may see them, usually the owner's.
+- **Several copies** of a movie in the library count as one: it has every value that one of the copies has.
+
+The page of a run shows what matched, such as `Director Jan Novák` or `Not label Kids`. If Plex does not answer for a
+chosen value or no longer has it, movies that depend on it go to no branch at all, and the result counts as
+incomplete. A label that you removed from every movie simply matches none, as long as other labels are left.
 
 ## Outputs
 

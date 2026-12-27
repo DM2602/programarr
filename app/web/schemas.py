@@ -767,7 +767,7 @@ class FieldOption(Model):
 class SourceField(Model):
     key: str
     label: str
-    type: Literal["text", "number", "decimal", "select", "multi", "bool", "tokens"]
+    type: Literal["text", "number", "decimal", "select", "multi", "bool", "tokens", "lookup"]
     options: list[FieldOption]
     default: Any = None
     required: bool
@@ -1527,6 +1527,17 @@ class PlexLibrary(Model):
 
 class PlexLibraries(Model):
     libraries: list[PlexLibrary]
+
+
+class PlexValue(Model):
+    id: str
+    name: str
+    note: str | None = None  # some of their movies, where others have the same name
+
+
+class PlexValues(Model):
+    values: list[PlexValue]  # the first matches
+    total: int
 
 
 # -- franchises ------------------------------------------------------------------

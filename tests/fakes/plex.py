@@ -58,6 +58,10 @@ class FakePlex:
         self.broken: dict[str, int] = {}  # "GET /library/sections/2" -> status for requests starting so
         self.cut_off: dict[str, int] = {}  # section -> its listing fails from this entry on
         self.pages: list[tuple[str, int, int]] = []  # listings asked for: section, first entry, size
+        self.tags: dict[str, tuple[str, str]] = {}  # id -> kind (actor, director, label) and name
+        self.by_tag: list[str] = []  # movies asked for by one of them, e.g. "actor=3"
+        self.refused: set[str] = set()  # those of these filters that Plex answers with an error
+        self.ignored: set[str] = set()  # and those it does not know: it lists everything
         self.read_local_on_refresh = True
         self.video_filters = {"resolution", "hdr", "dovi"}  # without "dovi": a Plex before 1.41.6
         self.episode_prefix: bool | None = None  # True/False: episodes filtered only with/without "episode."
@@ -103,8 +107,24 @@ class FakePlex:
     def set_movie(self, key: str, **values) -> None:
         """Plex' attributes duration (milliseconds), addedAt, viewCount and lastViewedAt, the last two for the
         token's account. Plex lists none of them without a value: None takes one away."""
-        assert set(values) <= {"duration", "addedAt", "viewCount", "lastViewedAt"}, values
+        assert set(values) <= {"duration", "addedAt", "viewCount", "lastViewedAt", "studio"}, values
         self.items[key].update(values)
+
+    def add_tag(self, kind: str, name: str) -> str:
+        """A new actor, director or label. Each has an id of its own, also two people of the same name."""
+        key = str(900 + len(self.tags))
+        self.tags[key] = (kind, name)
+        return key
+
+    def tag(self, kind: str, name: str) -> str:
+        return next((key for key, tag in self.tags.items() if tag == (kind, name)), None) or self.add_tag(kind, name)
+
+    def set_tags(self, key: str, **kinds: list[str]) -> None:
+        """The actors of a movie in billing order, its directors and labels, by name or id."""
+        assert set(kinds) <= {"actor", "director", "label"}, kinds
+        self.items[key].setdefault("tags", {}).update({
+            kind: [value if value in self.tags else self.tag(kind, value) for value in values]
+            for kind, values in kinds.items()})
 
     def set_video(self, key: str, resolution: str | None = None, hdr: bool | None = None,
                   dovi: bool | None = None) -> None:
@@ -398,6 +418,15 @@ class FakePlex:
             data.pop(name, None)
             if item.get(name) is not None:
                 data[name] = item[name]
+        if item.get("studio"):
+            data["studio"] = item["studio"]
+        # In a listing only a few of the people and only by name, and no labels.
+        for element, kind, listed in (("Role", "actor", 3), ("Director", "director", 2), ("Label", "label", 0)):
+            tags = item.get("tags", {}).get(kind, [])
+            rows = [{"id": int(tag), "filter": f"{kind}={tag}", "tag": self.tags[tag][1]} for tag in tags] if details \
+                else [{"tag": self.tags[tag][1]} for tag in tags[:listed]]
+            if rows:
+                data[element] = rows
         if details:
             data["Field"] = self._fields(item)
         return data
@@ -493,6 +522,11 @@ class FakePlex:
         def matches(video: dict, wanted: dict) -> bool:
             return all(video[name] == value for name, value in wanted.items())
 
+        def tagged(item: dict, params) -> bool:
+            """Whether a movie has the actor, director or label asked for, however far down the cast."""
+            return all(params[kind] in item.get("tags", {}).get(kind, [])
+                       for kind in {"actor", "director", "label"} - plex.ignored if kind in params)
+
         @app.get("/library/sections/{section}/all")
         async def section_all(section: str, request: Request):
             kind = int(request.query_params.get("type", "0"))
@@ -502,9 +536,14 @@ class FakePlex:
             if start >= plex.cut_off.get(section, start + 1):
                 return Response(status_code=502)
             wanted, refused = video_filter(request.query_params)
+            for name in ("actor", "director", "label"):
+                if name in request.query_params:
+                    plex.by_tag.append(f"{name}={request.query_params[name]}")
+                    if name in plex.refused:
+                        return Response(status_code=500)
             if kind == 1:
                 rows = [plex._movie_json(i) for i in plex.items.values() if i["section"] == section
-                        and i["type"] == "movie" and matches(i["video"], wanted)]
+                        and i["type"] == "movie" and matches(i["video"], wanted) and tagged(i, request.query_params)]
             elif kind == 2:
                 rows = [plex._show_json(i) for i in plex.items.values() if i["section"] == section and i["type"] == "show"]
             elif kind == 3:
@@ -690,6 +729,22 @@ class FakePlex:
                 return container(size=1, Hub=[hub]) if hub else container(size=0)
             rows = [plex._hub_json(section, identifier) for identifier in plex.hub_order[section]]
             return container(size=len(rows), Hub=[row for row in rows if row])
+
+        @app.get("/library/sections/{section}/{field}")
+        async def filter_values(section: str, field: str):
+            """The values of Plex' own filters. Of a movie's cast, only the first three are among the actors."""
+            movies = [item for item in plex.items.values() if item["section"] == section and item["type"] == "movie"]
+            if field == "studio":
+                names = sorted({item["studio"] for item in movies if item.get("studio")})
+                rows = [{"key": quote(name), "title": name, "fastKey": f"/library/sections/{section}/all?studio={quote(name)}"}
+                        for name in names]
+            elif field in ("actor", "director", "label"):
+                used = {tag for item in movies for tag in item.get("tags", {}).get(field, [])[:3 if field == "actor" else None]}
+                rows = [{"key": tag, "title": name, "type": field, "fastKey": f"/library/sections/{section}/all?{field}={tag}"}
+                        for tag, (_, name) in plex.tags.items() if tag in used]
+            else:
+                return Response(status_code=404)
+            return container(size=len(rows), **({"Directory": rows} if rows else {}))
 
         @app.post("/hubs/sections/{section}/manage")
         async def manage_create(section: str, request: Request):
