@@ -4,7 +4,7 @@
 
 Keep Plex collections in step with your lists, and arrange where Plex shows them.
 
-[Collections from a flow](#collections-from-a-flow) · [Queue](#queue) · [One collection](#one-collection) · [Other collections](#other-collections) · [Franchise posters](#franchise-posters) · [Home screen](#home-screen) · [Dates and weekdays](#dates-and-weekdays)
+[Collections from a flow](#collections-from-a-flow) · [Smart rule preview](#smart-rule-preview) · [Queue](#queue) · [One collection](#one-collection) · [Other collections](#other-collections) · [Franchise posters](#franchise-posters) · [Home screen](#home-screen) · [Dates and weekdays](#dates-and-weekdays)
 
 ## Collections from a flow
 
@@ -31,6 +31,20 @@ Two shortcuts:
   last five ceremonies. They start in dry run, and once scheduled they run every day.
 
 Two live flows cannot keep a collection of the same name in the same library.
+
+## Smart rule preview
+
+The **Smart rules** tab (`/collections?tab=smart`) lets you preview native Plex smart-collection filters on one
+enabled movie library without creating a collection or writing membership.
+
+- Build a single `AND` rule with **genre** (`is` / `is not`), **watch status** (`unwatched` / `watched`), and
+  rolling relative **date added** (`in the last` / `not in the last` N days, weeks, months, or years).
+- Choose a sort order and an optional cap (1–500).
+- Plex evaluates the query directly for the connected account (for example
+  `type=1&unwatched=1&genre=Thriller&addedAt>>=-30d&sort=addedAt:desc`).
+- Programarr shows the connected server and account, the total and capped counts, rolling-date status, matching
+  titles with paging, and the list of features not supported yet (OR/nested groups, saving smart collections,
+  per-viewer personalization, and show/season/episode rules).
 
 ## Queue
 

@@ -308,6 +308,15 @@ export function useOtherCollections(enabled: boolean) {
   return useQuery({ queryKey: ["collections-other"], queryFn: () => unwrap(api.GET("/api/collections/other")), enabled, staleTime: 60_000 });
 }
 
+export function useSmartRuleOptions(library: string, enabled: boolean) {
+  return useQuery({
+    queryKey: ["smart-rule-options", library],
+    queryFn: () => unwrap(api.GET("/api/collections/smart/options", { params: { query: library ? { library } : undefined } })),
+    enabled,
+    staleTime: 60_000,
+  });
+}
+
 /** Plex' franchises with posters drawn here; refreshed while proposals are being made. */
 export function useFranchises() {
   return useQuery({

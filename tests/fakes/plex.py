@@ -5,11 +5,13 @@ Refresh uses Plex's naming rules to check that Programarr writes poster files wh
 from __future__ import annotations
 
 import hashlib
+import random
 import re
 import time
+import unicodedata
 import uuid
 from pathlib import Path
-from urllib.parse import quote
+from urllib.parse import quote, unquote
 
 from fastapi import FastAPI, Request, Response
 from fastapi.responses import JSONResponse
@@ -80,6 +82,8 @@ class FakePlex:
         self.read_local_on_refresh = True
         self.video_filters = {"resolution", "hdr", "dovi"}  # without "dovi": a Plex before 1.41.6
         self.episode_prefix: bool | None = None  # True/False: episodes filtered only with/without "episode."
+        self.account = "owner"
+        self.smart_queries: list[str] = []
         (self.media_root / "movies").mkdir(parents=True, exist_ok=True)
         (self.media_root / "tv").mkdir(parents=True, exist_ok=True)
         self.app = self._make_app()
@@ -155,6 +159,12 @@ class FakePlex:
         self.items[key].setdefault("tags", {}).update({
             kind: [value if value in self.tags else self.tag(kind, value) for value in values]
             for kind, values in kinds.items()})
+
+    def set_genres(self, key: str, *genres: str) -> None:
+        """Assign genres to a movie (each gets a stable tag id under kind 'genre')."""
+        self.items[key].setdefault("tags", {})["genre"] = [
+            value if value in self.tags else self.tag("genre", value) for value in genres
+        ]
 
     def set_video(self, key: str, resolution: str | None = None, hdr: bool | None = None,
                   dovi: bool | None = None) -> None:
@@ -450,6 +460,9 @@ class FakePlex:
                 data[name] = item[name]
         if item.get("studio"):
             data["studio"] = item["studio"]
+        genre_tags = item.get("tags", {}).get("genre", [])
+        if genre_tags:
+            data["Genre"] = [{"id": int(tag), "tag": self.tags[tag][1]} for tag in genre_tags]
         # In a listing only a few of the people and only by name, and no labels.
         for element, kind, listed in (("Role", "actor", 3), ("Director", "director", 2), ("Label", "label", 0)):
             tags = item.get("tags", {}).get(kind, [])
@@ -534,7 +547,8 @@ class FakePlex:
 
         @app.get("/")
         async def root():
-            return container(friendlyName="Testserver", version="1.42.0", machineIdentifier="abc123")
+            return container(friendlyName="Testserver", version="1.42.0", machineIdentifier="abc123",
+                             myPlexUsername=plex.account)
 
         @app.get("/library/sections")
         async def sections():
@@ -566,6 +580,74 @@ class FakePlex:
             return all(params[kind] in item.get("tags", {}).get(kind, [])
                        for kind in {"actor", "director", "label"} - plex.ignored if kind in params)
 
+        def _parse_smart_query(raw_query: str) -> list[tuple[str, str]]:
+            pairs: list[tuple[str, str]] = []
+            for part in (raw_query or "").split("&"):
+                if not part or "=" not in part:
+                    continue
+                k, v = part.split("=", 1)
+                pairs.append((unquote(k), unquote(v)))
+            return pairs
+
+        def _relative_cutoff(expr: str, now: float) -> float | None:
+            match = re.fullmatch(r"-(\d+)([dwmy])", expr)
+            if not match:
+                return None
+            amount = int(match.group(1))
+            unit_seconds = {"d": 86400, "w": 7 * 86400, "m": 30 * 86400, "y": 365 * 86400}[match.group(2)]
+            return now - amount * unit_seconds
+
+        def _norm_genre(value: str) -> str:
+            return " ".join(unicodedata.normalize("NFC", value).split()).casefold()
+
+        def _matches_smart(item: dict, pairs: list[tuple[str, str]], now: float) -> bool:
+            genres = item.get("tags", {}).get("genre", [])
+            genre_names = {_norm_genre(plex.tags[tag][1]) for tag in genres}
+            genre_ids = set(genres)
+            for k, v in pairs:
+                if k == "genre":
+                    if _norm_genre(v) not in genre_names and v not in genre_ids:
+                        return False
+                elif k == "genre!":
+                    if _norm_genre(v) in genre_names or v in genre_ids:
+                        return False
+                elif k == "unwatched":
+                    watched = bool(item.get("viewCount")) and item.get("viewCount") != 0
+                    if v == "1" and watched:
+                        return False
+                    if v == "0" and not watched:
+                        return False
+                elif k == "addedAt>>":
+                    cutoff = _relative_cutoff(v, now)
+                    if cutoff is None or (item.get("addedAt") or 0) < cutoff:
+                        return False
+                elif k == "addedAt<<":
+                    cutoff = _relative_cutoff(v, now)
+                    if cutoff is None or (item.get("addedAt") or 0) >= cutoff:
+                        return False
+            return True
+
+        def _sort_smart(items: list[dict], sort_value: str) -> list[dict]:
+            if sort_value == "addedAt:desc":
+                return sorted(items, key=lambda i: (-(i.get("addedAt") or 0), i["title"]))
+            if sort_value == "addedAt:asc":
+                return sorted(items, key=lambda i: (i.get("addedAt") or 0, i["title"]))
+            if sort_value == "originallyAvailableAt:desc":
+                return sorted(items, key=lambda i: (-(i.get("year") or 0), i["title"]))
+            if sort_value == "originallyAvailableAt:asc":
+                return sorted(items, key=lambda i: (i.get("year") or 0, i["title"]))
+            if sort_value == "titleSort:asc":
+                return sorted(items, key=lambda i: i["title"].casefold())
+            if sort_value == "titleSort:desc":
+                return sorted(items, key=lambda i: i["title"].casefold(), reverse=True)
+            if sort_value == "rating:desc":
+                return sorted(items, key=lambda i: (-(i.get("rating") or 0), i["title"]))
+            if sort_value == "random":
+                out = list(items)
+                random.Random(42).shuffle(out)
+                return out
+            return items
+
         @app.get("/library/sections/{section}/all")
         async def section_all(section: str, request: Request):
             kind = int(request.query_params.get("type", "0"))
@@ -580,9 +662,21 @@ class FakePlex:
                     plex.by_tag.append(f"{name}={request.query_params[name]}")
                     if name in plex.refused:
                         return Response(status_code=500)
+            smart_pairs = _parse_smart_query(request.url.query)
+            smart_keys = {"genre", "genre!", "unwatched", "addedAt>>", "addedAt<<", "sort"}
+            active_smart = [(k, v) for k, v in smart_pairs if k in smart_keys]
+            if active_smart:
+                plex.smart_queries.append(request.url.query)
             if kind == 1:
-                rows = [plex._movie_json(i) for i in plex.items.values() if i["section"] == section
-                        and i["type"] == "movie" and matches(i["video"], wanted) and tagged(i, request.query_params)]
+                now = time.time()
+                matched = [i for i in plex.items.values() if i["section"] == section
+                           and i["type"] == "movie" and matches(i["video"], wanted)
+                           and tagged(i, request.query_params)
+                           and (not active_smart or _matches_smart(i, active_smart, now))]
+                sort_val = next((v for k, v in active_smart if k == "sort"), None)
+                if sort_val:
+                    matched = _sort_smart(matched, sort_val)
+                rows = [plex._movie_json(i) for i in matched]
             elif kind == 2:
                 rows = [plex._show_json(i) for i in plex.items.values() if i["section"] == section and i["type"] == "show"]
             elif kind == 3:
@@ -781,7 +875,7 @@ class FakePlex:
                 names = sorted({item["studio"] for item in movies if item.get("studio")})
                 rows = [{"key": quote(name), "title": name, "fastKey": f"/library/sections/{section}/all?studio={quote(name)}"}
                         for name in names]
-            elif field in ("actor", "director", "label"):
+            elif field in ("actor", "director", "label", "genre"):
                 used = {tag for item in movies for tag in item.get("tags", {}).get(field, [])[:3 if field == "actor" else None]}
                 rows = [{"key": tag, "title": name, "type": field, "fastKey": f"/library/sections/{section}/all?{field}={tag}"}
                         for tag, (_, name) in plex.tags.items() if tag in used]
