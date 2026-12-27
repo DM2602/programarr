@@ -121,3 +121,22 @@ async def test_start_rejects_untrusted_verification_urls(world, monkeypatch):
         assert started["pending"]["verification_uri_complete"] is None
     finally:
         mediux_account.reset()
+
+
+async def test_start_uses_canonical_https_fallback_for_legacy_http_site(world, monkeypatch):
+    settings.set("mediux_site", "http://legacy.test")
+
+    async def fake_post_auth(path, form):
+        return 200, {
+            "device_code": "dev-2",
+            "user_code": "EFGH-5678",
+            "expires_in": 300,
+        }
+
+    monkeypatch.setattr(mediux_account, "_post_auth", fake_post_auth)
+    try:
+        started = await mediux_account.start()
+        assert started["pending"]["verification_uri"] == "https://mediux.io/link"
+        assert started["pending"]["verification_uri_complete"] is None
+    finally:
+        mediux_account.reset()

@@ -551,3 +551,17 @@ def test_settings_and_connection_tests_protect_secrets_and_urls(world, client):
     assert arr.link_base("radarr") == "http://radarr.test:7878"
     settings.set("radarr_url", "javascript:alert(4)")
     assert arr.link_base("radarr") == ""
+
+    # Equivalent Unicode/Punycode hostnames keep the stored secret; genuine host changes clear it.
+    from app import util
+
+    assert util.same_origin("https://bücher.test", "https://xn--bcher-kva.test") is True
+    assert util.same_origin("https://bücher.test", "https://other.test") is False
+    assert util.safe_http_url("http://trusted.test\\@evil.test") is None
+    assert client.post("/api/settings", json={"plex_url": "http://trusted.test\\@evil.test"}).status_code == 400
+    settings.set("plex_url", "https://bücher.test")
+    settings.set("plex_token", world.plex.token)
+    res = client.post("/api/settings", json={"plex_url": "https://xn--bcher-kva.test"}).json()
+    assert res["saved"] == ["plex_url"] and settings.get("plex_token") == world.plex.token
+    res = client.post("/api/settings", json={"plex_url": "https://other.test"}).json()
+    assert set(res["saved"]) == {"plex_url", "plex_token"} and settings.get("plex_token") == ""

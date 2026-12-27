@@ -145,11 +145,7 @@ async def log(level: str = ""):
 
 
 # -- settings -----------------------------------------------------------------------------
-FIXED_URLS = {
-    "mediux_api", "mediux_site", "tpdb_base", "tmdb_api", "tmdb_image",
-    "fanart_api", "tvmaze_api", "mdblist_api", "trakt_api", "flixpatrol_base",
-}
-EDITABLE = {key for key in settings.DEFAULTS if key not in settings.INTERNAL} - {"hook_token", "setup_done"} - FIXED_URLS
+EDITABLE = {key for key in settings.DEFAULTS if key not in settings.INTERNAL} - {"hook_token", "setup_done"} - settings.FIXED_URLS
 URL_KEYS = ("plex_url", "flaresolverr_url", "base_url", "radarr_url", "radarr_external_url",
             "sonarr_url", "sonarr_external_url", "tautulli_url", "tracearr_url")
 ORIGIN_SECRETS = {
@@ -403,10 +399,14 @@ async def test_connection(what: str, body: TestBody):
         return body.extra or settings.get(name)
 
     def checked_pair(url_key: str, secret_key: str, secret_label: str) -> tuple[str, str]:
-        target = address(url_key)
-        if target and not safe_http_url(target):
-            raise _TestRefused("Address must start with http:// or https://")
-        if body.extra and not body.value and settings.get(secret_key) and not same_origin(settings.get(url_key), body.extra):
+        raw_extra = (body.extra or "").strip()
+        target = raw_extra or str(settings.get(url_key) or "").strip()
+        if target:
+            cleaned = safe_http_url(target)
+            if not cleaned:
+                raise _TestRefused("Address must start with http:// or https://")
+            target = cleaned.rstrip("/")
+        if raw_extra and not body.value and settings.get(secret_key) and not same_origin(settings.get(url_key), target):
             raise _TestRefused(f"Enter the {secret_label} again to test a different address")
         return target, value(secret_key)
 

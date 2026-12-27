@@ -10,7 +10,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Iterable
 
-SCHEMA_VERSION = 15
+SCHEMA_VERSION = 16
 IN_CHUNK = 500  # values per IN (...) in query_in; SQLite allows 32766 variables (999 before 3.32)
 
 SCHEMA_V1 = """
@@ -394,6 +394,14 @@ CREATE TABLE cleared_matches (
 );
 """
 
+# Clear any legacy persisted overrides for fixed upstream service URLs so trusted defaults apply on upgrade.
+SCHEMA_V16 = """
+DELETE FROM settings WHERE key IN (
+  'mediux_api', 'mediux_site', 'tpdb_base', 'tmdb_api', 'tmdb_image',
+  'fanart_api', 'tvmaze_api', 'mdblist_api', 'trakt_api', 'flixpatrol_base'
+);
+"""
+
 
 class Database:
     def __init__(self, path: Path):
@@ -467,6 +475,8 @@ class Database:
                 script += SCHEMA_V14
             if current < 15:
                 script += SCHEMA_V15
+            if current < 16:
+                script += SCHEMA_V16
             # executescript commits on its own, so the whole migration is one script.
             self.conn.executescript(f"BEGIN;\n{script}\nPRAGMA user_version={SCHEMA_VERSION};\nCOMMIT;")
 

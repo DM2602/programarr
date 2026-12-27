@@ -222,17 +222,17 @@ export function SourcesSection({ view }: { view: View }) {
       <ServiceSection form={form} service="tmdb" title="TMDB" description="Needed for lists and flows. Also single posters and the show status.">
         <SecretField form={form} name="tmdb_key" label="API key" hint="v3 key or v4 read token" />
         <TextField form={form} name="tmdb_languages" label="Languages" hint="In order of preference, null = textless" />
-        <TestButton what="tmdb" label="Check key" body={() => ({ value: typed(form, "tmdb_key") })} />
+        <TestButton what="tmdb" label="Check key" resetKey={String(form.get("tmdb_key") ?? "")} body={() => ({ value: typed(form, "tmdb_key") })} />
       </ServiceSection>
       <ServiceSection form={form} service="fanart" title="fanart.tv" description="Single posters.">
         <SecretField form={form} name="fanart_key" label="API key" hint="Project key" />
         <SecretField form={form} name="fanart_client_key" label="Personal key" hint="Optional, faster access to new images" />
-        <TestButton what="fanart" label="Check key" body={() => ({ value: typed(form, "fanart_key") })} />
+        <TestButton what="fanart" label="Check key" resetKey={String(form.get("fanart_key") ?? "")} body={() => ({ value: typed(form, "fanart_key") })} />
       </ServiceSection>
       <ServiceSection form={form} service="tvmaze" title="TVmaze" description="Single show posters and the show status. No key needed." />
       <ServiceSection form={form} service="flaresolverr" title="FlareSolverr" description="For Cloudflare checks on ThePosterDB, FlixPatrol and Letterboxd.">
         <TextField form={form} name="flaresolverr_url" label="Address" hint="How this container reaches it, with port" placeholder="http://flaresolverr:8191" type="url" />
-        <TestButton what="flaresolverr" label="Test connection" body={() => ({ value: (form.get("flaresolverr_url") as string) || null })} />
+        <TestButton what="flaresolverr" label="Test connection" resetKey={String(form.get("flaresolverr_url") ?? "")} body={() => ({ value: (form.get("flaresolverr_url") as string) || null })} />
       </ServiceSection>
       <SettingsSection title="Links">
         <CheckRow form={form} name="allow_private_urls" label="Allow local image links" hint="Links to addresses in your local network" />
@@ -248,11 +248,11 @@ export function ListsSection({ view }: { view: View }) {
     <SettingsForm form={form}>
       <ServiceSection form={form} service="mdblist" title="MDBList" description="Ratings for list titles and the rating overlay, and MDBList lists.">
         <SecretField form={form} name="mdblist_key" label="API key" hint="mdblist.com › Preferences" />
-        <TestButton what="mdblist" label="Check key" body={() => ({ value: typed(form, "mdblist_key") })} />
+        <TestButton what="mdblist" label="Check key" resetKey={String(form.get("mdblist_key") ?? "")} body={() => ({ value: typed(form, "mdblist_key") })} />
       </ServiceSection>
       <ServiceSection form={form} service="trakt" title="Trakt">
         <SecretField form={form} name="trakt_client_id" label="Client ID" hint="trakt.tv › Settings › Your API Apps" />
-        <TestButton what="trakt" label="Check client ID" body={() => ({ value: typed(form, "trakt_client_id") })} />
+        <TestButton what="trakt" label="Check client ID" resetKey={String(form.get("trakt_client_id") ?? "")} body={() => ({ value: typed(form, "trakt_client_id") })} />
       </ServiceSection>
       <ServiceSection form={form} service="flixpatrol" title="FlixPatrol">
         <NumberField form={form} name="flixpatrol_delay" label="Delay between page loads" hint="Seconds" min={0} max={10} step={0.25} />
@@ -274,9 +274,9 @@ function ArrSettings({ form, service, label, port }: { form: ReturnType<typeof u
   return (
     <ServiceSection form={form} service={service} title={label}>
       <TextField form={form} name={`${service}_url`} label="Address" hint="How this container reaches it, with port" placeholder={`http://192.168.1.10:${port}`} type="url" />
-      <SecretField form={form} name={`${service}_key`} label="API key" hint={`${label} › Settings › General`} />
+      <SecretField form={form} name={`${service}_key`} urlKey={`${service}_url`} label="API key" hint={`${label} › Settings › General`} />
       <TextField form={form} name={`${service}_external_url`} label="Address for links" hint="Optional, if the browser uses another address" placeholder={`https://${service}.example.com`} type="url" />
-      <TestButton what={service} label="Test connection" body={() => ({ value: typed(form, `${service}_key`), extra: (form.get(`${service}_url`) as string) || null })} />
+      <TestButton what={service} label="Test connection" resetKey={`${String(form.get(`${service}_url`) ?? "")}\0${String(form.get(`${service}_key`) ?? "")}`} body={() => ({ value: typed(form, `${service}_key`), extra: (form.get(`${service}_url`) as string) || null })} />
     </ServiceSection>
   );
 }
@@ -289,13 +289,13 @@ export function ServicesSection({ view }: { view: View }) {
       <ArrSettings form={form} service="sonarr" label="Sonarr" port={8989} />
       <ServiceSection form={form} service="tautulli" title="Tautulli">
         <TextField form={form} name="tautulli_url" label="Address" hint="How this container reaches it, with port" placeholder="http://192.168.1.10:8181" type="url" />
-        <SecretField form={form} name="tautulli_key" label="API key" hint="Tautulli › Settings › Web Interface" />
-        <TestButton what="tautulli" label="Test connection" body={() => ({ value: typed(form, "tautulli_key"), extra: (form.get("tautulli_url") as string) || null })} />
+        <SecretField form={form} name="tautulli_key" urlKey="tautulli_url" label="API key" hint="Tautulli › Settings › Web Interface" />
+        <TestButton what="tautulli" label="Test connection" resetKey={`${String(form.get("tautulli_url") ?? "")}\0${String(form.get("tautulli_key") ?? "")}`} body={() => ({ value: typed(form, "tautulli_key"), extra: (form.get("tautulli_url") as string) || null })} />
       </ServiceSection>
       <ServiceSection form={form} service="tracearr" title="Tracearr">
         <TextField form={form} name="tracearr_url" label="Address" hint="How this container reaches it, with port" placeholder="http://192.168.1.10:3000" type="url" />
-        <SecretField form={form} name="tracearr_key" label="API key" hint="Tracearr › Settings › Data & API › API" />
-        <TestButton what="tracearr" label="Test connection" body={() => ({ value: typed(form, "tracearr_key"), extra: (form.get("tracearr_url") as string) || null })} />
+        <SecretField form={form} name="tracearr_key" urlKey="tracearr_url" label="API key" hint="Tracearr › Settings › Data & API › API" />
+        <TestButton what="tracearr" label="Test connection" resetKey={`${String(form.get("tracearr_url") ?? "")}\0${String(form.get("tracearr_key") ?? "")}`} body={() => ({ value: typed(form, "tracearr_key"), extra: (form.get("tracearr_url") as string) || null })} />
       </ServiceSection>
       <SettingsSection title="Collections">
         <NumberField form={form} name="queue_days" label="Keep titles queued for" hint="Days, 0 = no limit" min={0} max={3650} />
@@ -470,7 +470,7 @@ export function NotificationsSection({ view }: { view: View }) {
     <SettingsForm form={form}>
       <ServiceSection form={form} service="discord" title="Discord">
         <SecretField form={form} name="discord_webhook" label="Webhook URL" hint="Discord: Edit Channel › Integrations › Webhooks" />
-        <TestButton what="discord" label="Send test message" body={() => ({ value: typed(form, "discord_webhook") })} />
+        <TestButton what="discord" label="Send test message" resetKey={String(form.get("discord_webhook") ?? "")} body={() => ({ value: typed(form, "discord_webhook") })} />
         <Row label="Messages">
           <div className="space-y-2">
             {view.discord_events.map((option) => (

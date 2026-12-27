@@ -22,6 +22,7 @@ from . import mediux
 from .base import SourceError
 
 CLIENT_ID = "iMTiIKRXJjOSxVjrZuGdLfOiwqbnntkD"  # Programarr's app at MediUX: public, a device-flow client has no secret
+CANONICAL_LINK = "https://mediux.io/link"
 SCOPES = "relationships:read offline_access"
 REFRESH_EARLY = 60  # seconds before it runs out, the access token is refreshed
 PER_PAGE = 100  # relationships in one page, MediUX' maximum
@@ -156,9 +157,10 @@ async def start() -> dict:
     if not code.get("device_code") or not code.get("user_code"):
         raise SourceError("MediUX sent no sign-in code")
     expires_in = code.get("expires_in") if isinstance(code.get("expires_in"), (int, float)) else 900
+    fallback = _mediux_link(f"{mediux._site()}/link") or CANONICAL_LINK
     pending = {
         "user_code": str(code["user_code"]),
-        "verification_uri": _mediux_link(code.get("verification_uri")) or f"{mediux._site()}/link",
+        "verification_uri": _mediux_link(code.get("verification_uri")) or fallback,
         "verification_uri_complete": _mediux_link(code.get("verification_uri_complete")),
         "expires_at": int(time.time() + expires_in),
     }

@@ -159,6 +159,11 @@ INTERNAL = {"naming_detected", "mediux_follows", "mediux_account", "last_sync", 
             "discord_avatar_for", "franchise_libraries", "awards_url", "imdb_api", "imdb_hashes", "letterboxd_base",
             "last_schedule_check", "overlay_day"}
 
+FIXED_URLS = frozenset({
+    "mediux_api", "mediux_site", "tpdb_base", "tmdb_api", "tmdb_image",
+    "fanart_api", "tvmaze_api", "mdblist_api", "trakt_api", "flixpatrol_base",
+})
+
 _cache: dict[str, Any] | None = None
 
 

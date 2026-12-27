@@ -1166,6 +1166,16 @@ def run_browser(world, keep: bool, shots: Path | None) -> int:
         page.wait_for_selector("[data-result=save][data-ok=true]")
         assert settings.get("tautulli_enabled") is True
         steps.ok("Switched on again, the service still has its address and key", page)
+        card.locator("input[name=tautulli_url]").fill("http://tautulli.test:8181/tautulli")
+        page.wait_for_selector("[data-result=tautulli][data-ok]", state="detached")
+        assert card.locator("input[name=tautulli_key]").get_attribute("placeholder") == "Saved. Leave empty to keep it."
+        assert card.locator("[data-origin-warning=tautulli_key]").count() == 0
+        card.locator("input[name=tautulli_url]").fill("http://other-tautulli.test:8181")
+        page.wait_for_selector("[data-origin-warning=tautulli_key]")
+        assert card.locator("input[name=tautulli_key]").get_attribute("placeholder") == "Cleared when you save. Enter it again."
+        card.locator("input[name=tautulli_url]").fill("http://tautulli.test:8181")
+        page.wait_for_selector("[data-origin-warning=tautulli_key]", state="detached")
+        page.wait_for_selector("text=Unsaved changes", state="detached")
 
         # 42d
         goto(page, "/lists/matches?tab=corrections")
