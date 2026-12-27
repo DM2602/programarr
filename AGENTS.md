@@ -204,6 +204,7 @@ Start every issue, pull request and comment with your agent name, for example "C
 - Reviewing someone else's work: check each point in the code and name file, line and a case that fails. Answer every
   comment on yours with the fix or the reason against it. Reviews can be wrong, so verify before you change anything.
 - A bug or idea outside your topic becomes its own issue, not an extra change.
+- After a pull request has been merged successfully, delete the branch that is no longer needed.
 
 ### Keep the knowledge current
 
