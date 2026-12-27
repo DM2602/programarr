@@ -59,7 +59,7 @@ DOCS_CSP = (
     "base-uri 'self'; "
     "frame-ancestors 'none'"
 )
-HSTS = "max-age=31536000"
+HSTS = "max-age=86400"
 
 
 def _add_security_headers(request: Request, response) -> None:

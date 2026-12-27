@@ -497,8 +497,9 @@ def test_openapi_file_is_current(client):
     assert committed == client.app.openapi(), "Run: python -m app.openapi > frontend/openapi.json"
 
 
-def test_login_rate_limits_per_ip_and_globally(world, client, monkeypatch):
+def test_login_rate_limits_per_ip_and_globally(world, client, monkeypatch, caplog):
     import asyncio
+    import logging
     from types import SimpleNamespace
 
     from fastapi import HTTPException
@@ -507,6 +508,7 @@ def test_login_rate_limits_per_ip_and_globally(world, client, monkeypatch):
     from app.web.schemas import LoginBody
 
     clock = [1000.0]
+    real_sleep = asyncio.sleep
 
     async def no_sleep(_seconds):
         return None
@@ -516,9 +518,11 @@ def test_login_rate_limits_per_ip_and_globally(world, client, monkeypatch):
     monkeypatch.setattr(auth, "_now", lambda: clock[0])
     monkeypatch.setattr(auth.asyncio, "sleep", no_sleep)
     try:
-        for _ in range(auth.LOGIN_IP_LIMIT):
-            res = client.post("/api/auth/login", json={"password": "wrong"})
-            assert res.status_code == 401
+        with caplog.at_level(logging.WARNING, logger="programarr"):
+            for _ in range(auth.LOGIN_IP_LIMIT):
+                res = client.post("/api/auth/login", json={"password": "wrong"})
+                assert res.status_code == 401
+        assert any("Sign-in rate limit reached for" in rec.message for rec in caplog.records)
         blocked = client.post("/api/auth/login", json={"password": "secret"})
         assert blocked.status_code == 429
         assert blocked.headers["retry-after"] == str(int(auth.LOGIN_WINDOW))
@@ -539,7 +543,6 @@ def test_login_rate_limits_per_ip_and_globally(world, client, monkeypatch):
 
         # Concurrent requests cannot bypass the limit because failures are recorded before sleeping.
         auth.reset_rate_limit()
-        real_sleep = asyncio.sleep
 
         async def slow_sleep(_seconds):
             await real_sleep(0.05)
@@ -547,9 +550,11 @@ def test_login_rate_limits_per_ip_and_globally(world, client, monkeypatch):
         monkeypatch.setattr(auth.asyncio, "sleep", slow_sleep)
 
         async def burst():
-            req = SimpleNamespace(client=SimpleNamespace(host="203.0.113.10"), session={})
+            req = SimpleNamespace(client=SimpleNamespace(host="203.0.113.10"), session={}, cookies={},
+                                  url=SimpleNamespace(scheme="http"))
+            resp = SimpleNamespace(set_cookie=lambda *a, **kw: None)
             body = LoginBody(password="wrong")
-            return await asyncio.gather(*(auth.login(req, body) for _ in range(auth.LOGIN_IP_LIMIT + 5)),
+            return await asyncio.gather(*(auth.login(req, resp, body) for _ in range(auth.LOGIN_IP_LIMIT + 5)),
                                         return_exceptions=True)
 
         outcomes = asyncio.run(burst())
@@ -557,15 +562,43 @@ def test_login_rate_limits_per_ip_and_globally(world, client, monkeypatch):
         statuses = sorted(exc.status_code for exc in outcomes)
         assert statuses == [401] * auth.LOGIN_IP_LIMIT + [429] * 5
 
-        # Global cap blocks new IPs after LOGIN_GLOBAL_LIMIT failures inside the window.
+        # IPv6 addresses are grouped by /64 so rotating host bits cannot multiply guesses.
         monkeypatch.setattr(auth.asyncio, "sleep", no_sleep)
         auth.reset_rate_limit()
-        for i in range(auth.LOGIN_GLOBAL_LIMIT):
-            auth._record_failure(f"198.51.100.{i}", clock[0])
-        global_blocked = client.post("/api/auth/login", json={"password": "secret"})
-        assert global_blocked.status_code == 429 and int(global_blocked.headers["retry-after"]) >= 1
-        clock[0] += auth.LOGIN_WINDOW + 1
+        for host_part in range(1, auth.LOGIN_IP_LIMIT + 1):
+            auth._record_failure(auth._client_key(f"2001:db8:1:2::{host_part}"), clock[0])
+        assert auth._retry_after(auth._client_key("2001:db8:1:2::99"), clock[0]) is not None
+        assert auth._retry_after(auth._client_key("2001:db8:1:3::1"), clock[0]) is None
+
+        # Known-browser cookie lets a previously signed-in browser skip the global cap (not its own IP cap).
+        auth.reset_rate_limit()
+        caplog.clear()
         assert client.post("/api/auth/login", json={"password": "secret"}).status_code == 200
+        assert auth.KNOWN_COOKIE in client.cookies
+        assert client.post("/api/auth/logout").status_code == 200
+        assert auth.KNOWN_COOKIE in client.cookies
+        with caplog.at_level(logging.WARNING, logger="programarr"):
+            for i in range(auth.LOGIN_GLOBAL_LIMIT):
+                auth._record_failure(f"198.51.100.{i}", clock[0])
+        assert any("Global sign-in rate limit reached" in rec.message for rec in caplog.records)
+        fresh = TestClient(client.app, headers={"X-Programarr": "1"})
+        global_blocked = fresh.post("/api/auth/login", json={"password": "secret"})
+        assert global_blocked.status_code == 429 and int(global_blocked.headers["retry-after"]) >= 1
+        assert client.post("/api/auth/login", json={"password": "secret"}).status_code == 200
+        # Even a known browser is still limited by its own per-IP cap.
+        for _ in range(auth.LOGIN_IP_LIMIT):
+            assert client.post("/api/auth/login", json={"password": "wrong"}).status_code == 401
+        assert client.post("/api/auth/login", json={"password": "secret"}).status_code == 429
+        clock[0] += auth.LOGIN_WINDOW + 1
+        assert fresh.post("/api/auth/login", json={"password": "secret"}).status_code == 200
+
+        # Over HTTPS the known-browser cookie also gets the Secure flag.
+        https = TestClient(client.app, base_url="https://testserver", headers={"X-Programarr": "1"})
+        secure_login = https.post("/api/auth/login", json={"password": "secret"})
+        assert secure_login.status_code == 200
+        set_cookies = [v.lower() for k, v in secure_login.headers.multi_items() if k.lower() == "set-cookie"]
+        known_cookies = [v for v in set_cookies if v.startswith(f"{auth.KNOWN_COOKIE}=")]
+        assert known_cookies and "secure" in known_cookies[0] and "httponly" in known_cookies[0]
     finally:
         auth.reset_rate_limit()
 
@@ -603,6 +636,6 @@ def test_security_headers_and_hsts(world, client):
     https = TestClient(client.app, base_url="https://testserver", headers={"X-Programarr": "1"})
     for path in ("/api/auth/state", "/"):
         response = https.get(path)
-        assert response.headers["strict-transport-security"] == "max-age=31536000"
+        assert response.headers["strict-transport-security"] == "max-age=86400"
         assert response.headers["x-frame-options"] == "DENY"
         assert "content-security-policy" in response.headers

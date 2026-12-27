@@ -7,12 +7,24 @@
 ## HTTPS
 
 Use HTTPS when Programarr is reachable from outside. The session cookie then gets the **Secure** flag and responses
-include `Strict-Transport-Security` (HSTS).
+include `Strict-Transport-Security: max-age=86400`. Note that browsers apply HSTS to the whole host name, including
+other ports: if another service on the same host name runs over plain HTTP on a different port, the browser will also
+upgrade it to HTTPS. Use a separate subdomain for Programarr if needed.
 
-Programarr accepts the forwarded scheme and client IP from proxies on the same machine and in private networks. Set
-`FORWARDED_ALLOW_IPS` in `.env` to the addresses or networks of your proxies to narrow this down. Sign-in rate limiting
-tracks client IP addresses, so keeping `FORWARDED_ALLOW_IPS` matched to your proxy ensures visitors do not share a
-single limit.
+Programarr also sends `X-Frame-Options: DENY` and `Content-Security-Policy: frame-ancestors 'none'`, so it cannot be
+embedded in a frame (such as Organizr).
+
+### Proxy trust and sign-in limits
+
+Sign-in rate limiting allows **5 failed attempts per minute per client address** (IPv6 counted per `/64`) and **30
+failed attempts per minute in total** across all addresses; a restart clears the counters. A browser that has signed in
+before keeps a signed cookie (`programarr_known`) so it is not locked out by the shared 30/min limit if another client
+floods sign-in.
+
+By default, Programarr trusts the forwarded scheme and client IP from proxies on the same machine and in private
+networks. Because private-network clients can otherwise choose the `X-Forwarded-For` address they are counted under
+(and a proxy may append behind a client-supplied header), set `FORWARDED_ALLOW_IPS` in `.env` to **only** your reverse
+proxy's address or network.
 
 ## Sign-in through a proxy
 
