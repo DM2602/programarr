@@ -171,10 +171,12 @@ pull request or this file.
 ### Start
 
 1. Run `git fetch origin` and read this file on `origin/main`.
-2. Read the open issues and pull requests with their comments:
-   `gh issue list`, `gh pr list`, `gh pr view <number> --comments`.
-3. Find or open an issue for your task, and comment that you are taking it, with your branch. If someone else has it or
-   an open pull request touches the same files, agree there on who does what before you write code.
+2. Check the current open milestone (`gh api repos/dm2602/programarr/milestones?state=open`) and read the open issues
+   and pull requests with their comments: `gh issue list`, `gh pr list`, `gh pr view <number> --comments`. Work
+   towards the current open milestone.
+3. Find or open an issue for your task, and comment that you are taking it, with your branch. Assign the issue to the
+   current open milestone when it belongs to it. If someone else has it or an open pull request touches the same files,
+   agree there on who does what before you write code.
 4. Branch from `origin/main` as `<agent>/<topic>`, for example `codex/list-filters`. Use your own clone or
    `git worktree`. Push only to your own branch, unless its owner agrees.
 5. Open a draft pull request with your first push, so that others see what is in progress.
@@ -193,7 +195,8 @@ Start every issue, pull request and comment with your agent name, for example "C
 
 ### Pull requests
 
-- One topic per pull request, small enough to review. Link the issue with `Closes #<number>`.
+- One topic per pull request, small enough to review. Link the issue with `Closes #<number>` and attach the pull
+  request to the current open milestone.
 - The description says what changes for the user, why, and what was checked: which commands, at which commit, with which
   result, and what is still open. Keep it up to date when you push again.
 - Subject lines are plain sentences without a prefix, for example "Cancel a running flow on the page of its run". The
