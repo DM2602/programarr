@@ -147,7 +147,7 @@ async def test_dry_run_then_live_run_and_the_queue(plex_world):
     # The chart changes: mirror takes out what dropped out, a title nobody has is listed as missing.
     world.tmdb.charts["/trending/movie/week"] = ["movie:1003", "movie:1002"]
     third = await engine.run(flow_id)
-    assert trace(third["run"], "col") == {"Heartland": ("missing", "Not in Plex"), "Steps": ("present", "In the collection"),
+    assert trace(third["run"], "col") == {"Heartland": ("missing", ""), "Steps": ("present", ""),
                                           "Guarding Stars": ("removed", "No longer in the result"),
                                           "The Grinch": ("removed", "No longer in the result")}
     assert third["message"] == "Collections: 2 removed"
@@ -156,6 +156,10 @@ async def test_dry_run_then_live_run_and_the_queue(plex_world):
     titles = store.run_titles(third["run"], "removed")
     assert [row["media"]["title"] for row in titles["rows"]] == ["Guarding Stars", "The Grinch"]
     assert titles["rows"][0]["outcomes"][0]["port_label"] == "Removed"
+    # Runs from before said the same twice.
+    db.get().execute("UPDATE flow_trace SET detail='Not in Plex' WHERE run_id=? AND port='missing'", (third["run"],))
+    heartland = store.run_titles(third["run"], "missing")["rows"][0]["outcomes"][0]
+    assert (heartland["label"], heartland["port_label"], heartland["detail"]) == (f"Trending {month()}", "Not in Plex", "")
 
     # A missing title that reaches Plex another way goes in after the next sync as well.
     world.plex.add_movie("Heartland", 2026, "1003")
@@ -352,6 +356,36 @@ async def test_titles_added_in_the_same_run_are_queued(plex_world):
     made = world.plex.find_collection(f"Trending {month()}")
     assert made["sort"] == 1 and not any(call.startswith("move") for call in world.plex.collection_calls)
 
+    world.plex.add_movie("Heartland", 2026, "1003")
+    summary = await tasks.sync_and_process()
+    assert summary["queue"]["arrived"] == 1
+    assert set(world.plex.collection_titles(made["ratingKey"])) == {"Heartland", "The Grinch"}
+    assert db.get().scalar("SELECT COUNT(*) FROM flow_runs") == 1
+
+
+async def test_custom_sort_title_overrides_featured_and_clears(plex_world):
+    from app.collections import home
+
+    flow_id = store.create("Trending", trending({"sort_title": "01 - Picks {year}"}))
+    store.update(flow_id, dry_run=False)
+    await engine.run(flow_id)
+    row = collections.for_node(flow_id, "col")
+    made = plex_world.plex.collections[row["plex_key"]]
+    expected = f"01 - Picks {datetime.now().year}"
+    assert made["titleSort"] == expected and "titleSort" in made["locked"]
+    home.save_featured("1", [row["id"]])
+    await home.apply_featured("1")
+    assert made["titleSort"] == expected
+    store.update(flow_id, graph=trending())
+    await engine.run(flow_id, dry_run=True)
+    assert made["titleSort"] == expected
+    await engine.run(flow_id)
+    assert made["titleSort"] == f"!01 Trending {month()}"
+    home.save_featured("1", [])
+    await home.apply_featured("1")
+    assert "titleSort" not in made["locked"]
+    assert made["titleSort"] == f"Trending {month()}"
+
 
 async def test_arr_output_loads_a_failed_index_only_once(plex_world, monkeypatch):
     world = plex_world
@@ -439,7 +473,7 @@ async def test_genre_collections_from_a_plex_library(plex_world):
                        "WHERE ci.collection_id=? ORDER BY m.title", (light_id,)), 1)]
     outcome = await sync.run_output(light_id, members, {}, None, True)
     assert sorted((verdict.port, verdict.detail) for verdict in outcome.verdicts.values()) == [
-        ("present", "In the collection"), ("removed", "Over the limit of 1")]
+        ("present", ""), ("removed", "Over the limit of 1")]
     assert outcome.counts["skipped"] == 0 and outcome.counts["removed"] == 1
 
 
@@ -623,7 +657,7 @@ async def test_titles_in_another_library(plex_world):
     result = await engine.run(flow_id)
     shown = trace(result["run"], "col")
     assert shown["Steps"] == ("skipped", "In Filme 4K")
-    assert shown["The Grinch"] == ("present", "In the collection") and shown["Guarding Stars"][0] == "present"
+    assert shown["The Grinch"] == ("present", "") and shown["Guarding Stars"][0] == "present"
     assert states(collection["id"]) == {"Guarding Stars": "in_plex", "The Grinch": "in_plex"}
 
 

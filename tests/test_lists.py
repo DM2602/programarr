@@ -190,7 +190,7 @@ async def test_flixpatrol_errors_and_cloudflare(lists):
 # -- other sources ----------------------------------------------------------------------------------
 
 async def test_mdblist_list_trusts_imdb_over_wrong_tmdb(lists):
-    result = await runs.preview("mdblist", runs.prepare("mdblist", {"list": "https://mdblist.com/lists/dominik/netflix-ch",
+    result = await runs.preview("mdblist", runs.prepare("mdblist", {"list": "https://mdblist.com/lists/moviefan/netflix-ch",
                                                                      "limit": 10}))
     rows = entries_of(result["run"])
     # The list's order counts, not MDBList's popularity rank; the place counts among movies or shows.
@@ -203,7 +203,7 @@ async def test_mdblist_list_trusts_imdb_over_wrong_tmdb(lists):
     assert lists.tmdb.searches == []  # IDs, no title search
     # The run carries the list's title from MDBList, and so does every later description.
     assert db.get().scalar("SELECT label FROM parser_runs WHERE id=?", (result["run"],)) == "Netflix CH"
-    assert runs.adapter("mdblist").describe({"list": "dominik/netflix-ch"}) == "Netflix CH"
+    assert runs.adapter("mdblist").describe({"list": "moviefan/netflix-ch"}) == "Netflix CH"
 
 
 def _mdblist_row(tmdb: int, title: str, kind: str = "movie") -> dict:
@@ -211,11 +211,11 @@ def _mdblist_row(tmdb: int, title: str, kind: str = "movie") -> dict:
 
 
 async def test_mdblist_list_pages_in_the_lists_order(lists):
-    lists.mdblist.lists["dominik/mixed"] = {"items": [
+    lists.mdblist.lists["moviefan/mixed"] = {"items": [
         _mdblist_row(5001, "Movie A"), _mdblist_row(5002, "Show B", "show"), _mdblist_row(5003, "Movie C"),
         _mdblist_row(5004, "Show D", "show"), _mdblist_row(5005, "Movie E")]}
     lists.mdblist.page = 2  # MDBList answers in pages
-    result = await runs.preview("mdblist", runs.prepare("mdblist", {"list": "dominik/mixed", "limit": 4}))
+    result = await runs.preview("mdblist", runs.prepare("mdblist", {"list": "moviefan/mixed", "limit": 4}))
     rows = entries_of(result["run"])
     assert [(row["position"], row["raw_title"], row["raw_kind"], db.loads(row["extra"])["rank"]) for row in rows] == [
         (1, "Movie A", "movie", 1), (2, "Show B", "show", 1), (3, "Movie C", "movie", 2), (4, "Show D", "show", 2)]
@@ -224,13 +224,13 @@ async def test_mdblist_list_pages_in_the_lists_order(lists):
 
 
 async def test_mdblist_list_answered_per_kind_keeps_the_shows(lists):
-    lists.mdblist.lists["dominik/mixed"] = {"items": [
+    lists.mdblist.lists["moviefan/mixed"] = {"items": [
         _mdblist_row(5001, "Movie A"), _mdblist_row(5003, "Movie C"), _mdblist_row(5005, "Movie E"),
         _mdblist_row(5002, "Show B", "show")]}
     for mode in ("ignored", "empty"):  # one array per kind; or nothing when asked for one array
         lists.mdblist.unified = mode
         lists.mdblist.item_queries.clear()
-        result = await runs.preview("mdblist", runs.prepare("mdblist", {"list": "dominik/mixed", "limit": 2}))
+        result = await runs.preview("mdblist", runs.prepare("mdblist", {"list": "moviefan/mixed", "limit": 2}))
         rows = entries_of(result["run"])
         assert [(row["raw_title"], db.loads(row["extra"])["rank"]) for row in rows] == [
             ("Movie A", 1), ("Movie C", 2), ("Show B", 1)], mode
@@ -251,10 +251,10 @@ async def test_trakt_and_tmdb_sources(lists):
     trending = await runs.preview("trakt", runs.prepare("trakt", {"chart": "trending", "type": "movies", "limit": 2}))
     assert [row["tmdb_id"] for row in entries_of(trending["run"])] == [1001, 360920]
     user_list = await runs.preview("trakt", runs.prepare("trakt", {
-        "chart": "list", "type": "both", "list": "https://trakt.tv/users/dominik/lists/christmas", "limit": 20}))
+        "chart": "list", "type": "both", "list": "https://trakt.tv/users/moviefan/lists/christmas", "limit": 20}))
     assert [(row["raw_kind"], row["tmdb_id"]) for row in entries_of(user_list["run"])] == [("movie", 360920), ("show", 96677)]
     shows_only = await runs.preview("trakt", runs.prepare("trakt", {"chart": "list", "type": "shows",
-                                                                    "list": "dominik/christmas", "limit": 20}))
+                                                                    "list": "moviefan/christmas", "limit": 20}))
     assert [row["tmdb_id"] for row in entries_of(shows_only["run"])] == [96677]
     with pytest.raises(SourceError, match="per type"):
         runs.prepare("trakt", {"chart": "popular", "type": "both", "limit": 5})
@@ -264,7 +264,7 @@ async def test_trakt_and_tmdb_sources(lists):
                                                                 "list": "https://www.themoviedb.org/list/8001", "limit": 20}))
     assert [(row["raw_kind"], row["tmdb_id"]) for row in entries_of(tmdb_list["run"])] == [("movie", 360920), ("show", 2005)]
     settings.set("trakt_client_id", "")
-    with pytest.raises(SourceError, match="Trakt client ID"):
+    with pytest.raises(SourceError, match="Set up Trakt under Settings › Lists"):
         runs.prepare("trakt", {"chart": "trending", "type": "movies", "limit": 2})
 
 
@@ -338,6 +338,33 @@ async def test_fix_ignore_exclude_and_undo(lists):
     assert runs.problem_count() == 2
 
 
+async def test_cleared_titles_stay_away_until_something_changes(lists):
+    params = runs.prepare("flixpatrol", NETFLIX_CH)
+    await runs.preview("flixpatrol", params)
+    assert runs.clear_problems() == 3 and runs.clear_problems() == 0
+    assert runs.problems() == [] and runs.problem_count() == 0 and runs.cleared_count() == 3
+    assert runs.matches("open")["total"] == 3  # still in the log
+    # The next run finds the same three, the list stays empty.
+    second = (await runs.preview("flixpatrol", params))["run"]
+    assert runs.problems() == [] and runs.cleared_count() == 3
+    database = db.get()
+    database.execute("UPDATE parser_entries SET status='uncertain', method='similar' WHERE run_id=? AND raw_title='The Altruists'",
+                     (second,))
+    assert [row["title"] for row in runs.problems()] == ["The Altruists"]  # it has candidates now
+    # A correction taken back puts the title in the list again.
+    killing = next(row for row in runs.matches("open")["rows"] if row["title"] == "How to Make a Killing")
+    await runs.fix(killing["id"], "movie", 1010)
+    await runs.reset(killing["id"])
+    assert {row["title"] for row in runs.problems()} == {"The Altruists", "How to Make a Killing"}
+    # Housekeeping forgets cleared titles together with their runs.
+    assert database.scalar("SELECT COUNT(*) FROM cleared_matches") == 2
+    runs.prune()
+    assert database.scalar("SELECT COUNT(*) FROM cleared_matches") == 2
+    database.execute("DELETE FROM parser_runs")
+    runs.prune()
+    assert database.scalar("SELECT COUNT(*) FROM cleared_matches") == 0
+
+
 async def test_prune_keeps_the_last_run_of_each_list(lists):
     params = runs.prepare("tmdb", {"chart": "trending-movie-week", "limit": 2})
     old = (await runs.preview("tmdb", params))["run"]
@@ -371,7 +398,7 @@ def wait_job(client, job_id, timeout=20):
 
 def test_lists_api(client, lists):
     sources = {source["key"]: source for source in client.get("/api/lists/sources").json()["sources"]}
-    assert list(sources) == ["flixpatrol", "mdblist", "tmdb", "trakt", "awards"]
+    assert list(sources) == ["flixpatrol", "imdb", "letterboxd", "mdblist", "tautulli", "tmdb", "tracearr", "trakt", "awards"]
     assert all(source["missing"] is None for source in sources.values())
     fields = {field["key"]: field for field in sources["trakt"]["fields"]}
     assert fields["period"]["when"] == {"chart": ["watched", "played", "collected"]}
@@ -415,6 +442,12 @@ def test_lists_api(client, lists):
     assert client.delete(f"/api/exclusions/media/{rows[0]['media']['id']}").status_code == 404
     assert client.get("/api/status").json()["counts"]["match_open"] == 2
     assert client.get("/api/lists/matches", params={"status": "open"}).json()["total"] == 2
+    cleared = client.post("/api/lists/problems/clear").json()
+    assert cleared["changed"] == 2 and cleared["message"] == "List cleared"
+    assert client.get("/api/lists/problems").json() == {"rows": [], "cleared": 2}
+    assert client.get("/api/status").json()["counts"]["match_open"] == 0
+    assert client.get("/api/overview").json()["todo"]["match_open"] == 0
+    assert client.get("/api/lists/matches", params={"status": "open"}).json()["total"] == 2
     assert client.post(f"/api/lists/entries/{dog['id']}/reset").json()["changed"] == 1
     assert client.post(f"/api/lists/entries/{dog['id']}/reset").status_code == 400
     assert client.get("/api/lists/overrides").json()["rows"] == []
@@ -422,7 +455,7 @@ def test_lists_api(client, lists):
     assert again["result"]["run"] > run_id
     assert client.get(f"/api/lists/runs/{again['result']['run']}").json()["previous"] == run_id
     mine = client.get("/api/lists/mdblist/mine").json()["lists"]
-    assert mine == [{"id": 11, "name": "Netflix CH", "slug": "netflix-ch", "user": "dominik", "items": 3,
+    assert mine == [{"id": 11, "name": "Netflix CH", "slug": "netflix-ch", "user": "moviefan", "items": 3,
                      "dynamic": False, "mediatype": "movie"}]
     media = client.get(f"/api/media/{grinch['media']['id']}").json()
     assert media["title"] == "The Grinch" and client.get("/api/media/999999").status_code == 404
@@ -430,7 +463,7 @@ def test_lists_api(client, lists):
 
 def test_connection_tests_and_settings(client, lists):
     mdb = client.post("/api/test/mdblist", json={}).json()
-    assert mdb["ok"] and mdb["message"].startswith("Connected as dominik")
+    assert mdb["ok"] and mdb["message"].startswith("Connected as moviefan")
     assert client.post("/api/test/mdblist", json={"value": "wrong"}).json() == {"ok": False, "message": "Invalid API key"}
     assert client.post("/api/test/trakt", json={}).json() == {"ok": True, "message": "Trakt client ID is valid"}
     assert not client.post("/api/test/trakt", json={"value": "nope"}).json()["ok"]
@@ -441,4 +474,4 @@ def test_connection_tests_and_settings(client, lists):
     assert set(saved["saved"]) == {"ratings_days", "flixpatrol_base", "mdblist_key"}
     assert settings.get("flixpatrol_base") == "https://flixpatrol.test" and settings.get("mdblist_key") == ""
     sources = {source["key"]: source for source in client.get("/api/lists/sources").json()["sources"]}
-    assert sources["mdblist"]["missing"] == "Set an MDBList API key under Settings › Lists"
+    assert sources["mdblist"]["missing"] == "Set up MDBList under Settings › Lists"

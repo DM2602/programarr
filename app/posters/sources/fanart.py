@@ -3,19 +3,18 @@ from __future__ import annotations
 
 import httpx
 
-from ... import cache, http, settings
+from ... import cache, http, services, settings
 from .base import ImageRef, SourceError
 
 
 def configured() -> bool:
-    return bool(settings.get("fanart_key"))
+    return services.ready("fanart")
 
 
 async def _get(path: str, key: str | None = None) -> dict | None:
-    key = key or settings.get("fanart_key")
-    if not key:
-        raise SourceError("No fanart.tv key set")
-    params = {"api_key": key}
+    if not key and not configured():
+        raise SourceError(services.missing("fanart"))
+    params = {"api_key": key or settings.get("fanart_key")}
     if settings.get("fanart_client_key"):
         params["client_key"] = settings.get("fanart_client_key")
     base = settings.get("fanart_api").rstrip("/")

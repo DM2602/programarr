@@ -6,7 +6,7 @@ import secrets
 
 from fastapi import APIRouter, HTTPException, Request
 
-from .. import arr, config, db, http, jobs, notify, settings
+from .. import arr, config, db, http, jobs, notify, services, settings
 from ..plex import Plex, PlexError
 from ..posters import backup, library, tasks, views
 from ..collections import franchises
@@ -15,7 +15,7 @@ from ..flows import schedule as schedules
 from ..flows import store as flow_store
 from ..lists import exclusions as exclusion_sync
 from ..lists import runs as list_runs
-from ..lists import trakt
+from ..lists import tautulli, tracearr, trakt
 from ..media import mdblist
 from ..posters.sources import fanart, mediux, mediux_account, tmdb, tpdb
 from ..posters.sources.base import SourceError
@@ -148,7 +148,8 @@ async def log(level: str = ""):
 EDITABLE = {key for key in settings.DEFAULTS if key not in settings.INTERNAL} - {"hook_token", "setup_done"}
 URL_KEYS = ("plex_url", "mediux_api", "mediux_site", "tpdb_base", "flaresolverr_url", "base_url", "tmdb_api",
             "tmdb_image", "fanart_api", "tvmaze_api", "mdblist_api", "trakt_api", "flixpatrol_base",
-            "radarr_url", "radarr_external_url", "sonarr_url", "sonarr_external_url")
+            "radarr_url", "radarr_external_url", "sonarr_url", "sonarr_external_url", "tautulli_url",
+            "tracearr_url")
 CHOICES = {
     "naming_movie": ("auto", "poster", "file"),
     "naming_show": ("auto", "poster", "show", "folder"),
@@ -165,6 +166,7 @@ RANGES: dict[str, tuple[float, float]] = {
     "archive_keep": (0, 1000), "tpdb_pages": (1, 20), "ratings_days": (1, 365), "runs_keep_days": (1, 3650),
     "queue_days": (0, 3650), "poll_minutes": (1, 1440), "folder_check_hours": (0, 720),
     "set_check_hours": (0, 720), "wait_max_days": (0, 3650), "tpdb_delay": (0, 60), "flixpatrol_delay": (0, 60),
+    "letterboxd_delay": (0, 60),
 }
 
 
@@ -190,7 +192,7 @@ async def new_hook_token(request: Request):
 async def get_settings(request: Request):
     follows = settings.get("mediux_follows") or {}
     return {
-        "values": settings.public_view(),
+        "values": {**settings.public_view(), **{key: services.enabled(name) for key, name in services.SWITCHES.items()}},
         "libraries": library.libraries(),
         "hooks": _hooks(request),
         "discord_events": [{"key": key, "label": label} for key, label in settings.DISCORD_EVENTS.items()],
@@ -257,7 +259,7 @@ async def save_settings(body: dict):
         if key in settings.SECRETS and value is False:
             value = ""
         default = settings.DEFAULTS[key]
-        if isinstance(default, bool):
+        if isinstance(default, bool) or key in services.SWITCHES:
             if value not in (True, False, 0, 1) or isinstance(value, float):
                 raise HTTPException(400, f"Invalid value for {key}")
             value = bool(value)
@@ -286,7 +288,10 @@ async def save_settings(body: dict):
         elif key == "franchise_label":
             value = " ".join(value.split())[:40]
         changes[key] = value
+    switched = [name for key, name in services.SWITCHES.items() if key in changes and changes[key] != services.enabled(name)]
     settings.update(changes)
+    for name in switched:
+        event("info", "settings", f"{services.SERVICES[name].label} {'on' if services.enabled(name) else 'off'}")
     if "tpdb_email" in changes or "tpdb_password" in changes:
         settings.set("tpdb_cookies", {})
     if "automation" in changes:
@@ -325,6 +330,9 @@ async def setup_finish():
 
 
 # -- connection tests ---------------------------------------------------------------------
+ONE_VALUE = {name: service.needs[0] for name, service in services.SERVICES.items() if len(service.needs) == 1}
+
+
 @router.get("/mediux/account", response_model=MediuxAccount)
 async def get_mediux_account():
     """The MediUX account Programarr is signed in to, and a sign-in waiting for approval."""
@@ -343,6 +351,8 @@ async def sign_in_to_mediux():
 @router.post("/mediux/follows/refresh", response_model=Follows)
 async def reload_mediux_follows():
     """The designers the signed-in account follows and hides, read again."""
+    if not services.ready("mediux"):
+        raise HTTPException(409, services.missing("mediux"))
     try:
         read = await mediux_account.refresh_follows()
     except SourceError as exc:
@@ -361,11 +371,18 @@ async def sign_out_of_mediux():
 
 @router.post("/test/{what}", response_model=TestResult)
 async def test_connection(what: str, body: TestBody):
+    """Tries what is typed in, else what is stored, also before the service is switched on."""
+    def value(name: str) -> str:
+        return body.value or settings.get(name)
+
+    def address(name: str) -> str:
+        return body.extra or settings.get(name)
+
     try:
+        if what in ONE_VALUE and not value(ONE_VALUE[what]):
+            return {"ok": False, "message": "Nothing entered yet"}
         if what == "plex":
-            url = body.extra or settings.get("plex_url")
-            token = body.value or settings.get("plex_token")
-            info = await Plex(url, token).identity()
+            info = await Plex(address("plex_url"), value("plex_token")).identity()
             return {"ok": True, "message": f"Connected to {info['name']} (Plex {info['version']})"}
         if what == "mediux":
             return {"ok": True, "message": await mediux.test()}
@@ -373,30 +390,30 @@ async def test_connection(what: str, body: TestBody):
             name = await tpdb.login()
             return {"ok": True, "message": f"Signed in to ThePosterDB ({name})"}
         if what == "tmdb":
-            return {"ok": True, "message": await tmdb.test(body.value or None)}
+            return {"ok": True, "message": await tmdb.test(value("tmdb_key"))}
         if what == "fanart":
-            return {"ok": True, "message": await fanart.test(body.value or None)}
+            return {"ok": True, "message": await fanart.test(value("fanart_key"))}
         if what == "flaresolverr":
-            endpoint = (body.value or settings.get("flaresolverr_url")).rstrip("/")
-            if not endpoint:
-                return {"ok": False, "message": "No address"}
+            endpoint = value("flaresolverr_url").rstrip("/")
             async with http.client(timeout=20.0) as client:
                 response = await client.get(endpoint + "/")
             data = response.json()
             return {"ok": True, "message": data.get("msg") or f"FlareSolverr {data.get('version', '')} reachable"}
         if what == "mdblist":
-            info = await mdblist.account(body.value or None)
+            info = await mdblist.account(value("mdblist_key"))
             used = f", {info['used']} of {info['limit']} requests today" if info.get("limit") else ""
             return {"ok": True, "message": f"Connected as {info.get('user') or 'unknown user'}{used}"}
         if what == "trakt":
-            rows = await trakt.get("/movies/trending", {"limit": 1}, client_id=body.value or None)
+            rows = await trakt.get("/movies/trending", {"limit": 1}, client_id=value("trakt_client_id"))
             return {"ok": bool(isinstance(rows, list)), "message": "Trakt client ID is valid"}
         if what in ("radarr", "sonarr"):
-            message = await arr.test(what, url=body.extra or None, key=body.value or None)
-            return {"ok": True, "message": message}
+            return {"ok": True, "message": await arr.test(what, url=address(f"{what}_url"), key=value(f"{what}_key"))}
+        if what in ("tautulli", "tracearr"):
+            module = tautulli if what == "tautulli" else tracearr
+            return {"ok": True, "message": await module.test(url=address(f"{what}_url"), key=value(f"{what}_key"))}
         if what == "discord":
             ok = await notify.send("test", "Programarr is connected", "This is how Programarr messages look.",
-                                   webhook=body.value or None)
+                                   webhook=value("discord_webhook"))
             return {"ok": ok, "message": "Test message sent" if ok else "Discord rejected the message"}
     except (SourceError, PlexError, http.FetchError, mdblist.MdblistError, list_runs.SourceError,
             arr.ArrError) as exc:

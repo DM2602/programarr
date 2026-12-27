@@ -7,7 +7,7 @@ from __future__ import annotations
 import asyncio
 from pathlib import Path
 
-from .. import config, http, imaging, settings
+from .. import config, http, imaging, services, settings
 from ..posters.sources import base as source_base
 from ..posters.sources import tpdb
 
@@ -60,6 +60,8 @@ async def download(url: str) -> bytes:
 
 async def tpdb_search(query: str) -> list[dict]:
     """Collection pages on ThePosterDB for a name."""
+    if not tpdb.configured():
+        raise source_base.SourceError(services.missing("tpdb"))
     return await tpdb.search_section(query, "collections")
 
 

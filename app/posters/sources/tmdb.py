@@ -3,12 +3,12 @@ from __future__ import annotations
 
 import httpx
 
-from ... import cache, http, settings
+from ... import cache, http, services, settings
 from .base import ImageRef, SourceError
 
 
 def configured() -> bool:
-    return bool(settings.get("tmdb_key"))
+    return services.ready("tmdb")
 
 
 def _auth(key: str) -> tuple[dict, dict]:
@@ -18,10 +18,9 @@ def _auth(key: str) -> tuple[dict, dict]:
 
 
 async def _get(path: str, params: dict | None = None, key: str | None = None) -> dict | None:
-    key = key or settings.get("tmdb_key")
-    if not key:
-        raise SourceError("No TMDB key set")
-    headers, auth_params = _auth(key)
+    if not key and not configured():
+        raise SourceError(services.missing("tmdb"))
+    headers, auth_params = _auth(key or settings.get("tmdb_key"))
     base = settings.get("tmdb_api").rstrip("/")
     async with http.client(timeout=30.0, headers={**headers, "Accept": "application/json"}) as client:
         try:

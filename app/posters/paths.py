@@ -316,8 +316,8 @@ def write_atomic(path: Path, data: bytes) -> None:
             tmp.unlink(missing_ok=True)
         except OSError:
             pass
-        raise PathError(f"Write failed ({step}): {path}: {exc.strerror or exc} "
-                        f"(Programarr runs as UID {os.geteuid()}, GID {os.getegid()})") from exc
+        identity = f" (Programarr runs as UID {os.geteuid()}, GID {os.getegid()})" if os.name == "posix" else ""
+        raise PathError(f"Write failed ({step}): {path}: {exc.strerror or exc}{identity}") from exc
 
 
 # -- archive ---------------------------------------------------------------

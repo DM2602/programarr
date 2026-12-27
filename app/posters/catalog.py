@@ -4,7 +4,7 @@ from __future__ import annotations
 import asyncio
 from dataclasses import dataclass, field
 
-from .. import db, settings
+from .. import db, services, settings
 from .sources import mediux, tmdb, tpdb
 from .sources.base import PosterSet, SourceError
 from ..util import split_title_year
@@ -68,6 +68,8 @@ async def mediux_sets(item: dict, fresh: bool = False) -> list[PosterSet]:
         raise SourceError("Plex has no TMDB id for this title")
     if item["type"] == "show":
         info, sets = await mediux.show_sets(item["tmdb_id"], fresh)
+        for poster_set in sets:
+            _number_seasons(item, poster_set)
     else:
         info, sets = await mediux.movie_sets(item["tmdb_id"], fresh)
         if info.get("collection_id"):
@@ -76,6 +78,25 @@ async def mediux_sets(item: dict, fresh: bool = False) -> list[PosterSet]:
     if not item.get("search_title"):
         _store_search_info(item, info.get("title"), info.get("date"))
     return sets
+
+
+def _number_seasons(item: dict, poster_set: PosterSet) -> None:
+    """Find the season of a poster that lost its number on MediUX. One already in use keeps its season. Otherwise it
+    is the season in Plex that MediUX no longer lists either, as long as only one poster and one season are left;
+    anything less clear stays without a number, for the user to pick."""
+    lost = poster_set.unnumbered()
+    if not lost:
+        return
+    used = {row["image_id"]: row["season"] for row in db.get().query(
+        "SELECT season, image_id FROM slots WHERE item_key=? AND kind='season' AND source=? AND file IS NOT NULL",
+        (item["key"], poster_set.source))}
+    for image in lost:
+        image.season = used.get(image.image_id)
+    lost, have, listed = poster_set.unnumbered(), poster_set.seasons(), poster_set.extra.get("listed")
+    seasons = [number for number in present_seasons(item["key"])
+               if number and number not in have and number not in (listed or [])]
+    if listed and len(lost) == len(seasons) == 1:
+        lost[0].season = seasons[0]
 
 
 async def tpdb_sets(item: dict, fresh: bool = False) -> tuple[list[PosterSet], str | None, bool]:
@@ -100,7 +121,7 @@ async def complete_tpdb(item: dict, poster_set: PosterSet, fresh: bool = False) 
     """Load the full TPDB set page (season posters are only listed there)."""
     if poster_set.source != "tpdb" or poster_set.complete:
         return poster_set
-    full = await tpdb.get_set(poster_set.set_key, item, fresh)
+    full = await load_set("tpdb", poster_set.set_key, item, fresh)
     if full is None or not full.images:
         return poster_set
     return full
@@ -120,7 +141,7 @@ async def find_sets(item: dict, fresh: bool = False, sources: tuple[str, ...] = 
     if "mediux" in sources and mediux.configured():
         await run_mediux()
         item = db.get().one("SELECT * FROM items WHERE key=?", (item["key"],)) or item
-    if "tpdb" in sources:
+    if "tpdb" in sources and tpdb.configured():
         try:
             found.tpdb, found.tpdb_url, found.tpdb_sure = await tpdb_sets(item, fresh)
         except SourceError as exc:
@@ -129,8 +150,13 @@ async def find_sets(item: dict, fresh: bool = False, sources: tuple[str, ...] = 
 
 
 async def load_set(source: str, set_key: str, item: dict, fresh: bool = True) -> PosterSet | None:
+    if source in ("mediux", "tpdb") and not services.ready(source):
+        raise SourceError(services.missing(source))
     if source == "mediux":
-        return await mediux.get_set(set_key, item.get("tmdb_id"))
+        poster_set = await mediux.get_set(set_key, item.get("tmdb_id"))
+        if poster_set:
+            _number_seasons(item, poster_set)
+        return poster_set
     if source == "tpdb":
         return await tpdb.get_set(set_key, item, fresh)
     raise SourceError(f"Unknown source: {source}")
@@ -248,12 +274,37 @@ async def gather_ranked(item: dict, fresh: bool = False, complete_preferred: boo
                 to_complete.append(index)
         for index in to_complete:
             try:
-                found.tpdb[index] = await complete_tpdb(item, found.tpdb[index])
+                found.tpdb[index] = await complete_tpdb(item, found.tpdb[index], fresh=fresh)
             except SourceError as exc:
                 found.errors["tpdb"] = str(exc)
                 break
         sets = found.all()
     return rank_sets(item, sets, seasons), found
+
+
+async def picker_sets(item: dict, bound: dict | None, fresh: bool = False) -> tuple[list[Ranked], Found]:
+    """Pin the complete linked set in the picker only, leaving automation rankings alone."""
+    ranked, found = await gather_ranked(item, fresh=fresh)
+    if not bound:
+        return ranked, found
+    source, key = bound["source"], bound["set_key"]
+    linked = next((r for r in ranked if r.set.source == source and r.set.set_key == key), None)
+    if linked:
+        ranked.remove(linked)
+    # The title page may omit the set, season posters or alternate covers.
+    if not linked or not linked.set.complete:
+        item = db.get().one("SELECT * FROM items WHERE key=?", (item["key"],)) or item
+        try:
+            full = await load_set(source, key, item, fresh=fresh)
+            if full and full.images:
+                linked = rank_sets(item, [full], present_seasons(item["key"]))[0]
+            else:
+                found.errors.setdefault(source, "No matching posters found in the linked set.")
+        except SourceError as exc:
+            found.errors[source] = str(exc)
+    if linked:
+        ranked.insert(0, linked)
+    return ranked, found
 
 
 def title_of(item: dict) -> str:

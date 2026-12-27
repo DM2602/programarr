@@ -74,8 +74,8 @@ class FakePlex:
     def add_movie(self, title: str, year: int, tmdb: str | None, imdb: str | None = None,
                   folder: str | None = None, file_name: str | None = None, collection: str | None = None) -> str:
         key = self._key()
-        folder = folder or f"{title} ({year})"
-        file_name = file_name or f"{title} ({year}).mkv"
+        folder = folder or f"{title} ({year})".replace(":", "")
+        file_name = file_name or f"{title} ({year}).mkv".replace(":", "")
         plex_file = f"{self.plex_root}/movies/{folder}/{file_name}"
         path = self.local(plex_file)
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -106,7 +106,8 @@ class FakePlex:
     def add_show(self, title: str, year: int, tmdb: str | None, tvdb: str | None = None,
                  seasons: list[int] = (1, 2), season_dir: str = "Season {n:02d}", folder: str | None = None) -> str:
         key = self._key()
-        location = f"{self.plex_root}/tv/{folder or f'{title} ({year})'}"
+        folder = folder or f"{title} ({year})".replace(":", "")
+        location = f"{self.plex_root}/tv/{folder}"
         self.local(location).mkdir(parents=True, exist_ok=True)
         guids = [{"id": f"tmdb://{tmdb}"}] if tmdb else []
         if tvdb:
@@ -134,7 +135,8 @@ class FakePlex:
         }
         for episode in range(1, episodes + 1):
             ep_key = self._key()
-            file = f"{folder}/{show['title']} - S{number:02d}E{episode:02d}.mkv"
+            name = show["title"].replace(":", "")
+            file = f"{folder}/{name} - S{number:02d}E{episode:02d}.mkv"
             self.local(file).write_bytes(b"video")
             self.episodes[ep_key] = {"ratingKey": ep_key, "show": show_key, "season": key, "parentIndex": number,
                                      "index": episode, "file": file,

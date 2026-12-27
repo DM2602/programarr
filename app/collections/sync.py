@@ -84,16 +84,18 @@ async def _members(plex: Plex, collection: dict) -> list[str] | None:
 
 
 async def run_output(collection_id: int, titles: list[Title], arr_titles: dict[int, str], list_name: str | None,
-                     dry_run: bool, values: dict | None = None, incomplete: str | None = None) -> Outcome:
+                     dry_run: bool, values: dict | None = None, incomplete: str | None = None,
+                     sort_title: str = "") -> Outcome:
     """One collection output in a flow run: the titles' states, and in a live run Plex brought in line.
     `values` are the source's own placeholders (an award source: {year} of its ceremony). `incomplete`
     names a source that failed or answered only in part: then nothing leaves the collection, as in Append."""
     async with _lock(collection_id):
-        return await _run_output(collection_id, titles, arr_titles, list_name, dry_run, values, incomplete)
+        return await _run_output(collection_id, titles, arr_titles, list_name, dry_run, values, incomplete, sort_title)
 
 
 async def _run_output(collection_id: int, titles: list[Title], arr_titles: dict[int, str], list_name: str | None,
-                      dry_run: bool, values: dict | None = None, incomplete: str | None = None) -> Outcome:
+                      dry_run: bool, values: dict | None = None, incomplete: str | None = None,
+                      sort_title: str = "") -> Outcome:
     outcome = Outcome()
     collection = store.get(collection_id)
     lib = store.library(collection["library_key"]) if collection else None
@@ -152,23 +154,23 @@ async def _run_output(collection_id: int, titles: list[Title], arr_titles: dict[
         if title.media_id in in_library:
             row.update(state="in_plex", item_key=in_library[title.media_id])
             if row["item_key"] in in_collection:
-                outcome.put(title.media_id, "present", "In the collection")
+                outcome.put(title.media_id, "present")
             else:
-                outcome.put(title.media_id, "added", "")
+                outcome.put(title.media_id, "added")
         elif title.media_id in asked:
             service = asked[title.media_id]
             queued_at = old.get("queued_at") if old.get("state") == "queued" and old.get("queued_at") else now
             expires = queued_at + days * 86400 if days else None
             if expires is not None and expires < now:
                 row["state"] = "missing"
-                outcome.put(title.media_id, "missing", f"Queued for {days} days, not in Plex")
+                outcome.put(title.media_id, "missing", f"Left the queue after {days} {'day' if days == 1 else 'days'}")
             else:
                 row.update(state="queued", service=service, queued_at=queued_at, expires_at=expires)
                 outcome.put(title.media_id, "queued", f"Added to {arr.label(service)} in this run"
                             if title.media_id in arr_titles else f"In {arr.label(service)}, not in Plex yet")
         else:
             row["state"] = "missing"
-            outcome.put(title.media_id, "missing", "Not in Plex")
+            outcome.put(title.media_id, "missing")
         rows[title.media_id] = row
     next_position = len(target) + 1
     for media_id, old in sorted(current.items(), key=lambda pair: (pair[1]["position"] or 0, pair[0])):
@@ -195,8 +197,10 @@ async def _run_output(collection_id: int, titles: list[Title], arr_titles: dict[
             "expires_at, first_at) VALUES (?,?,?,?,?,?,?,?,?)",
             [(collection_id, media_id, row["position"], row["state"], row["item_key"], row["service"],
               row["queued_at"], row["expires_at"], row["first_at"]) for media_id, row in rows.items()])
-        conn.execute("UPDATE collections SET title=?, membership_library=?, mirror_complete=?, push_pending=1 WHERE id=?",
-                     (outcome.title, lib["key"], int(mirror and not incomplete_mirror), collection_id))
+        custom_sort = store.resolve(sort_title, list_name, values=values) if sort_title else None
+        conn.execute("UPDATE collections SET title=?, custom_sort_title=?, membership_library=?, mirror_complete=?, "
+                     "push_pending=1 WHERE id=?",
+                     (outcome.title, custom_sort, lib["key"], int(mirror and not incomplete_mirror), collection_id))
     try:
         await _push(collection_id)
     except PlexError as exc:

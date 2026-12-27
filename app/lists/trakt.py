@@ -6,7 +6,7 @@ from typing import ClassVar
 
 import httpx
 
-from .. import http, settings
+from .. import http, services, settings
 from .base import Adapter, Fetched, Field, RawEntry, SourceError, int_or_none
 
 CHARTS = {
@@ -24,13 +24,13 @@ _LIST_URL = re.compile(r"trakt\.tv/users/([^/?#]+)/lists/([^/?#]+)", re.IGNORECA
 
 
 def configured() -> bool:
-    return bool(settings.get("trakt_client_id"))
+    return services.ready("trakt")
 
 
 async def get(path: str, params: dict | None = None, client_id: str | None = None):
+    if not client_id and not configured():
+        raise SourceError(services.missing("trakt"))
     client_id = client_id or settings.get("trakt_client_id")
-    if not client_id:
-        raise SourceError("No Trakt client ID set (Settings › Lists)")
     base = (settings.get("trakt_api") or "https://api.trakt.tv").rstrip("/")
     headers = {"trakt-api-key": client_id, "trakt-api-version": "2", "Content-Type": "application/json"}
     async with http.client(timeout=30.0, headers=headers, origin=base) as client:
@@ -106,9 +106,6 @@ class Trakt(Adapter):
               placeholder="https://trakt.tv/users/name/lists/list-name", when={"chart": ["list"]}),
         Field("limit", "Titles", "number", default=20, min=1, max=100),
     ]
-
-    def missing(self) -> str | None:
-        return None if configured() else "Set a Trakt client ID under Settings › Lists"
 
     def clean(self, params: dict) -> dict:
         clean = super().clean(params)

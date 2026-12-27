@@ -406,7 +406,7 @@ function LibraryOverlays({ libraryKey, sources }: { libraryKey: string; sources:
             {!view.mdblist && (
               <div className="w-full">
                 <Notice>
-                  Ratings need an MDBList API key:{" "}
+                  Needs MDBList:{" "}
                   <Link to="/settings/lists" className="text-indigo-300 hover:underline">
                     Settings › Lists
                   </Link>

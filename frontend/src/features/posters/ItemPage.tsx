@@ -1,4 +1,4 @@
-import { CheckBadgeIcon, FilmIcon, MinusCircleIcon, PlayCircleIcon, Squares2X2Icon, TvIcon } from "@heroicons/react/20/solid";
+import { CheckBadgeIcon, FilmIcon, Squares2X2Icon, TvIcon } from "@heroicons/react/20/solid";
 import { ArrowPathIcon, ArrowTopRightOnSquareIcon } from "@heroicons/react/24/outline";
 import { useEffect, useState } from "react";
 import { siRadarr, siSonarr } from "simple-icons";
@@ -14,6 +14,7 @@ import { dateOnly, localDay, seasonLabel, timeAgo } from "../../lib/format";
 import { useTitle } from "../../lib/useTitle";
 import { HistoryList } from "./HistoryList";
 import { Picker } from "./Picker";
+import { ShowStatus } from "./ShowStatus";
 
 type Detail = Schemas["ItemDetail"];
 type Slot = Schemas["SlotView"];
@@ -164,6 +165,7 @@ function SetCard({ detail, onPick }: { detail: Detail; onPick: () => void }) {
           {binding.designer}, {binding.source_label}
         </p>
         <p className="mt-1 text-sm text-gray-400">{state}</p>
+        {binding.note && binding.state !== "gone" && <p className="mt-1 text-sm text-amber-300">{binding.note}</p>}
         <div className="mt-4 flex flex-wrap gap-2">
           <Button size="sm" variant="primary" onClick={onPick}>
             Change set
@@ -322,15 +324,9 @@ function Header({ detail, onPick }: { detail: Detail; onPick: () => void }) {
               <Badge tone="green" icon={<CheckBadgeIcon className="h-3.5 w-3.5" />} title="Ended, all posters are files">
                 Complete
               </Badge>
-            ) : item.show_status === "ended" ? (
-              <Badge tone="gray" icon={<MinusCircleIcon className="h-3.5 w-3.5" />}>
-                Ended
-              </Badge>
-            ) : item.show_status === "running" ? (
-              <Badge tone="gray" icon={<PlayCircleIcon className="h-3.5 w-3.5" />}>
-                Running
-              </Badge>
-            ) : null}
+            ) : (
+              isShow && item.show_status && <ShowStatus status={item.show_status} />
+            )}
             {detail.library && (
               <Link to={`/library?library=${encodeURIComponent(detail.library.key)}`} className="inline-flex rounded-full hover:opacity-90" title="Plex library">
                 <Badge tone="dark" icon={<Squares2X2Icon className="h-3.5 w-3.5" />}>

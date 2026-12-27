@@ -240,6 +240,8 @@ def featured(library_key: str) -> list[int]:
 def wanted_sort_title(collection: dict, title: str) -> str | None:
     """The sort title Plex should have: '!01 Name' for the first featured collection and so on (the
     exclamation mark sorts before letters and digits), None = Plex' own."""
+    if collection.get("custom_sort_title"):
+        return collection["custom_sort_title"]
     order = featured(collection.get("plex_library") or collection["library_key"])
     if collection["id"] not in order:
         return None

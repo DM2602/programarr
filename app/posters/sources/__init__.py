@@ -5,7 +5,7 @@ import asyncio
 import uuid
 from pathlib import Path
 
-from ... import cache, config, http, imaging, settings
+from ... import cache, config, http, imaging, services, settings
 from ...plex import Plex, PlexError
 from . import fanart, mediux, tmdb, tpdb, tvmaze
 from .base import SOURCE_NAMES, ImageRef, PosterSet, SourceError  # noqa: F401
@@ -15,17 +15,7 @@ ONLINE_SOURCES = ("tmdb", "fanart", "tvmaze")
 
 
 def source_enabled(name: str) -> bool:
-    if name == "mediux":
-        return mediux.configured()
-    if name == "tpdb":
-        return True
-    if name == "tmdb":
-        return tmdb.configured()
-    if name == "fanart":
-        return fanart.configured()
-    if name == "tvmaze":
-        return tvmaze.configured()
-    return True
+    return name not in services.SERVICES or services.ready(name)
 
 
 async def plex_images(rating_key: str, kind: str, season: int | None) -> list[ImageRef]:

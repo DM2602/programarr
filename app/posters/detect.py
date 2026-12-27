@@ -83,8 +83,8 @@ async def _stamp_match(item: dict) -> tuple[PosterSet, dict[str, ImageRef], int]
     database = db.get()
     matched = {}
     for slot in stamped["slots"]:
-        row = database.one("SELECT kind, season FROM slots WHERE id=?", (slot,))
-        image = poster_set.image_for(row["kind"], row["season"])
+        row = database.one("SELECT kind, season, image_id FROM slots WHERE id=?", (slot,))
+        image = poster_set.image_for(row["kind"], row["season"], row["image_id"])
         if image:
             matched[slot] = image
     return (poster_set, matched, len(stamped["slots"])) if matched else None

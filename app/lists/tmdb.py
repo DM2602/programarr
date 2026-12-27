@@ -36,9 +36,6 @@ class Tmdb(Adapter):
         Field("limit", "Titles", "number", default=20, min=1, max=200),
     ]
 
-    def missing(self) -> str | None:
-        return None if tmdb.configured() else "Set a TMDB key under Settings › Sources"
-
     def clean(self, params: dict) -> dict:
         clean = super().clean(params)
         if clean["chart"] == "list":

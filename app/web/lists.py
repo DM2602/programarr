@@ -7,7 +7,7 @@ from fastapi import APIRouter, HTTPException
 
 from .. import arr, db
 from ..lists import exclusions as exclusion_sync
-from ..lists import runs
+from ..lists import runs, tracearr
 from ..lists.base import SourceError
 from ..media import mdblist, store, tmdb
 from .common import start_job
@@ -28,6 +28,7 @@ from .schemas import (
     ProblemsPage,
     RunDetail,
     RunsPage,
+    TracearrServers,
 )
 
 router = APIRouter(prefix="/api", tags=["lists"])
@@ -80,7 +81,12 @@ async def run_again(run_id: int):
 
 @router.get("/lists/problems", response_model=ProblemsPage)
 async def problems():
-    return {"rows": runs.problems()}
+    return {"rows": runs.problems(), "cleared": runs.cleared_count()}
+
+
+@router.post("/lists/problems/clear", response_model=Changed)
+async def clear_problems():
+    return {"ok": True, "changed": runs.clear_problems(), "message": "List cleared"}
 
 
 @router.get("/lists/matches", response_model=MatchesPage)
@@ -134,6 +140,15 @@ async def mdblist_mine():
     try:
         return {"lists": await mdblist.my_lists()}
     except mdblist.MdblistError as exc:
+        raise HTTPException(502, str(exc)) from exc
+
+
+@router.get("/lists/tracearr/servers", response_model=TracearrServers)
+async def tracearr_servers():
+    """Names of the media servers Tracearr watches."""
+    try:
+        return {"servers": list(await tracearr.servers())}
+    except SourceError as exc:
         raise HTTPException(502, str(exc)) from exc
 
 

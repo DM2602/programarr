@@ -10,7 +10,7 @@ from pathlib import Path
 
 import httpx
 
-from . import http, imaging, settings
+from . import http, imaging, services, settings
 from .config import APP_NAME
 
 AVATAR = Path(__file__).parent / "assets" / "avatar.png"
@@ -56,7 +56,7 @@ async def _ensure_avatar(url: str) -> None:
 async def send(kind: str, title: str, description: str = "", image: bytes | None = None,
                item_key: str | None = None, fields: list[tuple[str, str]] | None = None,
                webhook: str | None = None, path: str | None = None) -> bool:
-    url = webhook or settings.get("discord_webhook")
+    url = webhook or (settings.get("discord_webhook") if services.ready("discord") else None)
     if not url:
         return False
     if kind != "test" and not settings.get("discord_events").get(kind, True):

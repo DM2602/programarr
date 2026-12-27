@@ -2,6 +2,8 @@
 from .client import (  # noqa: F401  (the package's API)
     SERVICES,
     ArrError,
+    FlowUnavailable,
+    flow_requests,
     configured,
     for_kind,
     get,

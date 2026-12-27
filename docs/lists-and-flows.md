@@ -1,0 +1,134 @@
+[← Programarr](../README.md)
+
+# Lists and flows
+
+A list brings titles into Programarr. A flow sends them through filters to Radarr, Sonarr, MDBList, or a Plex
+collection.
+
+[List sources](#list-sources) · [Match log](#match-log) · [Exclusions](#exclusions) · [Flows](#flows) · [Outputs](#outputs) · [Dry run, live, and schedule](#dry-run-live-and-schedule)
+
+## List sources
+
+Preview any of them under **Lists › Lists**. All of them are also sources for flows, together with your **Plex
+library**.
+
+| Source | What it reads |
+| --- | --- |
+| **FlixPatrol** | Top 10s by streaming service and country |
+| **IMDb** | Top 250, most popular, public lists and watchlists, advanced searches, keywords |
+| **Letterboxd** | Popular and highest rated films, public lists, and a member's watchlist, recently watched, watched, and liked films |
+| **MDBList** | Your lists and public ones |
+| **Tautulli**, **Tracearr** | What most people watched on your server, and what was watched most |
+| **TMDB** | Charts |
+| **Trakt** | Charts and lists |
+| **Awards** | Winners and nominees of 32 events |
+
+<details>
+<summary><b>IMDb</b></summary>
+
+- Paste the address of a public list or watchlist. Watchlists start with the newest title.
+- For a search, set the filters on [imdb.com](https://www.imdb.com/search/title/) and paste the address of the
+  results. Programarr names any filter it cannot use.
+- Episodes, games, and podcasts are left out.
+
+</details>
+
+<details>
+<summary><b>Letterboxd</b></summary>
+
+- The address of a list can include a sort order or a filter. Short `boxd.it` addresses work too.
+- Letterboxd's pages give a title and a year. If that is not enough, Programarr opens the film's page once to
+  get its TMDB ID.
+
+</details>
+
+<details>
+<summary><b>Tautulli and Tracearr</b></summary>
+
+- **Most popular** ranks by viewers, **Most watched** by plays or watch time, over the days you choose, in all
+  libraries or in one. Live TV is left out.
+- Tracearr counts over all servers it watches, or over one of them, up to a year back.
+
+</details>
+
+<details>
+<summary><b>MDBList</b></summary>
+
+- The order of the list is kept. The list position filter ranks movies and shows separately in mixed lists.
+- Ratings come in batches of up to 100 titles. Where MDBList wants single requests, each refresh stops at 150
+  titles and the next one goes on, within the quota of your account.
+
+</details>
+
+<details>
+<summary><b>Awards</b></summary>
+
+- All 32 events of [Kometa's IMDb-Awards data](https://github.com/Kometa-Team/IMDb-Awards) (MIT), including
+  BAFTA, Cannes, Berlinale, the National Film Registry, and the Filmfare Awards.
+- Choose a year, all years, or a recent ceremony, and filter by category or keyword.
+- **Latest** follows the newest published results of the side you chose, so nominees can appear before the
+  winners. The data is read once a day.
+
+</details>
+
+IMDb and Letterboxd offer no open API. Programarr reads what their websites load, so a change there can
+interrupt these lists until an update.
+
+## Match log
+
+Programarr finds each entry on TMDB: by its ID if the source has one, otherwise by the exact title and year, then
+with a year more or less, then by the title alone. Alternative titles on TMDB count.
+
+- **Unresolved** has the titles without a clear match. **Use** one of the candidates, **Search** for the right
+  title, or **Skip** it. Programarr remembers this for the next runs.
+- **Clear list** empties **Unresolved**. The titles stay under **All matches**. One comes back only when a later
+  run finds something else for it.
+- **Corrections** lists your decisions, to take them back.
+
+## Exclusions
+
+**Lists › Exclusions** keeps the import list exclusions of Radarr and Sonarr in sync, in both directions and
+including removals. This happens before flows, every six hours, and when you choose **Sync**. While a service is
+unavailable, changes stay pending. Flow outputs leave excluded titles out.
+
+## Flows
+
+Connect a source to one or more outputs, with filters in between. For example: a list of trending movies, only
+certain genres, to Radarr and into a Plex collection.
+
+**Filters** look at rating, release, genre, country, language, list position, number of seasons, movie or show,
+and whether a title is in Plex. Filters with rules send a title to the first branch that fits, or to all of
+them. **No match** takes the rest.
+
+## Outputs
+
+### Radarr and Sonarr
+
+- Each output has its own quality profile, root folder, tags, and limit per run. Titles that are already there
+  keep their settings and tags.
+- Sonarr needs a TVDB ID. Programarr gets it from TMDB, the list, MDBList, or Sonarr's own search.
+- If the service is unreachable, Programarr tries again after one minute, and once more after another two. Then
+  the flow ends with an error. What the flow did before is not repeated. Other flows and previews wait until it
+  is done, or until you cancel it on the page of the run.
+
+### MDBList
+
+- By default, the output creates a private static list and keeps using it, also after you rename it. You can
+  choose a static list of your own instead.
+- **Append** keeps other titles in the list. **Mirror** removes them, so look at the dry run first. If a source
+  was incomplete, the list stays as it is.
+- The description is sent to MDBList, and you get a warning if MDBList does not confirm it. Its
+  [public API](https://api.mdblist.com/docs/) names only the title and privacy as editable.
+
+### Plex collection
+
+See [Collections and Home screen](collections.md).
+
+## Dry run, live, and schedule
+
+- New and copied flows start in dry run. It shows what would happen to each title and writes nothing to Plex,
+  MDBList, Radarr, or Sonarr. Choose **Go live** when the result is right.
+- To replace an import list, compare the output with an MDBList list first.
+- Run a flow by hand, at an interval such as `every:6h` (15 minutes to 30 days), or by cron such as
+  `0 6 * * *`, in the time zone of the container.
+- Runs are kept for 60 days by default, the last one of each flow for good.

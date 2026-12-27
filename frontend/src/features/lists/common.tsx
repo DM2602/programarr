@@ -1,5 +1,5 @@
 import { ArrowDownIcon, ArrowUpIcon, MinusIcon } from "@heroicons/react/16/solid";
-import { CalendarDaysIcon, ChartBarIcon, FilmIcon, SparklesIcon, Squares2X2Icon, TvIcon, UserGroupIcon } from "@heroicons/react/20/solid";
+import { CalendarDaysIcon, ChartBarIcon, ClockIcon, EyeIcon, FilmIcon, PlayIcon, SparklesIcon, Squares2X2Icon, TvIcon, UserGroupIcon } from "@heroicons/react/20/solid";
 import { ArrowTopRightOnSquareIcon } from "@heroicons/react/24/outline";
 import type { ReactNode } from "react";
 import { Link } from "react-router";
@@ -20,8 +20,12 @@ export type RunBrief = Schemas["RunBrief"];
 
 export const SOURCE_LABELS: Record<string, string> = {
   flixpatrol: "FlixPatrol",
+  imdb: "IMDb",
+  letterboxd: "Letterboxd",
   mdblist: "MDBList",
+  tautulli: "Tautulli",
   tmdb: "TMDB",
+  tracearr: "Tracearr",
   trakt: "Trakt",
   awards: "Awards",
 };
@@ -114,6 +118,8 @@ export function tmdbUrl(media: { kind: string; tmdb_id?: number | null }): strin
 
 const LINK_LABELS: [string, string][] = [
   ["flixpatrol", "FlixPatrol"],
+  ["imdb.com", "IMDb"],
+  ["letterboxd", "Letterboxd"],
   ["trakt.tv", "Trakt"],
   ["themoviedb.org", "TMDB"],
   ["mdblist", "MDBList"],
@@ -143,14 +149,33 @@ function Chip({ icon, title, children }: { icon: ReactNode; title: string; child
   );
 }
 
-/** Days in the TOP 10, FlixPatrol points and originals, as the source shows them. */
+const COUNTS: [string, typeof UserGroupIcon, string, string, string][] = [
+  ["viewers", UserGroupIcon, "viewer", "viewers", "People who watched it"],
+  ["plays", PlayIcon, "play", "plays", "Times it was played"],
+  ["hours", ClockIcon, "hour", "hours", "Hours it was played"],
+];
+
+/** What the source counts: days in the TOP 10, points and originals (FlixPatrol), viewers and plays (Tautulli,
+ *  Tracearr), the day a film was watched (Letterboxd). */
 export function SourceStats({ entry }: { entry: Entry }) {
   const extra = extraOf(entry);
   const days = daysOf(extra);
   const points = typeof extra.points === "number" ? extra.points : null;
-  if (days === null && points === null && !extra.original) return null;
+  const counts = COUNTS.filter(([key]) => typeof extra[key] === "number");
+  const watched = typeof extra.watched === "string" ? extra.watched : null;
+  if (days === null && points === null && !extra.original && !counts.length && !watched) return null;
   return (
     <span className="source-stats inline-flex flex-wrap gap-1.5">
+      {counts.map(([key, Icon, one, many, title]) => (
+        <Chip key={key} icon={<Icon className="h-3.5 w-3.5 text-gray-400" aria-hidden="true" />} title={title}>
+          {(extra[key] as number).toLocaleString("en-US")} {extra[key] === 1 ? one : many}
+        </Chip>
+      ))}
+      {watched && (
+        <Chip icon={<EyeIcon className="h-3.5 w-3.5 text-gray-400" aria-hidden="true" />} title="Watched on">
+          {watched}
+        </Chip>
+      )}
       {days !== null && (
         <Chip icon={<CalendarDaysIcon className="h-3.5 w-3.5 text-gray-400" aria-hidden="true" />} title="Days in the TOP 10 so far">
           {days} {days === 1 ? "day" : "days"} in TOP 10

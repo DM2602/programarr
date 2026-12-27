@@ -69,6 +69,10 @@ def test_setup_then_read_endpoints(world, client):
     assert [card["title"] for card in library["cards"]] == ["Dune", "Severance"]
     assert library["filters"][0] == {"key": "all", "label": "All"} and library["libraries"]
     assert client.get("/api/library?type=show&status=unlinked&q=sev").json()["total"] == 1
+    assert all(card["seasons"] is None for card in client.get("/api/library?seasons=true").json()["cards"])
+    seasons = client.get("/api/library?type=show&seasons=true&q=sev").json()["cards"][0]["seasons"]
+    assert [poster["id"] for poster in seasons] == [f"S:{show}:1", f"S:{show}:2"]
+    assert all(client.get(poster["thumb"]).status_code == 200 for poster in seasons)
     assert client.get("/api/library?q=nothing").json()["cards"] == []
     detail = client.get(f"/api/items/{show}").json()
     assert detail["item"]["title"] == "Severance" and detail["seasons"] == 2 and detail["binding"] is None
@@ -130,7 +134,7 @@ def test_plex_and_online_tabs(world, client):
     online = client.get(f"/api/items/{show}/online?slot=S:{show}:1").json()["sources"]
     assert [source["key"] for source in online] == ["tmdb", "fanart", "tvmaze"]
     tmdb = online[0]
-    assert tmdb["enabled"] and tmdb["label"] == "TMDB" and tmdb["images"] and tmdb["error"] is None
+    assert tmdb["missing"] is None and tmdb["label"] == "TMDB" and tmdb["images"] and tmdb["error"] is None
 
 
 def test_settings_keep_secrets_and_clean_lists(world, client):
@@ -384,6 +388,25 @@ def test_pending_list_and_dismiss(world, client):
     assert response.status_code == 200
     rows = client.get("/api/pending").json()["rows"]
     assert rows[0]["pending"] is False
+
+
+def test_poster_without_a_number_is_picked_by_hand(world, client):
+    show = world.plex.add_show("The Terror", 2018, "75191", "322191", seasons=[1, 2, 3, 4])
+    world.mediux.add_show_set("75191", "The Terror", 2018, "fwlolx", [1, 2, 3])
+    world.mediux.drop_season("75191", 3)
+    setup_library(world, client)
+    linked = client.get(f"/api/items/{show}/sets").json()["sets"][0]
+    run(client, "POST", f"/api/items/{show}/bind", json={"token": linked["token"]})
+    hint = "The set has a season poster without a number. Select it manually."
+    assert [(row["season"], row["note"]) for row in client.get("/api/pending").json()["rows"]] == [(3, hint), (4, hint)]
+    image = next(image for image in linked["images"] if image["kind"] == "season" and image["season"] is None)
+    run(client, "POST", f"/api/items/{show}/apply", json={"slot": f"S:{show}:3", "token": image["token"]})
+    # It counts as season 3 of the set from now on, and the check leaves it alone.
+    job = run(client, "POST", f"/api/items/{show}/check")
+    assert job["result"]["applied"] == 0 and job["result"]["waiting"] == 1
+    assert [(row["season"], row["note"]) for row in client.get("/api/pending").json()["rows"]] == [(4, None)]
+    assert db.get().scalar("SELECT mode FROM slots WHERE id=?", (f"S:{show}:3",)) == "set"
+    assert client.get(f"/api/items/{show}/sets").json()["sets"][0]["covers"] == [1, 2, 3]
 
 
 def test_restore_from_history(world, client):

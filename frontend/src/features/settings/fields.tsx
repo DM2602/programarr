@@ -3,7 +3,8 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useState, type ReactNode } from "react";
 import { api, errorText, unwrap, type Schemas } from "../../api/client";
 import { Button } from "../../components/Button";
-import { Spinner } from "../../components/ui";
+import { STICKY_BAR, Switch } from "../../components/Controls";
+import { Card, Spinner } from "../../components/ui";
 
 export type Values = Schemas["SettingsValues"];
 export type Key = keyof Values;
@@ -20,7 +21,11 @@ export function useSettingsForm(values: Values) {
     return (key in draft ? draft[key] : values[key]) as Values[K];
   }
   const set = (key: Key, value: unknown) => {
-    setDraft((current) => ({ ...current, [key]: value }));
+    setDraft((current) => {
+      const next = { ...current, [key]: value };
+      if (value === values[key]) delete next[key]; // back to what is saved
+      return next;
+    });
     setResult(null);
   };
   const save = async (): Promise<boolean> => {
@@ -28,9 +33,9 @@ export function useSettingsForm(values: Values) {
     setResult({ busy: true, text: "Saving…" });
     try {
       await unwrap(api.POST("/api/settings", { body: draft as Record<string, unknown> }));
-      setDraft({});
+      await queryClient.invalidateQueries({ queryKey: ["settings"] }); // before the draft goes, or a switch jumps back for a moment
+      setDraft((current) => (current === draft ? {} : current));
       setResult({ ok: true, text: "Saved" });
-      await queryClient.invalidateQueries({ queryKey: ["settings"] });
       void queryClient.invalidateQueries({ queryKey: ["status"] });
       void queryClient.invalidateQueries({ queryKey: ["overview"] });
       return true;
@@ -65,6 +70,27 @@ export function SettingsSection({ title, description, children }: { title: strin
       {description && <p className="mt-1 max-w-3xl text-sm text-gray-400">{description}</p>}
       <div className="mt-2 divide-y divide-gray-700/60">{children}</div>
     </fieldset>
+  );
+}
+
+/** The services with a switch: everything but Plex. */
+type Service = { [K in Key]: K extends `${infer Name}_enabled` ? Name : never }[Key];
+
+/** An optional service. Switched off, only its title shows; what was filled in stays saved. */
+export function ServiceSection({ form, service, title, description, children }: { form: Form; service: Service; title: string; description?: ReactNode; children?: ReactNode }) {
+  const name = `${service}_enabled` as const;
+  const on = form.get(name);
+  return (
+    <Card className="mt-4 first:mt-6">
+      <fieldset data-service={service}>
+        <legend className="sr-only">{title}</legend>
+        <div className="px-5 py-3.5">
+          <Switch heading label={title} checked={on} onChange={(value) => form.set(name, value)} />
+          {on && description && <p className="mt-1 max-w-3xl pr-14 text-sm text-gray-400">{description}</p>}
+        </div>
+        {on && children && <div className="divide-y divide-gray-700/60 border-t border-gray-700 px-5">{children}</div>}
+      </fieldset>
+    </Card>
   );
 }
 
@@ -163,7 +189,7 @@ export function SecretField({ form, name, label, hint, autoComplete = "off" }: {
           autoComplete={autoComplete}
           value={typeof pending === "string" ? pending : ""}
           placeholder={placeholder}
-          onChange={(event) => form.set(name, event.target.value)}
+          onChange={(event) => form.set(name, event.target.value || form.original[name])}
         />
         {stored && !clearing && (
           <Button size="sm" variant="ghost" onClick={() => form.set(name, false)}>
@@ -202,9 +228,11 @@ export function TestButton({ what, label, body }: { what: string; label: string;
   );
 }
 
+/** Stays in view from the first change on, also to say how saving went. */
 export function SaveBar({ form }: { form: Form }) {
   return (
-    <div className="mt-8 flex flex-wrap items-center justify-end gap-3 border-t border-gray-700 pt-5">
+    <div className={`${form.dirty || form.result ? STICKY_BAR : "border-t border-gray-700 pt-5"} mt-8 flex flex-wrap items-center justify-end gap-3`}>
+      {form.dirty && !form.result && <span className="mr-auto text-sm text-gray-300">Unsaved changes</span>}
       <ResultText result={form.result} name="save" />
       <Button type="submit" variant="primary" disabled={form.saving} data-action="save">
         Save changes

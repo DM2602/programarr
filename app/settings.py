@@ -21,6 +21,7 @@ DISCORD_EVENTS = {
     "error": "Errors (service unreachable, write or flow failed)",
 }
 
+# The <service>_enabled settings are the switches of app/services.py; None: nobody has used it yet.
 DEFAULTS: dict[str, Any] = {
     "setup_done": False,
     # Plex
@@ -39,22 +40,27 @@ DEFAULTS: dict[str, Any] = {
     "backup_posters": True,  # a copy of every poster file in /data/backup, put back when a file goes missing
     "plex_poster_files": "movies",  # titles without a file: save Plex' poster as file (off, movies, all)
     # MediUX (public API, no account)
+    "mediux_enabled": True,
     "mediux_quality": "original",
     "mediux_api": "https://api.mediux.io",
     "mediux_site": "https://mediux.io",
     # ThePosterDB
+    "tpdb_enabled": True,
     "tpdb_email": "",
     "tpdb_password": "",
     "tpdb_cookies": {},
     "tpdb_base": "https://theposterdb.com",
     "tpdb_delay": 1.5,
     "tpdb_pages": 2,
+    "flaresolverr_enabled": None,
     "flaresolverr_url": "",
     # Other online sources
+    "tmdb_enabled": None,
     "tmdb_key": "",
     "tmdb_api": "https://api.themoviedb.org/3",
     "tmdb_image": "https://image.tmdb.org/t/p",
     "tmdb_languages": "de,en,null",
+    "fanart_enabled": None,
     "fanart_key": "",
     "fanart_client_key": "",
     "fanart_api": "https://webservice.fanart.tv/v3",
@@ -62,21 +68,39 @@ DEFAULTS: dict[str, Any] = {
     "tvmaze_api": "https://api.tvmaze.com",
     "allow_private_urls": False,
     # Lists
+    "mdblist_enabled": None,
     "mdblist_key": "",
     "mdblist_api": "https://api.mdblist.com",
+    "trakt_enabled": None,
     "trakt_client_id": "",
     "trakt_api": "https://api.trakt.tv",
+    "flixpatrol_enabled": True,
     "flixpatrol_base": "https://flixpatrol.com",
     "flixpatrol_delay": 1.0,
+    "imdb_enabled": True,
+    "imdb_api": "https://api.graphql.imdb.com/",
+    "imdb_hashes": "https://raw.githubusercontent.com/Kometa-Team/IMDb-Hash/master",  # names of IMDb's stored queries
+    "letterboxd_enabled": True,
+    "letterboxd_base": "https://letterboxd.com",
+    "letterboxd_delay": 1.0,
     "ratings_days": 7,
     "runs_keep_days": 60,
     # Radarr and Sonarr (links now, flow outputs in phase 3)
+    "radarr_enabled": None,
     "radarr_url": "",
     "radarr_external_url": "",
     "radarr_key": "",
+    "sonarr_enabled": None,
     "sonarr_url": "",
     "sonarr_external_url": "",
     "sonarr_key": "",
+    # Tautulli and Tracearr (what was watched, list sources)
+    "tautulli_enabled": None,
+    "tautulli_url": "",
+    "tautulli_key": "",
+    "tracearr_enabled": None,
+    "tracearr_url": "",
+    "tracearr_key": "",
     # Collections
     "queue_days": 30,  # titles in Radarr or Sonarr wait this long for Plex, 0 = no limit
     "franchise_posters": True,  # posters drawn here for Plex' franchises (with automation on, right away)
@@ -98,6 +122,7 @@ DEFAULTS: dict[str, Any] = {
     "set_changes": "notify",
     "detect_movies": True,
     # Notifications and interfaces
+    "discord_enabled": None,
     "discord_webhook": "",
     "discord_events": {key: key != "flow_dry" for key in DISCORD_EVENTS},
     "base_url": "",
@@ -126,10 +151,13 @@ SECRETS = {
     "trakt_client_id",
     "radarr_key",
     "sonarr_key",
+    "tautulli_key",
+    "tracearr_key",
 }
 
 INTERNAL = {"naming_detected", "mediux_follows", "mediux_account", "last_sync", "last_set_check", "last_folder_check", "tpdb_cookies",
-            "discord_avatar_for", "franchise_libraries", "awards_url", "last_schedule_check", "overlay_day"}
+            "discord_avatar_for", "franchise_libraries", "awards_url", "imdb_api", "imdb_hashes", "letterboxd_base",
+            "last_schedule_check", "overlay_day"}
 
 _cache: dict[str, Any] | None = None
 

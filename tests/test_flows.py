@@ -1,10 +1,13 @@
 """Flows: schedules, graph checks, filters, dry runs, Radarr and Sonarr outputs, comparison, API."""
+import asyncio
 import time
 from datetime import date, datetime, timedelta
 
+import httpx
 import pytest
 
-from app import db, settings
+from app import db, jobs, settings
+from app.arr import client as arr_client
 from app.arr import library
 from app.flows import engine, graph, schedule, store
 from app.flows.nodes import TYPES, ConfigError, Title
@@ -383,14 +386,14 @@ async def test_live_run_adds_once_and_never_tags_afterwards(lists):
 
 
 async def test_compare_with_the_mdblist_import_list(lists):
-    graph_ = top10(radarr={"compare": ["https://mdblist.com/lists/dominik/netflix-ch"]},
-                   sonarr={"compare": ["dominik/netflix-ch"]})
+    graph_ = top10(radarr={"compare": ["https://mdblist.com/lists/moviefan/netflix-ch"]},
+                   sonarr={"compare": ["moviefan/netflix-ch"]})
     flow_id = store.create("Netflix CH", graph_)
     result = await engine.run(flow_id)
     detail = store.run_detail(result["run"])
     radarr = next(node for node in detail["nodes"] if node["id"] == "radarr")
     compare = radarr["compare"]
-    assert compare["lists"][0]["ref"] == "dominik/netflix-ch" and compare["lists"][0]["error"] is None
+    assert compare["lists"][0]["ref"] == "moviefan/netflix-ch" and compare["lists"][0]["error"] is None
     assert compare["lists"][0]["name"] == "Netflix CH"  # the list's title on MDBList
     # The list holds the Grinch and Guarding Stars (wrong TMDB id there, the IMDb id decides).
     assert compare["both"] == 2 and compare["list_only"] == []
@@ -413,6 +416,92 @@ async def test_failing_source_and_unreachable_radarr(lists):
     scrape.reset()
     result = await engine.run(flow_id)
     assert result["failed"] == 8 and set(trace(result["run"], "radarr").values()) == {("failed", "Radarr rejects the API key")}
+
+
+@pytest.mark.parametrize("service", ["radarr", "sonarr"])
+@pytest.mark.parametrize("recover", [True, False])
+async def test_flow_retries_only_the_unreachable_request(lists, monkeypatch, service, recover):
+    monkeypatch.setattr(arr_client, "RETRY_DELAYS", (0, 0))
+    request = httpx.AsyncClient.request
+    attempts = []
+
+    async def flaky(self, method, url, **kwargs):
+        if method == "GET" and service in str(url) and str(url).endswith(("/movie", "/series")):
+            attempts.append(method)
+            if len(attempts) == 1:
+                raise httpx.ConnectError("offline")
+            if len(attempts) == 2 or not recover:
+                return httpx.Response(503)
+        return await request(self, method, url, **kwargs)
+
+    monkeypatch.setattr(httpx.AsyncClient, "request", flaky)
+    lists.radarr.add_movie(360920, "The Grinch", "the-grinch-360920")
+    lists.radarr.know(1001, "Guarding Stars", 2026)
+    lists.sonarr.know(480001, "The Law of Beasts", 2026)
+    flow = top10()
+    flow["nodes"][0]["config"] = {**NETFLIX_CH, "limit": 1}
+    flow_id = store.create("Retries", flow)
+    result = await engine.run(flow_id, dry_run=False)
+    assert attempts == ["GET"] * 3
+    if recover:
+        assert result["outcome"] == "ok", result
+        assert getattr(lists, service).added
+    else:
+        assert result["outcome"] == "error"
+        assert f"{service.title()} unreachable after 3 attempts" in result["message"]
+    # A retry never replays earlier writes to the other service.
+    assert len({row["tmdbId"] for row in lists.radarr.added}) == len(lists.radarr.added)
+
+
+async def test_flow_waits_a_minute_for_radarr_and_can_be_cancelled(lists, monkeypatch):
+    assert arr_client.RETRY_DELAYS == (60, 120)
+    request = httpx.AsyncClient.request
+
+    async def offline(self, method, url, **kwargs):
+        if "radarr" in str(url):
+            raise httpx.ConnectError("offline")
+        return await request(self, method, url, **kwargs)
+
+    async def until(status, message):
+        for _ in range(200):
+            job = db.get().one("SELECT status, message FROM jobs WHERE id=?", (job_id,))
+            if job["status"] == status and (job["message"] or "").startswith(message):
+                return job["message"]
+            await asyncio.sleep(0.05)
+        raise AssertionError(job)
+
+    monkeypatch.setattr(httpx.AsyncClient, "request", offline)
+    jobs.runner.start(scheduler=False)
+    try:
+        job_id = engine.start(store.create("Radarr restarts", top10()), dry_run=False)
+        message = await until("running", "Radarr unreachable, retry 1 of 2 in ")
+        assert message.endswith((" in 1:00", " in 0:59", " in 0:58"))
+        jobs.runner.cancel(job_id)
+        await until("cancelled", "Cancelled")
+    finally:
+        await jobs.runner.stop()
+    assert not lists.radarr.added
+
+
+async def test_retry_recovers_a_lost_add_response_without_posting_twice(lists, monkeypatch):
+    monkeypatch.setattr(arr_client, "RETRY_DELAYS", (0, 0))
+    request = httpx.AsyncClient.request
+    posts = []
+
+    async def lost_response(self, method, url, **kwargs):
+        response = await request(self, method, url, **kwargs)
+        if method == "POST" and str(url).endswith("/api/v3/movie"):
+            posts.append(url)
+            raise httpx.ReadTimeout("response lost")
+        return response
+
+    monkeypatch.setattr(httpx.AsyncClient, "request", lost_response)
+    lists.radarr.know(1001, "Guarding Stars", 2026)
+    flow = top10()
+    flow["nodes"][0]["config"] = {**NETFLIX_CH, "limit": 1, "sections": ["movies"]}
+    result = await engine.run(store.create("Lost response", flow), dry_run=False)
+    assert result["outcome"] == "ok" and result["added"] == 1
+    assert len(posts) == len(lists.radarr.added) == 1
 
 
 async def test_errors_are_reported_once(lists):
@@ -518,7 +607,7 @@ def test_dashboard_lists_flows_adds_and_schedule(lists, client):  # noqa: F811
     for tmdb_id, name, year in ((1001, "Guarding Stars", 2026), (1002, "Steps", 2026)):
         lists.radarr.know(tmdb_id, name, year)
     lists.sonarr.know(480001, "The Law of Beasts", 2026)
-    graph_ = top10(radarr={"limit": 2, "search": False, "compare": ["dominik/netflix-ch"]}, sonarr={"limit": 1})
+    graph_ = top10(radarr={"limit": 2, "search": False, "compare": ["moviefan/netflix-ch"]}, sonarr={"limit": 1})
     flow_id = store.create("Netflix CH", graph_, "every:6h")
     store.create("Not run", top10())
     store.update(flow_id, dry_run=False)

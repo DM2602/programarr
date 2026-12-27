@@ -67,8 +67,11 @@ export function jobMessage(job: Job): string {
       return text;
     }
     case "setcheck":
-    case "setcheck_one":
-      return `${plural(r.checked ?? 1, "set", "sets")} checked, ${r.applied ?? 0} applied, ${r.changed ?? 0} changed`;
+    case "setcheck_one": {
+      if (r.message) return r.message;
+      const text = `${plural(r.checked ?? 1, "set", "sets")} checked, ${r.applied ?? 0} applied, ${r.changed ?? 0} changed`;
+      return r.failed ? `${text}, ${r.failed} failed` : text;
+    }
     case "detect": {
       const text = `${r.checked ?? 0} checked, ${r.found ?? 0} found, ${r.high ?? 0} certain`;
       return r.errors ? `${text}, ${r.errors} not reached` : text;
@@ -89,6 +92,7 @@ export function jobMessage(job: Job): string {
     case "restore_backup":
       return r.restored ? `${plural(r.restored, "poster", "posters")} restored` : "Nothing to restore";
     case "accept":
+      if (r.failed) return `${r.failed} failed: ${r.message}`;
       return r.written ? `${plural(r.written, "poster", "posters")} applied` : "Current posters kept";
     case "auto":
       return AUTO_OUTCOMES[r.outcome ?? ""] ?? "Done";

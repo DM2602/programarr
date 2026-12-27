@@ -5,7 +5,7 @@ import time
 from pathlib import Path
 
 from . import binding, catalog, library, refsign, reviews, status
-from .. import db, settings
+from .. import db, services, settings
 from .sources.base import SOURCE_NAMES, ImageRef, PosterSet, parse_slot_id, slot_id
 from ..util import season_label
 
@@ -235,10 +235,29 @@ def card_view(row: dict, now: int | None = None) -> dict:
         "has_file": bool(row.get("main_file")),
         "flag": flag,
         "complete": bool(row.get("done")),
+        "show_status": row.get("show_status"),
         "designer": row.get("b_designer"),
         "source_label": source_name(row["b_source"]) if row.get("b_source") else None,
         "files": row.get("files") or 0,
     }
+
+
+def add_season_posters(cards: list[dict]) -> None:
+    """Only the current page, with the same thumbnails as on each show's detail page."""
+    by_show = {card["key"]: card for card in cards}
+    for card in cards:
+        card["seasons"] = []
+    rows = db.get().query_in(
+        "SELECT DISTINCT s.show_key, s.number, p.file, p.file_sha1, p.plex_state FROM seasons s "
+        "LEFT JOIN slots p ON p.item_key=s.show_key AND p.kind='season' AND p.season=s.number "
+        "WHERE s.gone=0 AND s.show_key IN ({marks}) ORDER BY s.show_key, s.number", by_show)
+    for row in rows:
+        number = row["number"]
+        slot = slot_id("season", row["show_key"], number)
+        by_show[row["show_key"]]["seasons"].append({
+            "id": slot, "label": season_label(number), "has_file": bool(row["file"]),
+            "thumb": slot_thumb(slot, row["file_sha1"] or row["plex_state"]),
+        })
 
 
 def binding_view(item_key: str) -> dict | None:
@@ -465,7 +484,7 @@ def setup_steps() -> dict:
     return {
         "plex": bool(settings.get("plex_url") and settings.get("plex_token")),
         "libraries": any(lib["enabled"] for lib in libs),
-        "sources": True,  # MediUX needs no account
+        "sources": services.ready("mediux") or services.ready("tpdb"),
         "designers": bool(settings.get("designers")) or bool(settings.get("use_mediux_follows")
                                                            and (settings.get("mediux_follows") or {}).get("follow")),
     }

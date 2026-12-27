@@ -1,5 +1,5 @@
 """Node types: sources (the list adapters and a Plex library), filters with their ports, and the outputs
-Radarr, Sonarr and Plex collection.
+Radarr, Sonarr, MDBList and Plex collection.
 
 Each type has a form (fields), checks its settings (clean) and describes them in one line (summary).
 Filters send every title to exactly one port.
@@ -11,13 +11,12 @@ from dataclasses import dataclass, field
 from datetime import date
 from typing import Any, ClassVar
 
-from .. import arr, db, settings
+from .. import db, services, settings
 from ..arr.library import TAG, clean_tag, profile_name
 from ..collections import store as collection_store
 from ..lists import runs
 from ..lists.base import Adapter, Field, SourceError, clean_values
 from ..lists.mdblist import list_ref
-from ..media import mdblist
 from .codes import COUNTRIES, GENRE_NAMES, GENRES, LANGUAGES, genre_ids
 
 
@@ -134,9 +133,7 @@ class PlexSource(NodeType):
     def missing(self) -> str | None:
         if not (settings.get("plex_url") and settings.get("plex_token")):
             return "Set up Plex under Settings › Plex"
-        if not settings.get("tmdb_key"):
-            return "Set up TMDB under Settings › Sources"
-        return None
+        return services.missing("tmdb")
 
     def clean(self, config: dict) -> dict:
         clean = super().clean(config)
@@ -297,7 +294,7 @@ class RatingFilter(RuleFilter):
     ]
 
     def missing(self) -> str | None:
-        return None if mdblist.configured() else "Ratings come from MDBList: set the API key under Settings › Lists"
+        return services.missing("mdblist")
 
     def clean_rule(self, rule: dict) -> dict:
         clean = super().clean_rule(rule)
@@ -586,8 +583,7 @@ class ArrOutput(NodeType):
     service: ClassVar[str] = ""
 
     def missing(self) -> str | None:
-        name = arr.label(self.service)
-        return None if arr.configured(self.service) else f"Set up {name} under Settings › Services"
+        return services.missing(self.service)
 
     def clean(self, config: dict) -> dict:
         clean = super().clean(config)
@@ -684,6 +680,44 @@ class SonarrOutput(ArrOutput):
     ]
 
 
+class MdblistOutput(NodeType):
+    key = "mdblist_output"  # "mdblist" is the source
+    label = "MDBList"
+    category: ClassVar[str] = "output"
+    fields: ClassVar[list[Field]] = [
+        Field("target", "Static list", "select", default="managed", dynamic="mdblist.static"),
+        Field("name", "Name", "text", default="", required=False, placeholder="Top picks",
+              hint="Required for a new list. Leave blank to keep an existing name."),
+        Field("description", "Description", "text", default="", required=False,
+              hint="Leave blank to keep the description. Some MDBList servers ignore this field."),
+        Field("private", "Create as private", "bool", default=True, when={"target": ["managed"]}),
+        Field("sync", "Sync", "select", options=[("mirror", "Mirror"), ("append", "Append")], default="mirror"),
+    ]
+
+    def missing(self) -> str | None:
+        return services.missing("mdblist")
+
+    def clean(self, config: dict) -> dict:
+        clean = super().clean(config)
+        target = clean["target"]
+        if target == "managed":
+            if not clean["name"]:
+                raise ConfigError("Name the new list")
+        elif not re.fullmatch("[1-9][0-9]{0,17}", target):
+            raise ConfigError("Choose a static list")
+        return clean
+
+    def summary(self, config: dict) -> str:
+        return config["name"] or f"MDBList #{config['target']}"
+
+    def facts(self, config: dict) -> list[dict]:
+        facts = [{"label": "List", "value": self.summary(config)},
+                 {"label": "Sync", "value": config["sync"].title()}]
+        if config["description"]:
+            facts.append({"label": "Description", "value": config["description"]})
+        return facts
+
+
 COLLECTION_OUTCOMES = {
     "added": "Added",
     "present": "In the collection",
@@ -709,6 +743,8 @@ class CollectionOutput(NodeType):
         Field("order", "Order", "select", options=[("list", "List order"), ("release", "Release date"),
                                                    ("alpha", "Title")], default="list"),
         Field("limit", "Max titles", "number", default=None, required=False, min=1, max=1000, placeholder="No limit"),
+        Field("sort_title", "Sort title", "text", default="", required=False, placeholder="01 - {list}",
+              hint="Overrides featured order in Plex. Supports {list}, {month} and {year}."),
     ]
 
     def missing(self) -> str | None:
@@ -726,6 +762,11 @@ class CollectionOutput(NodeType):
             clean["name"] = collection_store.check_template(clean["name"])
         except collection_store.TemplateError as exc:
             raise ConfigError(f"Name: {exc}") from exc
+        if clean["sort_title"]:
+            try:
+                clean["sort_title"] = collection_store.check_template(clean["sort_title"])
+            except collection_store.TemplateError as exc:
+                raise ConfigError(f"Sort title: {exc}") from exc
         return clean
 
     def facts(self, config: dict) -> list[dict]:
@@ -735,6 +776,8 @@ class CollectionOutput(NodeType):
         facts = [{"label": "Name", "value": config.get("name") or ""},
                  {"label": "Library", "value": lib["title"] if lib else "None"},
                  {"label": "Sync", "value": sync}, {"label": "Order", "value": order}]
+        if config.get("sort_title"):
+            facts.append({"label": "Sort title", "value": config["sort_title"]})
         if config.get("limit"):
             facts.append({"label": "Max", "value": str(config["limit"])})
         return facts
@@ -761,7 +804,7 @@ def _build() -> Registry:
         registry.types[adapter.key] = SourceNode(adapter)
     for node in (PlexSource(), TypeSwitch(), RatingFilter(), YearFilter(), GenreFilter(), CountryFilter(),
                  LanguageFilter(), RankFilter(), SeasonsFilter(), PlexFilter(), RadarrOutput(), SonarrOutput(),
-                 CollectionOutput()):
+                 CollectionOutput(), MdblistOutput()):
         assert node.key not in registry.types, node.key
         registry.types[node.key] = node
     return registry

@@ -200,7 +200,7 @@ async def test_failures(series):
     await franchises.sync()
     assert franchise("Alien Filmreihe")["tried_at"] == tried  # tried again after a day
     settings.set("tmdb_key", "")
-    with pytest.raises(franchises.FranchiseError, match="No TMDB key"):
+    with pytest.raises(franchises.FranchiseError, match="Set up TMDB under Settings › Sources"):
         await franchises.collection_id(alien)
 
 

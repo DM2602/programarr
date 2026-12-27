@@ -48,6 +48,7 @@ export function Pending() {
                       ? `Pending since ${dateOnly(row.pending_since)}${row.set_title ? ` for ${row.set_title} by ${row.designer} (${row.source_label})` : ""}. Checked ${timeAgo(row.checked_at)}.`
                       : "The set has no poster for it."}
                   </p>
+                  {row.pending && row.note && <p className="mt-0.5 text-sm text-amber-300">{row.note}</p>}
                 </div>
               </div>
               <div className="flex flex-wrap gap-2 sm:justify-end">

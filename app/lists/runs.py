@@ -11,11 +11,16 @@ from ..util import event
 from .awards import Awards
 from .base import Adapter, RawEntry, SourceError
 from .flixpatrol import FlixPatrol
+from .imdb import Imdb
+from .letterboxd import Letterboxd
 from .mdblist import Mdblist
+from .tautulli import Tautulli
 from .tmdb import Tmdb
+from .tracearr import Tracearr
 from .trakt import Trakt
 
-ADAPTERS: dict[str, Adapter] = {adapter.key: adapter for adapter in (FlixPatrol(), Mdblist(), Tmdb(), Trakt(), Awards())}
+ADAPTERS: dict[str, Adapter] = {adapter.key: adapter for adapter in (
+    FlixPatrol(), Imdb(), Letterboxd(), Mdblist(), Tautulli(), Tmdb(), Tracearr(), Trakt(), Awards())}
 STATUSES = ("matched", "uncertain", "failed", "excluded")
 OPEN = ("uncertain", "failed")
 PAGE = 50
@@ -57,9 +62,17 @@ async def preview(source: str, params: dict, flow_run_id: int | None = None) -> 
             label = chosen.describe(params)
             database.update("parser_runs", "id", run_id, {"label": label})
         rows = []
+        unanswered = None  # why the source tells no more IDs
         for index, entry in enumerate(fetched.entries):
             jobs.progress(index, len(fetched.entries), f"Matching {entry.title}")
             fp, match = await normalize.resolve(source, entry)
+            if match.open and not unanswered:
+                try:
+                    if await chosen.identify(entry):
+                        fp, match = await normalize.resolve(source, entry)
+                except SourceError as exc:
+                    unanswered = str(exc)
+                    notes.append(unanswered)
             rows.append((run_id, entry.position, entry.title, entry.year, entry.kind, db.dumps(entry.ids),
                          entry.url, db.dumps(entry.extra), fp, match.method, match.media_id, match.status,
                          match.score, db.dumps(match.candidates), match.error))
@@ -88,7 +101,7 @@ async def preview(source: str, params: dict, flow_run_id: int | None = None) -> 
         _finish(run_id, "error", error="Cancelled" if isinstance(exc, jobs.Cancelled) else f"Error: {exc}")
         raise
     # What the run could not read: an output that removes titles must not take this for the whole list.
-    gaps = [] if fetched.complete else list(fetched.notes)
+    gaps = ([] if fetched.complete else list(fetched.notes)) + ([unanswered] if unanswered else [])
     tmdb_errors = sum(1 for row in rows if row[9] == "error")
     if tmdb_errors:
         notes.append(f"TMDB could not answer for {tmdb_errors} of {len(rows)} titles")
@@ -142,6 +155,10 @@ def prune() -> int:
         "AND id NOT IN (SELECT MAX(id) FROM parser_runs WHERE status IN ('ok','partial') GROUP BY source_ref) "
         "AND (flow_run_id IS NULL OR flow_run_id NOT IN (SELECT MAX(id) FROM flow_runs GROUP BY flow_id))",
         (db.now() - days * 86400,),
+    )
+    db.get().execute(  # titles no kept run has any more
+        "DELETE FROM cleared_matches WHERE NOT EXISTS (SELECT 1 FROM parser_entries e JOIN parser_runs r "
+        "ON r.id=e.run_id WHERE r.source=cleared_matches.source AND e.fingerprint=cleared_matches.fingerprint)"
     )
     return cursor.rowcount or 0
 
@@ -277,12 +294,39 @@ def _grouped(rows: list[dict]) -> list[dict]:
     return views
 
 
+def _unresolved(cleared: bool = False) -> list[dict]:
+    return _latest_entries(
+        f"AND e.status IN ('uncertain','failed') AND {'' if cleared else 'NOT'} EXISTS (SELECT 1 FROM cleared_matches c "
+        "WHERE c.source=r.source AND c.fingerprint=e.fingerprint AND c.outcome=e.status || ':' || IFNULL(e.method,''))"
+    )
+
+
+def _titles(rows: list[dict]) -> set[tuple[str, str]]:
+    return {(row["source"], row["fingerprint"]) for row in rows}
+
+
 def problems() -> list[dict]:
-    return _grouped(_latest_entries("AND e.status IN ('uncertain','failed')"))
+    return _grouped(_unresolved())
 
 
 def problem_count() -> int:
-    return len({(row["source"], row["fingerprint"]) for row in _latest_entries("AND e.status IN ('uncertain','failed')")})
+    return len(_titles(_unresolved()))
+
+
+def cleared_count() -> int:
+    return len(_titles(_unresolved(cleared=True)))
+
+
+def clear_problems() -> int:
+    """Empty the list of unresolved titles. They stay in the runs and under All matches."""
+    rows = _unresolved()
+    db.get().executemany(
+        "INSERT OR IGNORE INTO cleared_matches (source, fingerprint, outcome) VALUES (?,?,?)",
+        {(row["source"], row["fingerprint"], f"{row['status']}:{row['method'] or ''}") for row in rows})
+    count = len(_titles(rows))
+    if count:
+        event("info", "lists", f"Unresolved titles cleared: {count}")
+    return count
 
 
 def matches(status: str = "", query: str = "", page: int = 1) -> dict:
@@ -315,6 +359,7 @@ def _entry(entry_id: int) -> dict:
 def _apply(source: str, fp: str, values: dict) -> int:
     """Set the outcome on every stored entry of this raw title; returns how many changed."""
     database = db.get()
+    database.execute("DELETE FROM cleared_matches WHERE source=? AND fingerprint=?", (source, fp))
     run_ids = [row["run_id"] for row in database.query(
         "SELECT DISTINCT e.run_id FROM parser_entries e JOIN parser_runs r ON r.id=e.run_id "
         "WHERE e.fingerprint=? AND r.source=?", (fp, source),
