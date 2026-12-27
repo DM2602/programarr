@@ -84,13 +84,7 @@ async def images(item: dict, kind: str, season: int | None) -> list[ImageRef]:
 
 async def fetch(ref: ImageRef, thumb: bool = False) -> tuple[bytes, str]:
     url = ref.thumb_url if thumb and ref.thumb_url else ref.url
-    async with http.client(timeout=60.0) as client:
-        try:
-            status, headers, data = await http.download(client, url)
-        except httpx.HTTPError as exc:
-            raise SourceError(f"Cannot load TVmaze image: {exc.__class__.__name__}") from exc
-        except http.FetchError as exc:
-            raise SourceError(f"TVmaze image: {exc}") from exc
-    if status >= 400:
-        raise SourceError(f"Cannot load TVmaze image ({status})")
-    return data, headers.get("content-type", "")
+    try:
+        return await http.fetch_public(url)
+    except http.FetchError as exc:
+        raise SourceError(f"TVmaze image: {exc}") from exc

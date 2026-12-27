@@ -18,11 +18,13 @@ async def _get(path: str, key: str | None = None) -> dict | None:
     if settings.get("fanart_client_key"):
         params["client_key"] = settings.get("fanart_client_key")
     base = settings.get("fanart_api").rstrip("/")
-    async with http.client(timeout=30.0, headers={"Accept": "application/json"}) as client:
+    async with http.client(timeout=30.0, headers={"Accept": "application/json"}, origin=base) as client:
         try:
             response = await client.get(f"{base}{path}", params=params)
         except httpx.HTTPError as exc:
             raise SourceError(f"Cannot reach fanart.tv: {exc.__class__.__name__}") from exc
+        except http.RedirectRefused as exc:
+            raise SourceError(f"fanart.tv {exc}") from exc
     if response.status_code == 404:
         return None
     if response.status_code in (401, 403):
@@ -91,13 +93,7 @@ async def images(item: dict, kind: str, season: int | None) -> list[ImageRef]:
 
 async def fetch(ref: ImageRef, thumb: bool = False) -> tuple[bytes, str]:
     url = ref.thumb_url if thumb and ref.thumb_url else ref.url
-    async with http.client(timeout=60.0) as client:
-        try:
-            status, headers, data = await http.download(client, url)
-        except httpx.HTTPError as exc:
-            raise SourceError(f"Cannot load fanart.tv image: {exc.__class__.__name__}") from exc
-        except http.FetchError as exc:
-            raise SourceError(f"fanart.tv image: {exc}") from exc
-    if status >= 400:
-        raise SourceError(f"Cannot load fanart.tv image ({status})")
-    return data, headers.get("content-type", "")
+    try:
+        return await http.fetch_public(url)
+    except http.FetchError as exc:
+        raise SourceError(f"fanart.tv image: {exc}") from exc

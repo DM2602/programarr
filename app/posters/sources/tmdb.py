@@ -22,11 +22,13 @@ async def _get(path: str, params: dict | None = None, key: str | None = None) ->
         raise SourceError(services.missing("tmdb"))
     headers, auth_params = _auth(key or settings.get("tmdb_key"))
     base = settings.get("tmdb_api").rstrip("/")
-    async with http.client(timeout=30.0, headers={**headers, "Accept": "application/json"}) as client:
+    async with http.client(timeout=30.0, headers={**headers, "Accept": "application/json"}, origin=base) as client:
         try:
             response = await client.get(f"{base}{path}", params={**auth_params, **(params or {})})
         except httpx.HTTPError as exc:
             raise SourceError(f"Cannot reach TMDB: {exc.__class__.__name__}") from exc
+        except http.RedirectRefused as exc:
+            raise SourceError(f"TMDB {exc}") from exc
     if response.status_code == 404:
         return None
     if response.status_code == 401:
@@ -119,13 +121,7 @@ async def images(item: dict, kind: str, season: int | None) -> list[ImageRef]:
 
 async def fetch(ref: ImageRef, thumb: bool = False) -> tuple[bytes, str]:
     url = ref.thumb_url if thumb and ref.thumb_url else ref.url
-    async with http.client(timeout=60.0) as client:
-        try:
-            status, headers, data = await http.download(client, url)
-        except httpx.HTTPError as exc:
-            raise SourceError(f"Cannot load TMDB image: {exc.__class__.__name__}") from exc
-        except http.FetchError as exc:
-            raise SourceError(f"TMDB image: {exc}") from exc
-    if status >= 400:
-        raise SourceError(f"Cannot load TMDB image ({status})")
-    return data, headers.get("content-type", "")
+    try:
+        return await http.fetch_public(url)
+    except http.FetchError as exc:
+        raise SourceError(f"TMDB image: {exc}") from exc

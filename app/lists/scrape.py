@@ -59,11 +59,13 @@ async def _direct(url: str, host: str) -> tuple[int, str]:
         "Accept": "text/html,application/xhtml+xml",
         "Accept-Language": "en-US,en;q=0.8",
     }
-    async with http.client(timeout=30.0, headers=headers, cookies=cookies) as client:
+    async with http.client(timeout=30.0, headers=headers, cookies=cookies, origin=url) as client:
         try:
             response = await client.get(url)
         except httpx.HTTPError as exc:
             raise SourceError(f"Cannot reach {host}: {exc.__class__.__name__}") from exc
+        except http.RedirectRefused as exc:
+            raise SourceError(f"{host} {exc}") from exc
     return response.status_code, response.text
 
 
@@ -73,12 +75,14 @@ async def _flaresolverr(url: str, host: str, name: str,
         raise SourceError(f"{name} shows a Cloudflare check. {services.missing('flaresolverr')}.")
     endpoint = settings.get("flaresolverr_url").rstrip("/")
     body = {"cmd": "request.get", "url": url, "maxTimeout": 60000}
-    async with http.client(timeout=90.0) as client:
+    async with http.client(timeout=90.0, origin=endpoint) as client:
         try:
             response = await client.post(f"{endpoint}/v1", json=body)
             data = response.json()
         except (httpx.HTTPError, ValueError) as exc:
             raise SourceError(f"Cannot reach FlareSolverr ({endpoint})") from exc
+        except http.RedirectRefused as exc:
+            raise SourceError(f"FlareSolverr {exc}") from exc
     if data.get("status") != "ok":
         raise SourceError(f"FlareSolverr: {data.get('message', 'error')}")
     solution = data.get("solution") or {}

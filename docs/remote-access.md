@@ -50,4 +50,13 @@ addresses from **Settings › Webhooks**.
 | Plex | **Settings › Webhooks**, needs Plex Pass | |
 
 - If a proxy asks for a sign-in, let these services reach `/api/hooks/…` without it.
-- The addresses contain a secret token. If you create a new one in Programarr, update the address in each service.
+- Radarr and Sonarr can send the webhook token in an `X-Programarr-Token` or `Authorization: Bearer <token>` header
+  instead of `?token=`, keeping it out of URLs. Plex uses `?token=` in the address.
+- Each request uses a single authoritative credential in this order: `X-Programarr-Token`, then
+  `Authorization: Bearer <token>`, then `?token=`. If a reverse proxy forwards its own `Authorization` header on
+  `/api/hooks/…`, it overrides `?token=` and causes a `403`: configure the proxy to omit unrelated `Authorization`
+  headers on `/api/hooks/…`, or send the webhook token in `X-Programarr-Token`.
+- When using `?token=`, configure your reverse proxy not to log query strings for `/api/hooks/`.
+- The addresses contain a secret token. If you create a new one in Programarr, update the address (or header) in each
+  service. Invalid token attempts are rate-limited to **15 per minute per client address** (IPv6 counted per `/64`;
+  unexpired failures remain until they age out even after valid requests, and counters clear on restart).
