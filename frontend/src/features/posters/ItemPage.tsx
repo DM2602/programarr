@@ -10,7 +10,7 @@ import { BrandIcon } from "../../components/BrandIcon";
 import { Button, ButtonLink, ExternalButton, buttonClass } from "../../components/Button";
 import { useDialogs } from "../../components/Dialogs";
 import { Badge, Card, Empty, Loading, Notice, Section, type Tone } from "../../components/ui";
-import { dateOnly, localDay, seasonLabel, timeAgo } from "../../lib/format";
+import { dateOnly, localDay, safeHttpUrl, seasonLabel, timeAgo } from "../../lib/format";
 import { useTitle } from "../../lib/useTitle";
 import { HistoryList } from "./HistoryList";
 import { Picker } from "./Picker";
@@ -269,14 +269,15 @@ function DetailsCard({ detail }: { detail: Detail }) {
 /** Open the title in Radarr or Sonarr, or add it there. Nothing when the service is not set up. */
 function ArrButton({ itemKey }: { itemKey: string }) {
   const { data } = useItemArr(itemKey);
-  if (!data?.service || !data.url) {
+  const url = safeHttpUrl(data?.url);
+  if (!data?.service || !url) {
     return data?.error ? <span className="self-center text-xs text-red-300" title={data.error}>{data.label} unreachable</span> : null;
   }
   const state = data.present ? (data.downloaded ? "Downloaded" : data.monitored ? "Monitored, missing files" : "Not monitored") : "Not added yet";
   const dot = data.present ? (data.downloaded ? "bg-green-400" : data.monitored ? "bg-yellow-400" : "bg-gray-500") : null;
   return (
     <a
-      href={data.url}
+      href={url}
       target="_blank"
       rel="noopener noreferrer"
       className={buttonClass("default")}

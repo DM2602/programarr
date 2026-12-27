@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from .. import db, jobs, settings
 from ..media import mdblist, normalize, store, tmdb
-from ..util import event
+from ..util import event, safe_http_url
 from .awards import Awards
 from .base import Adapter, RawEntry, SourceError
 from .flixpatrol import FlixPatrol
@@ -74,7 +74,7 @@ async def preview(source: str, params: dict, flow_run_id: int | None = None) -> 
                     unanswered = str(exc)
                     notes.append(unanswered)
             rows.append((run_id, entry.position, entry.title, entry.year, entry.kind, db.dumps(entry.ids),
-                         entry.url, db.dumps(entry.extra), fp, match.method, match.media_id, match.status,
+                         safe_http_url(entry.url), db.dumps(entry.extra), fp, match.method, match.media_id, match.status,
                          match.score, db.dumps(match.candidates), match.error))
     except SourceError as exc:
         _finish(run_id, "error", error=str(exc))
@@ -225,7 +225,7 @@ def entry_views(rows: list[dict]) -> list[dict]:
             "year": row["raw_year"],
             "kind": row["raw_kind"],
             "ids": db.loads(row["raw_ids"], {}) or {},
-            "url": row["raw_url"],
+            "url": safe_http_url(row["raw_url"]),
             "extra": db.loads(row["extra"], {}) or {},
             "fingerprint": row["fingerprint"],
             "status": row["status"],

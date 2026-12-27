@@ -10,6 +10,7 @@ import unicodedata
 from collections.abc import AsyncIterator, Hashable
 from datetime import datetime
 from typing import Any
+from urllib.parse import urlsplit
 
 from . import db
 
@@ -147,3 +148,30 @@ class KeyedLocks:
 
     def __len__(self) -> int:
         return len(self._locks)
+
+
+def safe_http_url(url: str | None) -> str | None:
+    """Trimmed http(s) URL with a host and no whitespace or control characters, else None."""
+    text = (url or "").strip()
+    if not text or any(ch.isspace() or ord(ch) < 32 or ch == "\x7f" for ch in text):
+        return None
+    try:
+        parts = urlsplit(text)
+        _ = parts.port
+    except ValueError:
+        return None
+    if parts.scheme.lower() not in ("http", "https") or not parts.hostname:
+        return None
+    return text
+
+
+def same_origin(first: str | None, second: str | None) -> bool:
+    """True when both are valid http(s) URLs with the same scheme, host and effective port."""
+    left, right = safe_http_url(first), safe_http_url(second)
+    if not left or not right:
+        return False
+    a, b = urlsplit(left), urlsplit(right)
+    sa, sb = a.scheme.lower(), b.scheme.lower()
+    defaults = {"http": 80, "https": 443}
+    return (sa, (a.hostname or "").lower(), a.port or defaults[sa]) == (
+        sb, (b.hostname or "").lower(), b.port or defaults[sb])

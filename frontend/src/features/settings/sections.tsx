@@ -9,7 +9,7 @@ import { Button } from "../../components/Button";
 import { useDialogs } from "../../components/Dialogs";
 import { useToast } from "../../components/Toasts";
 import { copyText } from "../../lib/clipboard";
-import { fileSize, plural } from "../../lib/format";
+import { fileSize, plural, safeHttpUrl } from "../../lib/format";
 import { CheckRow, NumberField, Row, SaveBar, SecretField, SelectRow, ServiceSection, SettingsSection, TestButton, TextField, typed, useSettingsForm, type Form } from "./fields";
 
 type View = Schemas["SettingsView"];
@@ -154,7 +154,7 @@ function MediuxAccount() {
   const signOut = () => call(() => unwrap(api.DELETE("/api/mediux/account")));
   if (!account) return null;
   const pending = account.pending;
-  const link = pending ? pending.verification_uri_complete || pending.verification_uri : "";
+  const link = pending ? safeHttpUrl(pending.verification_uri_complete) ?? safeHttpUrl(pending.verification_uri) : null;
   return (
     <Row label="Account" hint="For the designers you follow and hide">
       <div className="flex flex-wrap items-center gap-3" data-mediux-account={pending ? "pending" : connected ? "connected" : "signed-out"}>
@@ -162,9 +162,13 @@ function MediuxAccount() {
           <>
             <span>
               Enter <code className="rounded bg-gray-800 px-1.5 py-0.5 font-mono text-base text-white" data-user-code>{pending.user_code}</code> at{" "}
-              <a href={link} target="_blank" rel="noreferrer" className="text-indigo-300 hover:underline">
-                {pending.verification_uri.replace(/^https?:\/\//, "")}
-              </a>
+              {link ? (
+                <a href={link} target="_blank" rel="noopener noreferrer" className="text-indigo-300 hover:underline">
+                  {pending.verification_uri.replace(/^https?:\/\//, "")}
+                </a>
+              ) : (
+                <span>{pending.verification_uri}</span>
+              )}
             </span>
             <Button size="sm" onClick={signOut} data-action="mediux-cancel">
               Cancel

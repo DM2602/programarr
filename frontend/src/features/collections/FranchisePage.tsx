@@ -10,7 +10,7 @@ import { Tabs } from "../../components/Controls";
 import { Drawer, useDrawer } from "../../components/Drawer";
 import { useToast } from "../../components/Toasts";
 import { Card, Empty, Loading, Notice, PageHeader, Spinner } from "../../components/ui";
-import { plural, timeAgo } from "../../lib/format";
+import { plural, safeHttpUrl, timeAgo } from "../../lib/format";
 import { useDebounced } from "../../lib/useDebounced";
 import { useLeaveGuard } from "../../lib/useLeaveGuard";
 import { useTitle } from "../../lib/useTitle";
@@ -211,6 +211,7 @@ function Editor({ franchise }: { franchise: Detail }) {
   const backgroundThumb = chosen?.image.thumb ?? (proposed && proposal ? proposal.thumb : franchise.background ?? PLACEHOLDER);
   const backgroundLabel = chosen ? chosen.context : proposed && proposal ? proposal.label : (franchise.background_label ?? "No background yet");
   const backgroundNote = chosen ? "Chosen" : proposed ? "TMDB, proposed" : franchise.background_source ? `${franchise.background_source}${franchise.background_auto ? ", proposed" : ""}` : "";
+  const tmdbLink = safeHttpUrl(franchise.tmdb_url);
 
   return (
     <>
@@ -225,8 +226,8 @@ function Editor({ franchise }: { franchise: Detail }) {
             <span>
               {franchise.library}, {plural(franchise.count, "movie", "movies")}
             </span>
-            {franchise.tmdb_url && (
-              <a href={franchise.tmdb_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-indigo-300 hover:underline">
+            {tmdbLink && (
+              <a href={tmdbLink} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-indigo-300 hover:underline">
                 TMDB
                 <ArrowTopRightOnSquareIcon className="h-3.5 w-3.5" aria-hidden="true" />
               </a>

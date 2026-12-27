@@ -31,7 +31,10 @@ def test_connection_tests(world, client):  # noqa: F811
     assert client.post("/api/test/sonarr", json={}).json() == {"ok": True, "message": "Connected to Sonarr 4.0.11"}
     wrong = client.post("/api/test/sonarr", json={"value": "nope"}).json()
     assert wrong == {"ok": False, "message": "Sonarr rejects the API key"}
-    other = client.post("/api/test/radarr", json={"extra": "http://radarr2.test:7878"}).json()
+    refused = client.post("/api/test/radarr", json={"extra": "http://radarr2.test:7878"}).json()
+    assert refused == {"ok": False, "message": "Enter the API key again to test a different address"}
+    assert not any("radarr2.test" in line for line in world.router.log)
+    other = client.post("/api/test/radarr", json={"extra": "http://radarr2.test:7878", "value": "other-key"}).json()
     assert other == {"ok": False, "message": "Radarr returned 502"}
     values = client.get("/api/settings").json()["values"]
     assert values["radarr_key"] is True and values["radarr_external_url"] == "https://radarr.example.ch"

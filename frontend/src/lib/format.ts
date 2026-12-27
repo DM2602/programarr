@@ -86,3 +86,15 @@ export function hostOf(url: string): string {
     return url;
   }
 }
+
+/** Returns the trimmed URL only when it parses as http: or https:, else null. */
+export function safeHttpUrl(url: string | null | undefined): string | null {
+  const text = (url ?? "").trim();
+  if (!text) return null;
+  try {
+    const parsed = new URL(text);
+    return parsed.protocol === "http:" || parsed.protocol === "https:" ? text : null;
+  } catch {
+    return null;
+  }
+}

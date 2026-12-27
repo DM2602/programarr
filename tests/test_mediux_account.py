@@ -102,3 +102,22 @@ def test_account_routes(client, world):
     assert client.post("/api/mediux/follows/refresh").json()["follow"] == ["later"]
     assert client.delete("/api/mediux/account").json()["connected"] is False
     assert client.post("/api/mediux/follows/refresh").status_code == 409
+
+
+async def test_start_rejects_untrusted_verification_urls(world, monkeypatch):
+    async def fake_post_auth(path, form):
+        return 200, {
+            "device_code": "dev-1",
+            "user_code": "ABCD-1234",
+            "verification_uri": "javascript:alert(1)",
+            "verification_uri_complete": "https://evil.test/link?code=ABCD-1234",
+            "expires_in": 300,
+        }
+
+    monkeypatch.setattr(mediux_account, "_post_auth", fake_post_auth)
+    try:
+        started = await mediux_account.start()
+        assert started["pending"]["verification_uri"] == f"{settings.get('mediux_site')}/link"
+        assert started["pending"]["verification_uri_complete"] is None
+    finally:
+        mediux_account.reset()
