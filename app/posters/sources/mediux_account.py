@@ -78,11 +78,14 @@ def status() -> dict:
 async def _post_auth(path: str, form: dict[str, str]) -> tuple[int, dict]:
     """A form to MediUX' sign-in routes; the reply also when it is an OAuth error."""
     await mediux._wait_for_pause()
+    api_base = mediux._api()
     try:
-        async with http.client(timeout=30.0) as client:
-            response = await client.post(f"{mediux._api()}{path}", data=form, headers={"Accept": "application/json"})
+        async with http.client(timeout=30.0, origin=api_base) as client:
+            response = await client.post(f"{api_base}{path}", data=form, headers={"Accept": "application/json"})
     except httpx.HTTPError as exc:
         raise SourceError(f"Cannot reach MediUX: {exc.__class__.__name__}") from exc
+    except http.RedirectRefused as exc:
+        raise SourceError(f"MediUX {exc}") from exc
     if response.status_code in (429, 503):
         raise mediux._paused(mediux._slow_down(response))
     try:
@@ -107,12 +110,15 @@ def _oauth_error(status_code: int, body: dict) -> SourceError:
 async def _account_request(path: str, token: str) -> tuple[int, Any, dict]:
     """GET with the access token: status, data and meta. Answers for the account are not cached."""
     await mediux._wait_for_pause()
+    api_base = mediux._api()
     try:
-        async with http.client(timeout=60.0) as client:
-            response = await client.get(f"{mediux._api()}{path}", headers={
+        async with http.client(timeout=60.0, origin=api_base) as client:
+            response = await client.get(f"{api_base}{path}", headers={
                 "Accept": "application/json", "Authorization": f"Bearer {token}"})
     except httpx.HTTPError as exc:
         raise SourceError(f"Cannot reach MediUX: {exc.__class__.__name__}") from exc
+    except http.RedirectRefused as exc:
+        raise SourceError(f"MediUX {exc}") from exc
     if response.status_code in (429, 503):
         raise mediux._paused(mediux._slow_down(response))
     if response.status_code == 401:

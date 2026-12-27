@@ -163,12 +163,14 @@ def _public_transport() -> httpx.AsyncHTTPTransport:
     return transport
 
 
-async def fetch_public(url: str, allow_private: bool = False, max_redirects: int = 5) -> tuple[bytes, str]:
+async def fetch_public(url: str, allow_private: bool = False, max_redirects: int = 5,
+                       headers: dict[str, str] | None = None) -> tuple[bytes, str]:
     """Download an image from an address (pasted, or an agent's poster in Plex): at most 40 MB, every
     redirect checked, private addresses only when allowed."""
     current = url.strip()
     guarded = not allow_private and _transport is None
-    async with client(timeout=40.0, follow_redirects=False, headers={"User-Agent": BROWSER_UA},
+    request_headers = {"User-Agent": BROWSER_UA, **(headers or {})}
+    async with client(timeout=40.0, follow_redirects=False, headers=request_headers,
                       transport=_public_transport() if guarded else None) as http:
         for _ in range(max_redirects + 1):
             parts = urlsplit(current)

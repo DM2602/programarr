@@ -130,6 +130,7 @@ async def lifespan(app: FastAPI):
     settings.reset_cache()
     refsign.reset()
     auth.reset_rate_limit()
+    hooks.reset_rate_limit()
     mediux.reset()
     mediux_account.reset()
     runs.recover()

@@ -296,6 +296,8 @@ async def save_settings(body: dict):
             value = value.strip()
             if value and not safe_http_url(value):
                 raise HTTPException(400, "discord_webhook must start with http:// or https://")
+            if value and not notify.is_discord_webhook(value):
+                raise HTTPException(400, "discord_webhook must be a Discord webhook URL (https://discord.com/api/webhooks/...)")
         elif key == "franchise_label":
             value = " ".join(value.split())[:40]
         changes[key] = value
@@ -431,7 +433,7 @@ async def test_connection(what: str, body: TestBody):
             if not endpoint:
                 return {"ok": False, "message": "Address must start with http:// or https://"}
             endpoint = endpoint.rstrip("/")
-            async with http.client(timeout=20.0) as client:
+            async with http.client(timeout=20.0, origin=endpoint) as client:
                 response = await client.get(endpoint + "/")
             data = response.json()
             return {"ok": True, "message": data.get("msg") or f"FlareSolverr {data.get('version', '')} reachable"}
@@ -453,11 +455,13 @@ async def test_connection(what: str, body: TestBody):
             webhook = safe_http_url(value("discord_webhook"))
             if not webhook:
                 return {"ok": False, "message": "Address must start with http:// or https://"}
+            if not notify.is_discord_webhook(webhook):
+                return {"ok": False, "message": "Webhook must be a Discord address (https://discord.com/api/webhooks/…)"}
             ok = await notify.send("test", "Programarr is connected", "This is how Programarr messages look.",
                                    webhook=webhook)
             return {"ok": ok, "message": "Test message sent" if ok else "Discord rejected the message"}
-    except (_TestRefused, SourceError, PlexError, http.FetchError, mdblist.MdblistError, list_runs.SourceError,
-            arr.ArrError) as exc:
+    except (_TestRefused, SourceError, PlexError, http.FetchError, http.RedirectRefused, mdblist.MdblistError,
+            list_runs.SourceError, arr.ArrError) as exc:
         return {"ok": False, "message": str(exc)}
     except Exception as exc:  # noqa: BLE001 - shown next to the button
         return {"ok": False, "message": f"Error: {exc.__class__.__name__}"}

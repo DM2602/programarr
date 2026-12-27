@@ -709,3 +709,52 @@ def test_security_headers_and_hsts(world, client):
         assert response.headers["strict-transport-security"] == "max-age=86400"
         assert response.headers["x-frame-options"] == "DENY"
         assert "content-security-policy" in response.headers
+
+
+def test_webhooks_accept_header_tokens_and_rate_limit_failures(world, client, monkeypatch, caplog):
+    import logging
+
+    from app.web import auth, hooks
+
+    token = settings.get("hook_token")
+    clock = [2000.0]
+    hooks.reset_rate_limit()
+    monkeypatch.setattr(hooks, "_now", lambda: clock[0])
+    try:
+        # Header-based tokens work without exposing ?token= in the query string.
+        assert client.post("/api/hooks/sonarr", headers={"X-Programarr-Token": token},
+                           json={"eventType": "Test"}).status_code == 200
+        assert client.post("/api/hooks/radarr", headers={"Authorization": f"Bearer {token}"},
+                           json={"eventType": "Test"}).status_code == 200
+
+        # Empty stored hook_token never accepts requests.
+        settings.set("hook_token", "")
+        assert client.post("/api/hooks/sonarr", headers={"X-Programarr-Token": "anything"},
+                           json={"eventType": "Test"}).status_code == 403
+        settings.set("hook_token", token)
+        hooks.reset_rate_limit()
+
+        # Repeated invalid tokens trigger 429 with Retry-After and log a warning.
+        with caplog.at_level(logging.WARNING, logger="programarr"):
+            for _ in range(hooks.HOOK_IP_LIMIT):
+                res = client.post("/api/hooks/sonarr?token=wrong", json={"eventType": "Test"})
+                assert res.status_code == 403
+        assert any("Webhook rate limit reached for" in rec.message for rec in caplog.records)
+        blocked = client.post("/api/hooks/sonarr", headers={"X-Programarr-Token": token},
+                              json={"eventType": "Test"})
+        assert blocked.status_code == 429
+        assert blocked.headers["retry-after"] == str(int(hooks.HOOK_WINDOW))
+
+        # Window expiry clears the block and allows valid header authentication again.
+        clock[0] += hooks.HOOK_WINDOW + 1
+        assert client.post("/api/hooks/sonarr", headers={"X-Programarr-Token": token},
+                           json={"eventType": "Test"}).status_code == 200
+
+        # IPv6 addresses are grouped by /64 prefix.
+        hooks.reset_rate_limit()
+        for host_part in range(1, hooks.HOOK_IP_LIMIT + 1):
+            hooks._record_failure(auth._client_key(f"2001:db8:a:b::{host_part}"), clock[0])
+        assert hooks._retry_after(auth._client_key("2001:db8:a:b::99"), clock[0]) is not None
+        assert hooks._retry_after(auth._client_key("2001:db8:a:c::1"), clock[0]) is None
+    finally:
+        hooks.reset_rate_limit()

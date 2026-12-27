@@ -42,11 +42,13 @@ async def _request(method: str, path: str, params: dict | None = None, body: dic
     key = key or settings.get("mdblist_key")
     base = (settings.get("mdblist_api") or "https://api.mdblist.com").rstrip("/")
     query = {"apikey": key, **{k: v for k, v in (params or {}).items() if v not in (None, "")}}
-    async with _limit, http.client(timeout=40.0, headers={"Accept": "application/json"}) as client:
+    async with _limit, http.client(timeout=40.0, headers={"Accept": "application/json"}, origin=base) as client:
         try:
             response = await client.request(method, f"{base}{path}", params=query, json=body)
         except httpx.HTTPError as exc:
             raise MdblistError(f"Cannot reach MDBList: {exc.__class__.__name__}") from exc
+        except http.RedirectRefused as exc:
+            raise MdblistError(f"MDBList {exc}") from exc
     if response.status_code in (401, 403):
         message = _message(response) or "MDBList rejects the key"
         raise MdblistError(message, response.status_code)
