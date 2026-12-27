@@ -23,6 +23,7 @@ export const SOURCE_LABELS: Record<string, string> = {
   imdb: "IMDb",
   letterboxd: "Letterboxd",
   mdblist: "MDBList",
+  plex_watchlist: "Plex",
   tautulli: "Tautulli",
   tmdb: "TMDB",
   tracearr: "Tracearr",
@@ -123,6 +124,7 @@ const LINK_LABELS: [string, string][] = [
   ["trakt.tv", "Trakt"],
   ["themoviedb.org", "TMDB"],
   ["mdblist", "MDBList"],
+  ["plex.tv", "Plex"],
 ];
 
 export function linkLabel(url: string): string {

@@ -17,7 +17,8 @@ type Step = Schemas["TraceStep"];
 type Row = Schemas["FlowTitle"];
 
 function stepText(step: Step): string {
-  if (step.category === "source") return step.port ? `${step.label} ${step.detail}`.trim() : `${step.label}: ${step.detail}`;
+  if (!step.port) return `${step.label}: ${step.detail}`; // the title went no further
+  if (step.category === "source") return `${step.label} ${step.detail}`.trim();
   return `${step.label}: ${step.port_label}${step.detail ? ` (${step.detail})` : ""}`;
 }
 
@@ -147,6 +148,11 @@ function NodeList({ nodes, dry }: { nodes: RunNode[]; dry: boolean }) {
                     <span className="font-semibold text-gray-100">{port.count}</span>
                   </span>
                 ))}
+                {(node.entries?.failed ?? 0) > 0 && (
+                  <span className="text-yellow-200" data-unread={node.entries?.failed}>
+                    Not read <span className="font-semibold">{node.entries?.failed}</span>
+                  </span>
+                )}
               </>
             )}
           </div>

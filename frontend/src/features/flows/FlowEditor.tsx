@@ -39,6 +39,7 @@ import { ModeBadge, NodeIcon, OutputFacts, outcomeLabel, type FlowGraph, type Fl
 import { ScheduleField } from "./ScheduleField";
 import { useCloneFlow } from "./useCloneFlow";
 import { ConfigField, fieldDefaults, nodeDefaults, portsOf, rulesOf, visible, type PortInfo, type Rule } from "./fields";
+import { LibraryContext } from "./ValueSearch";
 
 type StepData = { type: string; config: Record<string, unknown> };
 type StepNode = Node<StepData, "step">;
@@ -91,7 +92,17 @@ function checkKeyOf(graph: FlowGraph | null | undefined): string {
   return JSON.stringify({ nodes: nodes.map((node) => ({ id: node.id, type: node.type, config: node.config ?? {} })), edges });
 }
 
+/** The Plex library a node gets its titles from, null unless that is the only source. */
+function libraryBehind(nodeId: string, nodes: StepNode[], edges: Edge[], types: Map<string, NodeType>): string | null {
+  const behind = new Set([nodeId]);
+  for (const id of behind) for (const edge of edges) if (edge.target === id) behind.add(edge.source); // also visits those added
+  const sources = nodes.filter((node) => behind.has(node.id) && types.get(node.data.type)?.category === "source");
+  const libraries = new Set(sources.map((node) => (node.data.type === "plex_library" ? String(node.data.config.library ?? "") : "")));
+  return libraries.size === 1 ? [...libraries][0] || null : null;
+}
+
 function settingsLink(message: string): string | null {
+  if (message.includes("Settings › Plex")) return "/settings/plex";
   if (message.includes("Settings › Services")) return "/settings/services";
   if (message.includes("Settings › Lists")) return "/settings/lists";
   if (message.includes("Settings › Sources")) return "/settings/sources";
@@ -340,6 +351,11 @@ function NodePanel({ node, info, problems, ports, onChange, onRemove, onClose }:
           <Notice tone="red">Unknown node type: {node.data.type}</Notice>
         </div>
       )}
+      {info?.hint && (
+        <p className="mt-2 text-xs text-gray-400" data-hint>
+          {info.hint}
+        </p>
+      )}
       {info?.missing && (
         <div className="mt-3">
           <Notice>{link ? <Link to={link} className="underline underline-offset-2">{info.missing}</Link> : info.missing}</Notice>
@@ -561,6 +577,7 @@ function Editor({ flow, types }: { flow: FlowView; types: NodeType[] }) {
   const selectedNode = selectedNodes.length === 1 ? selectedNodes[0] : null;
   const selectedEdge = !selectedNodes.length ? edges.find((edge) => edge.selected) ?? null : null;
   const labels = Object.fromEntries(nodes.map((node) => [node.id, typeMap.get(node.data.type)?.label ?? node.data.type]));
+  const library = selectedNode ? libraryBehind(selectedNode.id, nodes, edges, typeMap) : null;
 
   const onConnect = useCallback((connection: Connection) => {
     setEdges((list) => addEdge({ ...connection, id: `${connection.source}:${connection.sourceHandle}>${connection.target}` }, list));
@@ -904,15 +921,17 @@ function Editor({ flow, types }: { flow: FlowView; types: NodeType[] }) {
           </ReactFlow>
           {selectedNode && (
             <aside className="side-panel absolute inset-y-0 right-0 z-10 w-full max-w-80 overflow-y-auto border-l border-gray-700 bg-gray-800/95 p-4 shadow-2xl backdrop-blur" aria-label="Node settings">
-              <NodePanel
-                node={selectedNode}
-                info={typeMap.get(selectedNode.data.type)}
-                problems={decor.problems[selectedNode.id] ?? []}
-                ports={check.ports[selectedNode.id] ?? []}
-                onChange={(config) => updateConfig(selectedNode.id, config)}
-                onRemove={() => void flowApi.deleteElements({ nodes: [{ id: selectedNode.id }] })}
-                onClose={deselect}
-              />
+              <LibraryContext.Provider value={library}>
+                <NodePanel
+                  node={selectedNode}
+                  info={typeMap.get(selectedNode.data.type)}
+                  problems={decor.problems[selectedNode.id] ?? []}
+                  ports={check.ports[selectedNode.id] ?? []}
+                  onChange={(config) => updateConfig(selectedNode.id, config)}
+                  onRemove={() => void flowApi.deleteElements({ nodes: [{ id: selectedNode.id }] })}
+                  onClose={deselect}
+                />
+              </LibraryContext.Provider>
             </aside>
           )}
         </div>
