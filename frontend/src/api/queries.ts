@@ -1,5 +1,6 @@
 import { keepPreviousData, useQueries, useQuery } from "@tanstack/react-query";
 import { api, unwrap } from "./client";
+import type { paths } from "./schema";
 
 export type LibraryParams = {
   seasons?: boolean;
@@ -376,6 +377,21 @@ export function useQueue() {
 
 export function usePlexLibraries(enabled: boolean) {
   return useQuery({ queryKey: ["plex-libraries"], queryFn: () => unwrap(api.GET("/api/plex/libraries")), enabled, staleTime: 60_000 });
+}
+
+type PlexValueParams = Required<paths["/api/plex/values"]["get"]["parameters"]["query"]>;
+export type PlexValueKind = PlexValueParams["kind"];
+
+/** Actors, directors, studios or labels of a movie library whose name fits. */
+export function usePlexValues(params: PlexValueParams, enabled: boolean) {
+  return useQuery({
+    queryKey: ["plex-values", params],
+    queryFn: () => unwrap(api.GET("/api/plex/values", { params: { query: params } })),
+    enabled,
+    staleTime: 60_000,
+    retry: false,
+    placeholderData: keepPreviousData,
+  });
 }
 
 export function useCollectionTpdb(id: number, q: string, enabled: boolean) {

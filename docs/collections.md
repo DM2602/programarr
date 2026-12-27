@@ -13,12 +13,15 @@ library.
 
 | Option | What it does |
 | --- | --- |
-| **Mirror** | Removes titles that are no longer in the result. If a source was incomplete, all members stay. |
+| **Mirror** | Removes titles that are no longer in the result. If a source or filter was incomplete, all members stay. |
 | **Append** | Adds new titles and keeps the others. |
 | Order | By list, release date, or title. |
 | Maximum size | Keeps the collection short. |
 | Name | Can contain `{list}`, `{month}`, and `{year}`. For awards, the year is that of the ceremony. |
 | **Sort title** | Places the collection in the library without changing its name, for example `01 - {list}`. It goes before the order under **Collections tab**. To get that order or Plex's own back, clear it and run the flow live. |
+
+If the library has a movie twice and a **Plex file** or **Plex metadata** filter tells the copies apart, the
+collection gets the copy that met the filter. **Append** keeps the copy it already has.
 
 Two shortcuts:
 

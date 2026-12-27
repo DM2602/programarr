@@ -7,9 +7,9 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from dataclasses import replace
+from dataclasses import dataclass, field, replace
 
-from .. import arr, db, jobs, notify, services
+from .. import arr, db, jobs, notify, plex_values, plex_versions, services
 from ..collections import store as collection_store
 from ..collections import sync as collection_sync
 from ..lists import exclusions as exclusion_sync
@@ -18,10 +18,27 @@ from ..lists.flixpatrol import SECTIONS
 from ..media import mdblist
 from ..media import store as media_store
 from ..media.tmdb import TmdbError
+from ..plex import MovieState, Plex, PlexError
 from ..util import event
 from . import graph as graphs
 from . import mdblist_output, outputs, store
-from .nodes import ArrOutput, CollectionOutput, Filter, MdblistOutput, PlexFilter, PlexSource, RatingFilter, Title
+from .nodes import (
+    ArrOutput,
+    CollectionOutput,
+    Filter,
+    MdblistOutput,
+    PlexFileFilter,
+    PlexFilter,
+    PlexItem,
+    PlexLibraryFilter,
+    PlexMetadataFilter,
+    PlexMovieFilter,
+    PlexSource,
+    RatingFilter,
+    Title,
+    one_movie,
+    value_name,
+)
 
 COLLECTION_TOTALS = ("added", "removed", "queued")
 
@@ -144,8 +161,12 @@ def _merge(checked: graphs.Checked, node_id: str, sent: dict[str, dict[str, dict
             current = merged.get(media_id)
             if current is None:
                 merged[media_id] = title
-            elif title.rank is not None and (current.rank is None or title.rank < current.rank):
-                merged[media_id] = replace(current, rank=title.rank)
+            else:
+                if title.rank is not None and (current.rank is None or title.rank < current.rank):
+                    current = replace(current, rank=title.rank)
+                if not title.picked <= current.picked:  # the copies of either way in will do
+                    current = replace(current, picked=current.picked | title.picked)
+                merged[media_id] = current
     return merged
 
 
@@ -252,7 +273,11 @@ async def _read_plex(node_id: str, config: dict, notes: list[str], trace: dict[t
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
         raise
-    media_ids = list(dict.fromkeys(media_id for media_id in found if media_id))
+    copies: dict[int, list[PlexItem]] = {}
+    for row, media_id in zip(rows, found, strict=True):
+        if media_id:
+            copies.setdefault(media_id, []).append(PlexItem(config["library"], row["key"]))
+    media_ids = list(copies)
     if errors:
         notes.append(f"{name}: {len(errors)} titles without TMDB details ({errors[0]})")
         stats["incomplete"] = f"{len(errors)} titles without TMDB details"
@@ -271,11 +296,123 @@ async def _read_plex(node_id: str, config: dict, notes: list[str], trace: dict[t
     titles: dict[int, Title] = {}
     for media_id in media_ids:
         if media_id in media:
-            titles[media_id] = Title(media_id, media[media_id], None, in_plex=True)
+            titles[media_id] = Title(media_id, media[media_id], None, in_plex=True,
+                                     copies=tuple(sorted(copies[media_id])))
             trace[(media_id, node_id)] = ("out", "")
     stats.update({"out": {"out": len(titles)}, "entries": {"matched": len(titles), "uncertain": 0,
                                                          "failed": len(rows) - len(titles), "excluded": 0}})
     return titles, stats
+
+
+@dataclass
+class Listing:
+    """The movies of a library as Plex listed them in this run, by item key. Plays belong to one account, so
+    they stay here and never go to media_cache."""
+    name: str
+    movies: dict[str, MovieState] = field(default_factory=dict)
+    error: str | None = None  # the listing broke off; the movies are those of the pages before
+    values: plex_values.Reader | None = None  # who acts in them and so on, once a filter asks
+    versions: plex_versions.Reader | None = None  # the languages of their files, likewise
+
+
+async def _list_movies(library: str) -> Listing:
+    listing = Listing(db.get().scalar("SELECT title FROM libraries WHERE key=?", (library,)) or "Plex library")
+    try:
+        jobs.progress(message=f"Reading movies in {listing.name}")
+        async for page in Plex.from_settings().movie_states(library):
+            listing.movies.update(page)
+            jobs.progress(message=f"Reading movies in {listing.name}: {len(listing.movies)}")
+    except PlexError as exc:
+        listing.error = str(exc)
+    return listing
+
+
+def _library_of(titles: dict[int, Title]) -> str:
+    """The only one the titles come from, see PlexLibraryFilter.check_sources."""
+    return next(iter(titles.values())).copies[0].library
+
+
+async def _movie_states(node_id: str, incoming: dict[int, Title], listings: dict[str, Listing], info: dict,
+                        notes: list[str], trace: dict[tuple[int, str], tuple[str | None, str]]) -> dict[int, Title]:
+    """The titles with what Plex lists about them, for a filter on a Plex library. The filters of a run share one
+    listing, read once titles get to the first of them. A movie that is missing in it goes to no output, not
+    even No match, and leaves the node incomplete."""
+    if not incoming:
+        return incoming
+    library = _library_of(incoming)
+    if library not in listings:
+        listings[library] = await _list_movies(library)
+    listing = listings[library]
+    titles: dict[int, Title] = {}
+    unread: list[int] = []
+    for media_id, title in incoming.items():
+        states = [listing.movies.get(copy.key) for copy in title.copies]
+        if None in states:
+            unread.append(media_id)
+        else:
+            files = {copy.key: state.versions for copy, state in zip(title.copies, states, strict=True)}
+            titles[media_id] = replace(title, movie=one_movie(states), files=files)
+    if unread:
+        verb = "read from" if listing.error else "found in"
+        for media_id in unread:
+            trace[(media_id, node_id)] = (None, f"Not {verb} Plex")
+        info["entries"] = {"failed": len(unread)}
+        info["incomplete"] = f"{len(unread)} movie{'s' if len(unread) != 1 else ''} not {verb} Plex"
+        note = f"{listing.name}: {info['incomplete']}{f' ({listing.error})' if listing.error else ''}"
+        if note not in notes:
+            notes.append(note)
+    return titles
+
+
+async def _chosen_values(config: dict, library: str, listing: Listing, info: dict, notes: list[str]) -> dict:
+    """The settings of a Plex metadata filter with the movies behind each chosen value. What Plex does not answer or
+    no longer has leaves the node incomplete: the filter cannot tell who has it."""
+    listing.values = listing.values or plex_values.Reader(library, listing.movies)
+    rules: list[dict] = []
+    failed: dict[tuple[str, str | None], list[str]] = {}  # what went wrong -> the values it concerns
+    for rule in config["rules"]:
+        label = plex_values.KINDS[rule["kind"]].label
+        found = []
+        for value in PlexMetadataFilter.chosen(rule):
+            jobs.progress(message=f"Reading {label.lower()} {value['name']} in {listing.name}")
+            holders = await listing.values.holders(rule["kind"], plex_values.Value(value["id"], value["name"]))
+            found.append((value, holders))
+            if holders.problem:
+                failed.setdefault((holders.problem, holders.error), []).append(f"{label} {value_name(value)}")
+        rules.append({**rule, "found": found})
+    for (problem, error), names in failed.items():
+        text = f"{', '.join(dict.fromkeys(names))} {problem}"
+        info["incomplete"] = "; ".join(filter(None, [info.get("incomplete"), text]))
+        note = f"{listing.name}: {text}{f' ({error})' if error else ''}"
+        if note not in notes:
+            notes.append(note)
+    return {**config, "rules": rules}
+
+
+async def _file_languages(node_type: PlexFileFilter, config: dict, incoming: dict[int, Title], listing: Listing,
+                          info: dict, notes: list[str]) -> dict[int, Title]:
+    """The titles of a Plex file filter with the languages of their files, where an output depends on them. What Plex
+    does not answer leaves the node incomplete."""
+    asking = [title for title in incoming.values() if node_type.needs_languages(config, title)]
+    if not asking:
+        return incoming
+    listing.versions = listing.versions or plex_versions.Reader(listing.movies)
+    read = await listing.versions.read([copy.key for title in asking for copy in title.copies],
+                                       f"Reading files in {listing.name}")
+    titles = dict(incoming)
+    unread = 0
+    for title in asking:
+        files = {copy.key: read.get(copy.key, listing.movies[copy.key].versions) for copy in title.copies}
+        versions = tuple(version for copy in title.copies for version in files[copy.key])
+        titles[title.media_id] = replace(title, movie=title.movie._replace(versions=versions), files=files)
+        unread += any(copy.key not in read for copy in title.copies)
+    if unread:
+        text = f"audio and subtitles of {unread} movie{'s' if unread != 1 else ''} not read from Plex"
+        info["incomplete"] = "; ".join(filter(None, [info.get("incomplete"), text]))
+        note = f"{listing.name}: {text}{f' ({listing.versions.error})' if listing.versions.error else ''}"
+        if note not in notes:
+            notes.append(note)
+    return titles
 
 
 def _upstream(checked: graphs.Checked, node_id: str) -> set[str]:
@@ -357,6 +494,7 @@ async def _collections(flow_id: int, checked: graphs.Checked, nodes: dict[str, d
 
 async def _execute(run_id: int, flow_id: int, checked: graphs.Checked, infos: dict, dry: bool,
                    notes: list[str]) -> dict:
+    now = db.now()  # "within 30 days" counts back from here in every filter, however long the run takes
     # Exclusions first, so titles excluded in Radarr or Sonarr since the last run never get through.
     # A dry run only reads them: what waits to be written there stays for the next sync.
     jobs.progress(message="Syncing exclusions with Radarr and Sonarr")
@@ -371,6 +509,7 @@ async def _execute(run_id: int, flow_id: int, checked: graphs.Checked, infos: di
     compared_lists: dict[str, dict] = {}
     waiting: list[tuple[str, list[Title]]] = []  # collection outputs, after Radarr and Sonarr
     arr_titles: dict[int, str] = {}  # titles a Radarr or Sonarr output (would have) added in this run
+    listings: dict[str, Listing] = {}  # by library, for the filters on a Plex library
     ratings = any(isinstance(checked.type_of(node_id), RatingFilter) for node_id in checked.order)
     for node_id in checked.order:
         node_type = checked.type_of(node_id)
@@ -396,12 +535,29 @@ async def _execute(run_id: int, flow_id: int, checked: graphs.Checked, infos: di
             if isinstance(node_type, PlexFilter):
                 plex = media_store.in_plex(list(incoming))
                 incoming = {media_id: replace(title, in_plex=media_id in plex) for media_id, title in incoming.items()}
+            if isinstance(node_type, PlexLibraryFilter):
+                incoming = await _movie_states(node_id, incoming, listings, info, notes, trace)
+            if isinstance(node_type, PlexMovieFilter):
+                config = node_type.at(config, now)
+            if isinstance(node_type, PlexMetadataFilter) and incoming:
+                library = _library_of(incoming)
+                config = await _chosen_values(config, library, listings[library], info, notes)
+            if isinstance(node_type, PlexFileFilter) and incoming:
+                incoming = await _file_languages(node_type, config, incoming, listings[_library_of(incoming)], info, notes)
             ports: dict[str, dict[int, Title]] = {port.key: {} for port in node_type.ports_for(config)}
+            undecided = 0
             for title in incoming.values():
                 keys, detail = node_type.route(config, title)
                 for key in keys:
-                    ports.setdefault(key, {})[title.media_id] = title
-                trace[(title.media_id, node_id)] = (",".join(keys), detail)  # several when each fitting rule counts
+                    met = node_type.met_by(config, title, key)
+                    # Where no copy met this filter and the earlier ones alike, this filter's copies count.
+                    ports.setdefault(key, {})[title.media_id] = \
+                        replace(title, picked=met & title.picked or met) if met else title
+                undecided += not keys
+                # Several ports when each fitting rule counts, none when Plex did not say enough.
+                trace[(title.media_id, node_id)] = (",".join(keys) or None, detail)
+            if undecided:
+                info["entries"] = {"failed": undecided + info.get("entries", {}).get("failed", 0)}
             sent[node_id] = ports
             info["out"] = {port: len(titles) for port, titles in ports.items()}
             continue

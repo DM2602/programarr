@@ -156,6 +156,16 @@ def check(graph: dict | None) -> Checked:
         problems.append(Problem(looped[0], f"These nodes form a loop: {names}"))
     result.order = order
 
+    # Some nodes only take titles from certain sources, wherever these are upstream.
+    behind: dict[str, set[str]] = {}
+    for node_id in order:
+        reaching = {source for edge in edges if edge["target"] == node_id for source in behind[edge["source"]]}
+        behind[node_id] = {node_id} if known[node_id].category == "source" else reaching
+        wrong = known[node_id].check_sources([(known[source], result.configs.get(source))
+                                              for source in ids if source in reaching])
+        if wrong:
+            problems.append(Problem(node_id, wrong))
+
     categories = {node_type.category for node_type in known.values()}
     if "source" not in categories:
         problems.append(Problem(None, "Add a source"))
