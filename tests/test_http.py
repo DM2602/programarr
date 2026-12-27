@@ -187,6 +187,7 @@ async def test_plex_lists_are_read_to_their_end_or_not_at_all(monkeypatch):
 
 async def test_origin_pinning_blocks_cross_origin_redirects_across_clients(world, monkeypatch):
     from app.lists import scrape
+    from app.lists.base import SourceError as ListSourceError
     from app.media import mdblist
     from app.media import tmdb as media_tmdb
     from app.posters.sources import fanart, mediux_account, tmdb, tpdb
@@ -217,7 +218,7 @@ async def test_origin_pinning_blocks_cross_origin_redirects_across_clients(world
         await tpdb.get_page("https://tpdb.test/search?term=x")
     with pytest.raises(SourceError, match="redirects to https://elsewhere.test"):
         await tpdb.login()
-    with pytest.raises(SourceError, match="redirects to https://elsewhere.test"):
+    with pytest.raises(ListSourceError, match="redirects to https://elsewhere.test"):
         await scrape.page("https://letterboxd.test/popular/", 0, "Letterboxd")
     assert elsewhere == []
 
