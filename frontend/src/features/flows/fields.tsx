@@ -152,7 +152,9 @@ function Tokens({ field, value, onChange }: { field: NodeField; value: unknown; 
     ? dynamic.options
     : field.suggestions.map((code) => ({ value: code, label: codeName(field.dynamic, code) }));
   const add = (raw: string) => {
-    const entry = raw.trim();
+    const typed = raw.trim();
+    // A name from the list stands for its code.
+    const entry = suggestions.find((option) => option.label.toLowerCase() === typed.toLowerCase())?.value ?? typed;
     if (!entry || items.includes(entry)) return setText("");
     onChange([...items, entry]);
     setText("");

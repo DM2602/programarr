@@ -97,7 +97,7 @@ Connect a source to one or more outputs, with filters in between. For example: a
 certain genres, to Radarr and into a Plex collection.
 
 **Filters** look at rating, release, genre, country, language, list position, number of seasons, movie or show,
-and whether a title is in Plex. Two more look at what Plex knows about the movies in a library, see below. Filters
+and whether a title is in Plex. Three more look at what Plex knows about the movies in a library, see below. Filters
 with rules send a title to the first branch that fits, or to all of them. **No match** takes the rest.
 
 ### Plex movie filter
@@ -150,6 +150,32 @@ result: first a director, then a studio, then a label to leave out.
 The page of a run shows what matched, such as `Director Jan Novák` or `Not label Kids`. If Plex does not answer for a
 chosen value or no longer has it, movies that depend on it go to no branch at all, and the result counts as
 incomplete. A label that you removed from every movie simply matches none, as long as other labels are left.
+
+### Plex file filter
+
+Sorts the movies of one Plex library by the resolution and languages of their files, for example movies with German
+audio and English subtitles on the same version.
+
+| Field | Takes movies with a version |
+| --- | --- |
+| **Resolution** | in one of the chosen resolutions, as Plex names them. SD is everything below 720p. |
+| **Audio language** | with audio in one of the chosen languages |
+| **Subtitle language** | with subtitles in one of the chosen languages |
+
+- **One version** has to meet every field you set. German audio on one version and English subtitles on another do
+  not count. If any version will do, put two filters in a row.
+- **Languages** are those of the tracks in the file. The language a movie was made in is another filter,
+  **Original language**. Choose a language from the list, or type its code or English name. A variant such as `pt-BR`
+  counts as its language. Commentary tracks and forced subtitles count as well.
+- **Unknown**: a track without a language never matches. If no other track does either, the movie goes to **No match**.
+- **Several copies** of a movie in the library count as versions of one movie. Versions that Plex optimized count too.
+- **Requests**: the resolution comes with the list of movies. Only for languages, Programarr asks Plex for the details
+  of the movies, 50 at a time. It keeps them until the files change, for up to 20 hours. Subtitles that you add next
+  to a file can take that long to show up.
+
+The library works as described under **One movie library** above. The page of a run shows the version that matched,
+such as `Version 2 of 3: 1080p · German audio · English subtitles`, or what each version lacks. If Plex does not
+answer for movies whose languages matter, they go to no branch at all, and the result counts as incomplete.
 
 ## Outputs
 

@@ -20,6 +20,12 @@ def get(key: str) -> Any | None:
     return db.loads(row["value"])
 
 
+def get_many(keys: list[str]) -> dict[str, Any]:
+    """Those of the keys that are there."""
+    rows = db.get().query_in("SELECT key, value FROM cache WHERE expires_at >= ? AND key IN ({marks})", keys, [db.now()])
+    return {row["key"]: db.loads(row["value"]) for row in rows}
+
+
 def put(key: str, value: Any, ttl: int) -> None:
     db.get().upsert(
         "cache", ("key",), {"key": key, "value": db.dumps(value), "expires_at": db.now() + int(ttl)}

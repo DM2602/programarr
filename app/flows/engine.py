@@ -9,7 +9,7 @@ import asyncio
 import logging
 from dataclasses import dataclass, field, replace
 
-from .. import arr, db, jobs, notify, plex_values, services
+from .. import arr, db, jobs, notify, plex_values, plex_versions, services
 from ..collections import store as collection_store
 from ..collections import sync as collection_sync
 from ..lists import exclusions as exclusion_sync
@@ -27,6 +27,7 @@ from .nodes import (
     CollectionOutput,
     Filter,
     MdblistOutput,
+    PlexFileFilter,
     PlexFilter,
     PlexItem,
     PlexLibraryFilter,
@@ -291,7 +292,8 @@ async def _read_plex(node_id: str, config: dict, notes: list[str], trace: dict[t
     titles: dict[int, Title] = {}
     for media_id in media_ids:
         if media_id in media:
-            titles[media_id] = Title(media_id, media[media_id], None, in_plex=True, copies=tuple(copies[media_id]))
+            titles[media_id] = Title(media_id, media[media_id], None, in_plex=True,
+                                     copies=tuple(sorted(copies[media_id])))
             trace[(media_id, node_id)] = ("out", "")
     stats.update({"out": {"out": len(titles)}, "entries": {"matched": len(titles), "uncertain": 0,
                                                          "failed": len(rows) - len(titles), "excluded": 0}})
@@ -306,6 +308,7 @@ class Listing:
     movies: dict[str, MovieState] = field(default_factory=dict)
     error: str | None = None  # the listing broke off; the movies are those of the pages before
     values: plex_values.Reader | None = None  # who acts in them and so on, once a filter asks
+    versions: plex_versions.Reader | None = None  # the languages of their files, likewise
 
 
 async def _list_movies(library: str) -> Listing:
@@ -379,6 +382,32 @@ async def _chosen_values(config: dict, library: str, listing: Listing, info: dic
         if note not in notes:
             notes.append(note)
     return {**config, "rules": rules}
+
+
+async def _file_languages(node_type: PlexFileFilter, config: dict, incoming: dict[int, Title], listing: Listing,
+                          info: dict, notes: list[str]) -> dict[int, Title]:
+    """The titles of a Plex file filter with the languages of their files, where an output depends on them. What Plex
+    does not answer leaves the node incomplete."""
+    asking = [title for title in incoming.values() if node_type.needs_languages(config, title)]
+    if not asking:
+        return incoming
+    listing.versions = listing.versions or plex_versions.Reader(listing.movies)
+    read = await listing.versions.read([copy.key for title in asking for copy in title.copies],
+                                       f"Reading files in {listing.name}")
+    titles = dict(incoming)
+    unread = 0
+    for title in asking:
+        versions = tuple(version for copy in title.copies
+                         for version in read.get(copy.key, listing.movies[copy.key].versions))
+        titles[title.media_id] = replace(title, movie=title.movie._replace(versions=versions))
+        unread += any(copy.key not in read for copy in title.copies)
+    if unread:
+        text = f"audio and subtitles of {unread} movie{'s' if unread != 1 else ''} not read from Plex"
+        info["incomplete"] = "; ".join(filter(None, [info.get("incomplete"), text]))
+        note = f"{listing.name}: {text}{f' ({listing.versions.error})' if listing.versions.error else ''}"
+        if note not in notes:
+            notes.append(note)
+    return titles
 
 
 def _upstream(checked: graphs.Checked, node_id: str) -> set[str]:
@@ -508,6 +537,8 @@ async def _execute(run_id: int, flow_id: int, checked: graphs.Checked, infos: di
             if isinstance(node_type, PlexMetadataFilter) and incoming:
                 library = _library_of(incoming)
                 config = await _chosen_values(config, library, listings[library], info, notes)
+            if isinstance(node_type, PlexFileFilter) and incoming:
+                incoming = await _file_languages(node_type, config, incoming, listings[_library_of(incoming)], info, notes)
             ports: dict[str, dict[int, Title]] = {port.key: {} for port in node_type.ports_for(config)}
             undecided = 0
             for title in incoming.values():

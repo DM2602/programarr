@@ -11,13 +11,13 @@ from dataclasses import dataclass, field
 from datetime import date, datetime
 from typing import Any, ClassVar, NamedTuple
 
-from .. import db, services, settings
+from .. import db, languages, services, settings
 from ..arr.library import TAG, clean_tag, profile_name
 from ..collections import store as collection_store
 from ..lists import runs
 from ..lists.base import Adapter, Field, SourceError, clean_values
 from ..lists.mdblist import list_ref
-from ..plex import MovieState
+from ..plex import RESOLUTIONS, MovieState, Version
 from ..plex_values import KINDS, studio_id
 from .codes import COUNTRIES, GENRE_NAMES, GENRES, LANGUAGES, genre_ids
 
@@ -587,7 +587,8 @@ DAY = 86400
 
 def one_movie(copies: list[MovieState]) -> MovieState:
     """Several copies in a library count as one movie, with the most plays, the latest play, the earliest date
-    added, the longest runtime and the studios of any copy. A copy without a value leaves it to the others."""
+    added, the longest runtime, and the studios and versions of any copy. A copy without a value leaves it to the
+    others."""
     plays = [copy.plays for copy in copies]
     return MovieState(
         runtime=max((copy.runtime for copy in copies if copy.runtime), default=None),
@@ -596,6 +597,7 @@ def one_movie(copies: list[MovieState]) -> MovieState:
         played_at=max((copy.played_at for copy in copies if copy.played_at), default=None),
         studios=frozenset().union(*(copy.studios for copy in copies)),
         credits=frozenset().union(*(copy.credits for copy in copies)),
+        versions=tuple(version for copy in copies for version in copy.versions),
     )
 
 
@@ -778,6 +780,84 @@ class PlexMetadataFilter(PlexLibraryFilter):
             return hit, f"Not {label.lower()} {_some(lacks, 'or')}"
         missing = f", not {_some(lacks, 'or')}" if mode == "all" and lacks else ""
         return hit, f"{label} {', '.join(has)}{missing}"
+
+
+class PlexFileFilter(PlexLibraryFilter):
+    """Resolution, audio and subtitles, see app/plex_versions.py: one version of a movie has to meet all criteria. The
+    engine adds the languages of the movies that need them."""
+    key = "plex_file"
+    label = "Plex file"
+    hint = "Source: one Plex movie library. One version of a movie has to meet all criteria."
+    rule_fields: ClassVar[list[Field]] = [
+        Field("resolution", "Resolution", "multi", options=list(RESOLUTIONS.items()), default=[], required=False),
+        Field("audio", "Audio language", "tokens", default=[], required=False, suggestions=list(languages.NAMES),
+              dynamic="languages", placeholder="de"),
+        Field("subtitles", "Subtitle language", "tokens", default=[], required=False,
+              suggestions=list(languages.NAMES), dynamic="languages", placeholder="en"),
+    ]
+
+    def clean_rule(self, rule: dict) -> dict:
+        clean = super().clean_rule(rule)
+        for spec in self.rule_fields:
+            if spec.type != "tokens":
+                continue
+            codes = {value: languages.code_of(value) for value in clean[spec.key]}
+            for value, code in codes.items():
+                if code is None:
+                    raise ConfigError(f"{spec.label}: unknown language {value[:40]}, use a code such as {spec.placeholder}")
+            clean[spec.key] = list(dict.fromkeys(codes.values()))
+        if not (clean["resolution"] or clean["audio"] or clean["subtitles"]):
+            raise ConfigError("Set a resolution or a language")
+        return clean
+
+    def rule_summary(self, rule: dict) -> str:
+        resolutions = [RESOLUTIONS[key] for key in rule["resolution"]]
+        return ", ".join([*([_some(resolutions, "or")] if resolutions else []),
+                          *(f"{self._names(rule[key], 'or')} {key}" for key in ("audio", "subtitles") if rule[key])])
+
+    @staticmethod
+    def _names(codes: list[str], word: str) -> str:
+        return _some([languages.name_of(code) for code in codes], word)
+
+    def needs_languages(self, config: dict, title: Title) -> bool:
+        """Whether an output depends on the languages of a title whose files have not been read."""
+        for rule in config["rules"]:
+            hit, _ = self.rule_test(rule, title)
+            if hit is None:
+                return True
+            if hit and not config["each"]:
+                break
+        return False
+
+    def _version_test(self, rule: dict, version: Version) -> tuple[bool | None, str]:
+        """Whether one version meets all criteria, None if its languages were not read, and what it has or lacks."""
+        fits = [not rule["resolution"] or version.resolution in rule["resolution"]]
+        said = [RESOLUTIONS.get(version.resolution, "resolution unknown")]
+        for key, tracks in (("audio", version.audio), ("subtitles", version.subtitles)):
+            wanted = rule[key]
+            if wanted and tracks is None:
+                fits.append(None)
+            elif wanted:
+                found = [code for code in wanted if code in tracks.languages]
+                fits.append(bool(found))
+                if found:
+                    said.append(f"{self._names(found, 'and')} {key}")
+                elif tracks.unknown:
+                    said.append(f"{key.removesuffix('s')} language unknown")
+                else:
+                    said.append(f"no {self._names(wanted, 'or')} {key}")
+        return False if False in fits else None if None in fits else True, " · ".join(said)
+
+    def rule_test(self, rule: dict, title: Title) -> tuple[bool | None, str]:
+        versions = [self._version_test(rule, version) for version in title.movie.versions]
+        for index, (hit, said) in enumerate(versions, 1):
+            if hit:
+                return True, f"Version {index} of {len(versions)}: {said}" if len(versions) > 1 else said
+        if any(hit is None for hit, _ in versions):
+            return None, "Audio and subtitles not read from Plex"
+        if len(versions) == 1:
+            return False, versions[0][1]
+        return False, ", ".join(f"Version {index}: {said}" for index, (_, said) in enumerate(versions, 1)) or "No file"
 
 
 # -- outputs ----------------------------------------------------------------------------------------
@@ -1023,7 +1103,7 @@ def _build() -> Registry:
         registry.types[adapter.key] = SourceNode(adapter)
     for node in (PlexSource(), TypeSwitch(), RatingFilter(), YearFilter(), GenreFilter(), CountryFilter(),
                  LanguageFilter(), RankFilter(), SeasonsFilter(), PlexFilter(), PlexMovieFilter(), PlexMetadataFilter(),
-                 RadarrOutput(), SonarrOutput(), CollectionOutput(), MdblistOutput()):
+                 PlexFileFilter(), RadarrOutput(), SonarrOutput(), CollectionOutput(), MdblistOutput()):
         assert node.key not in registry.types, node.key
         registry.types[node.key] = node
     return registry

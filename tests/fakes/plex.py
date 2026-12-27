@@ -19,6 +19,18 @@ from .images import poster_for
 EXTS = (".jpg", ".jpeg", ".png", ".tbn")
 
 
+def _part(number: int, file: str, audio=("eng",), subtitles=(), size: int = 4_000_000_000) -> dict:
+    """A file with its streams, each a three-letter code, Plex' own attributes, or None without a language. Of a file
+    it has not analyzed (audio=None) Plex knows no streams."""
+    tracks = [(kind, track) for kind, streams in ((2, audio or ()), (3, subtitles)) for track in streams]
+    streams = [{"id": number * 100, "streamType": 1}, *(
+        {"id": number * 100 + index, "streamType": kind,
+         **({"languageCode": track} if isinstance(track, str) else track or {})}
+        for index, (kind, track) in enumerate(tracks, 1))]
+    return {"id": number, "key": f"/library/parts/{number}/1700000000/file.mkv", "size": size, "file": file,
+            "Stream": [] if audio is None else streams}
+
+
 class FakePlex:
     def __init__(self, media_root: Path, plex_root: str = "/data/media", token: str = "plex-token"):
         self.media_root = Path(media_root)
@@ -32,6 +44,7 @@ class FakePlex:
         self.seasons: dict[str, dict] = {}
         self.episodes: dict[str, dict] = {}
         self.next_key = 1000
+        self.next_file = 5000
         self.refreshes: list[str] = []
         self.unlocks: list[str] = []
         self.selects: list[tuple[str, str]] = []
@@ -62,6 +75,8 @@ class FakePlex:
         self.by_tag: list[str] = []  # movies asked for by one of them, e.g. "actor=3"
         self.refused: set[str] = set()  # those of these filters that Plex answers with an error
         self.ignored: set[str] = set()  # and those it does not know: it lists everything
+        self.details: list[list[str]] = []  # items asked for by key, those of one request together
+        self.streams = True  # False: it leaves them out everywhere
         self.read_local_on_refresh = True
         self.video_filters = {"resolution", "hdr", "dovi"}  # without "dovi": a Plex before 1.41.6
         self.episode_prefix: bool | None = None  # True/False: episodes filtered only with/without "episode."
@@ -107,8 +122,23 @@ class FakePlex:
     def set_movie(self, key: str, **values) -> None:
         """Plex' attributes duration (milliseconds), addedAt, viewCount and lastViewedAt, the last two for the
         token's account. Plex lists none of them without a value: None takes one away."""
-        assert set(values) <= {"duration", "addedAt", "viewCount", "lastViewedAt", "studio"}, values
+        assert set(values) <= {"duration", "addedAt", "updatedAt", "viewCount", "lastViewedAt", "studio"}, values
         self.items[key].update(values)
+
+    def set_versions(self, key: str, *versions: dict) -> None:
+        """New files for a movie, one version each: "resolution" as Plex names it, "audio", "subtitles" and "size" of
+        its file, see _part. "parts" has these for several files that play one after the other."""
+        file = self.items[key]["file"]
+        media = []
+        for version in versions:
+            values = {"resolution": "1080", **version}
+            resolution, parts = values.pop("resolution"), []
+            for part in values.pop("parts", [values]):
+                self.next_file += 1
+                parts.append(_part(self.next_file, file, **part))
+                file = f"{self.items[key]['file'].removesuffix('.mkv')} - {self.next_file}.mkv"
+            media.append({"id": self.next_file, **({"videoResolution": resolution} if resolution else {}), "Part": parts})
+        self.items[key]["versions"] = media
 
     def add_tag(self, kind: str, name: str) -> str:
         """A new actor, director or label. Each has an id of its own, also two people of the same name."""
@@ -412,7 +442,7 @@ class FakePlex:
             "title": item["title"], "year": item["year"], "addedAt": item["addedAt"], "updatedAt": item["updatedAt"],
             "thumb": self._thumb(item["ratingKey"]), "Guid": item["guids"],
             "guid": f"plex://movie/{item['ratingKey']}",
-            "Media": [{"videoResolution": item["video"]["resolution"], "Part": [{"file": item["file"]}]}],
+            "Media": self._media_json(item, details),
         }
         for name in ("duration", "addedAt", "viewCount", "lastViewedAt"):
             data.pop(name, None)
@@ -430,6 +460,15 @@ class FakePlex:
         if details:
             data["Field"] = self._fields(item)
         return data
+
+    def _media_json(self, item: dict, details: bool) -> list[dict]:
+        """The versions of a movie, with their streams only in its details."""
+        number = int(item["ratingKey"])
+        versions = item.get("versions") or [{"id": number, "videoResolution": item["video"]["resolution"],
+                                             "Part": [_part(number, item["file"])]}]
+        return [{**version, "Part": [
+            {name: value for name, value in part.items() if name != "Stream" or value and details and self.streams}
+            for part in version["Part"]]} for version in versions]
 
     def _show_json(self, item: dict, details: bool = False) -> dict:
         data = {
@@ -595,17 +634,21 @@ class FakePlex:
                         obj["locked"].add(field)
             return Response(status_code=200)
 
-        @app.get("/library/metadata/{key}")
-        async def metadata(key: str):
+        def details(key: str) -> dict | None:
             if key in plex.items:
                 item = plex.items[key]
-                body = plex._movie_json(item, True) if item["type"] == "movie" else plex._show_json(item, True)
-                return container(Metadata=[body])
+                return plex._movie_json(item, True) if item["type"] == "movie" else plex._show_json(item, True)
             if key in plex.seasons:
-                return container(Metadata=[plex._season_json(key, True)])
-            if key in plex.collections:
-                return container(Metadata=[plex._collection_json(plex.collections[key])])
-            return Response(status_code=404)
+                return plex._season_json(key, True)
+            return plex._collection_json(plex.collections[key]) if key in plex.collections else None
+
+        @app.get("/library/metadata/{keys}")
+        async def metadata(keys: str, request: Request):
+            plex.details.append(keys.split(","))
+            left_out = request.query_params.get("excludeElements", "").split(",")
+            rows = [{name: value for name, value in row.items() if name not in left_out}
+                    for row in map(details, keys.split(",")) if row]
+            return container(size=len(rows), Metadata=rows) if rows else Response(status_code=404)
 
         @app.post("/library/metadata/{key}/posters")
         async def upload_poster(key: str, request: Request):

@@ -55,12 +55,16 @@ async def build(world) -> None:
     mediux.add_show_set("655", "Star Trek: The Next Generation", 1987, "bobaflett", [1, 2, 3, 4], popularity=9)
     mediux.add_show_set("655", "Star Trek: The Next Generation", 1987, "mikenobbs", [1, 2, 3, 4, 5, 6, 7], popularity=4)
 
-    plex.add_movie("The Grinch", 2018, "360920")  # also in the FlixPatrol TOP 10
-    dune = plex.add_movie("Dune", 2021, "438631")
+    grinch = plex.add_movie("The Grinch", 2018, "360920")  # also in the FlixPatrol TOP 10
+    plex.set_versions(grinch, {"resolution": "576", "audio": [None], "subtitles": ["eng"]})
+    dune = plex.add_movie("Dune", 2021, "438631")  # German audio and English subtitles, but on different versions
+    plex.set_versions(dune, {"resolution": "4k", "subtitles": ["eng", "ger"]}, {"audio": ["ger"], "subtitles": ["ger"]})
     mediux.add_movie_set("438631", "Dune", 2021, "willtong93", popularity=50)
     arrival = plex.add_movie("Arrival", 2016, "329865")
+    plex.set_versions(arrival, {"resolution": "720", "audio": ["ger", "eng"], "subtitles": ["ger"]})
     (world.media / "movies" / "Arrival (2016)" / "poster.jpg").write_bytes(poster_for("arrival-own", "OWN"))
     lotr = plex.add_movie("Der Herr der Ringe: Die Gefährten", 2001, "120")
+    plex.set_versions(lotr, {"resolution": "4k", "audio": [{"languageTag": "de-DE"}, "eng"], "subtitles": ["eng"]})
     mediux.add_collection_set("119", "Der Herr der Ringe", "bobaflett",
                               [("120", "The Fellowship of the Ring", 2001), ("121", "The Two Towers", 2002)])
     lotr_item = tpdb.add_item("The Lord of the Rings: The Fellowship of the Ring", 2001, "movie")
@@ -78,9 +82,12 @@ async def build(world) -> None:
     _ = bear_set, arrival
 
     # New titles after the first sync
-    plex.add_movie("Dune: Part Two", 2024, "693134")
+    part_two = plex.add_movie("Dune: Part Two", 2024, "693134")
+    plex.set_versions(part_two, {"resolution": "4k", "subtitles": ["eng"]},
+                      {"audio": ["ger", "eng"], "subtitles": ["ger", "eng"]})
     mediux.add_movie_set("693134", "Dune: Part Two", 2024, "willtong93", popularity=60)
-    plex.add_movie("Oppenheimer", 2023, "872585")  # several designers, none preferred: under Review
+    oppenheimer = plex.add_movie("Oppenheimer", 2023, "872585")  # several designers, none preferred: under Review
+    plex.set_versions(oppenheimer, {"resolution": "4k", "audio": ["eng", "fre"], "subtitles": ["eng"]})
     for designer, likes in (("olivier_pons", 40), ("mikenobbs", 22), ("bobaflett", 18), ("chrisdc", 12),
                             ("zarox", 9), ("fwlolx", 6), ("rami_designs", 3)):
         mediux.add_movie_set("872585", "Oppenheimer", 2023, designer, popularity=likes)

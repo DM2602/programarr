@@ -1,6 +1,8 @@
 """Plex Media Server client (JSON API)."""
 from __future__ import annotations
 
+import hashlib
+import json
 import re
 from collections.abc import AsyncIterator
 from datetime import datetime
@@ -11,6 +13,7 @@ import httpx
 
 from . import http, settings
 from .config import APP_NAME, VERSION
+from .languages import code_of
 
 TYPE_MOVIE = 1
 TYPE_SHOW = 2
@@ -19,6 +22,7 @@ TYPE_EPISODE = 4
 TYPE_COLLECTION = 18
 
 MOVIE_PAGE = 500  # movies per request when reading their runtime and plays
+NOT_FILES = "Genre,Country,Guid,Rating,Collection,Director,Writer,Role,Producer,Similar"  # not needed with files
 
 # Collection order in Plex' advanced settings
 COLLECTION_SORT = {"release": 0, "alpha": 1, "custom": 2}
@@ -36,6 +40,23 @@ class PlexError(Exception):
         self.status = status
 
 
+RESOLUTIONS = {"8k": "8K", "4k": "4K", "1440": "1440p", "1080": "1080p", "720": "720p", "sd": "SD"}
+AUDIO, SUBTITLES = 2, 3  # Plex' types of streams
+
+
+class Tracks(NamedTuple):
+    """The audio or subtitle streams of a version."""
+    languages: tuple[str, ...]  # codes of app/languages.py, each once, in the order of the streams
+    unknown: bool  # there are streams without a language, or Plex does not know the streams
+
+
+class Version(NamedTuple):
+    """One version of a movie: a file, or several that play one after the other."""
+    resolution: str | None  # a key of RESOLUTIONS
+    audio: Tracks | None = None  # None as long as the streams are not read, a listing has none
+    subtitles: Tracks | None = None
+
+
 class MovieState(NamedTuple):
     """What Plex lists about a movie; None where it has no value. Plays are those of the token's account."""
     runtime: int | None  # milliseconds
@@ -44,6 +65,8 @@ class MovieState(NamedTuple):
     played_at: int | None  # last play, also of a movie that was only started
     studios: frozenset[str] = frozenset()  # one, unless several copies differ
     credits: frozenset[str] = frozenset()  # "actor", "director": Plex names someone. A listing has only the first few
+    versions: tuple[Version, ...] = ()
+    stamp: str = ""  # another one after a file was added, replaced or removed
 
 
 class Plex:
@@ -73,7 +96,8 @@ class Plex:
         )
 
     async def _request(self, method: str, path: str, params: dict | None = None, timeout: float = 60.0,
-                       content: bytes | None = None, content_type: str | None = None) -> httpx.Response:
+                       content: bytes | None = None, content_type: str | None = None,
+                       shown: str | None = None) -> httpx.Response:
         if not self.configured:
             raise PlexError("Plex is not set up yet (Settings › Plex)")
         headers = {"Content-Type": content_type} if content_type else None
@@ -90,21 +114,22 @@ class Plex:
         if response.status_code == 401:
             raise PlexError("Plex rejects the token (401)")
         if response.status_code == 404:
-            raise PlexError(f"Plex cannot find {path} (404)", 404)
+            raise PlexError(f"Plex cannot find {shown or path} (404)", 404)
         if response.status_code >= 400:
-            raise PlexError(f"Plex returned {response.status_code} for {path}", response.status_code)
+            raise PlexError(f"Plex returned {response.status_code} for {shown or path}", response.status_code)
         return response
 
-    async def _get(self, path: str, params: dict | None = None, timeout: float = 60.0) -> dict:
-        response = await self._request("GET", path, params, timeout)
+    async def _get(self, path: str, params: dict | None = None, timeout: float = 60.0, shown: str | None = None) -> dict:
+        """shown: what error messages say in place of the path."""
+        response = await self._request("GET", path, params, timeout, shown=shown)
         try:
             data = response.json()
         except ValueError as exc:
-            raise PlexError(f"Unexpected response from Plex for {path}") from exc
+            raise PlexError(f"Unexpected response from Plex for {shown or path}") from exc
         # Plex wraps every answer in a MediaContainer: anything else (a proxy's page) is no empty library.
         container = data.get("MediaContainer") if isinstance(data, dict) else None
         if not isinstance(container, dict):
-            raise PlexError(f"Unexpected response from Plex for {path}")
+            raise PlexError(f"Unexpected response from Plex for {shown or path}")
         return container
 
     async def _pages(self, path: str, params: dict, size: int) -> AsyncIterator[list[dict]]:
@@ -222,6 +247,17 @@ class Plex:
         data = await self._get(f"/library/metadata/{rating_key}", {"includeGuids": 1})
         meta = data.get("Metadata", [])
         return meta[0] if meta else None
+
+    async def movie_versions(self, rating_keys: list[str]) -> dict[str, tuple[Version, ...]]:
+        """The versions of several movies with their streams, by rating key. A movie Plex does not return is missing.
+        Without skipRefresh Plex would look at every file again first."""
+        shown = f"the files of {len(rating_keys)} movie{'s' if len(rating_keys) != 1 else ''}"
+        data = await self._get(f"/library/metadata/{','.join(rating_keys)}", {
+            "skipRefresh": 1, "excludeElements": NOT_FILES, "excludeFields": "summary,tagline"}, 120.0, shown)
+        rows = data.get("Metadata")
+        if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
+            raise PlexError(f"Unexpected response from Plex for {shown}")
+        return {str(meta.get("ratingKey")): versions_of(meta) for meta in rows}
 
     async def all_leaves(self, show_key: str) -> list[dict]:
         data = await self._get(f"/library/metadata/{show_key}/allLeaves", timeout=120.0)
@@ -474,7 +510,54 @@ def movie_state(meta: dict) -> MovieState:
     return MovieState(
         _count(meta.get("duration")) or None, _moment(meta.get("addedAt")), plays, played_at,
         studios=frozenset(filter(None, [str(meta.get("studio") or "").strip()])),
-        credits=frozenset(field for field, element in (("actor", "Role"), ("director", "Director")) if meta.get(element)))
+        credits=frozenset(field for field, element in (("actor", "Role"), ("director", "Director")) if meta.get(element)),
+        versions=versions_of(meta), stamp=_stamp(meta))
+
+
+def _rows(entry: dict, name: str) -> list[dict]:
+    rows = entry.get(name)
+    return [row for row in rows if isinstance(row, dict)] if isinstance(rows, list) else []
+
+
+def versions_of(meta: dict) -> tuple[Version, ...]:
+    """The versions of a movie, in Plex' order. Streams are only in the details of a movie, not in a listing."""
+    versions = []
+    for media in _rows(meta, "Media"):
+        parts = [_rows(part, "Stream") for part in _rows(media, "Part")]
+        audio, subtitles = (_tracks(parts, kind) if any(parts) else None for kind in (AUDIO, SUBTITLES))
+        versions.append(Version(_resolution(media), audio, subtitles))
+    return tuple(versions)
+
+
+def _tracks(parts: list[list[dict]], kind: int) -> Tracks:
+    """A language counts for a version if each of its parts has it."""
+    found = [[code_of(stream.get("languageTag")) or code_of(stream.get("languageCode")) or code_of(stream.get("language"))
+              for stream in streams if _count(stream.get("streamType")) == kind] for streams in parts]
+    languages = tuple(code for code in dict.fromkeys(found[0]) if code and all(code in codes for codes in found))
+    return Tracks(languages, any(None in codes for codes in found) or not all(parts))
+
+
+# Resolution, its least number of lines, and the width and height it has to be above. One of the two is enough, since
+# most movies are cropped at the top and bottom, and some at the sides.
+_SIZES = (("8k", 4320, 4096, 2304), ("4k", 2160, 2560, 1440), ("1440", 1440, 2048, 1088),
+          ("1080", 1080, 1280, 720), ("720", 720, 1024, 576), ("sd", 1, 0, 0))
+
+
+def _resolution(media: dict) -> str | None:
+    """Plex names it "4k", "1080", "720", "576", "480" or "sd". Without a name the size decides."""
+    name = str(media.get("videoResolution") or "").strip().lower().removesuffix("p")
+    if name in RESOLUTIONS:
+        return name
+    lines, width, height = (_count(value) or 0 for value in (name, media.get("width"), media.get("height")))
+    return next((key for key, least, wide, high in _SIZES
+                 if (lines >= least if lines else width > wide or height > high)), None)
+
+
+def _stamp(meta: dict) -> str:
+    files = [[media.get("id"), media.get("videoResolution"),
+              [[part.get(name) for name in ("id", "key", "size", "file")] for part in _rows(media, "Part")]]
+             for media in _rows(meta, "Media")]
+    return hashlib.sha1(json.dumps([meta.get("updatedAt"), files]).encode()).hexdigest() if files else ""
 
 
 def locked_fields(meta: dict) -> list[str]:

@@ -1357,6 +1357,63 @@ def run_browser(world, keep: bool, shots: Path | None) -> int:
         assert world.plex.find_collection("People") is None
         steps.ok("Saved and opened again, a dry run sorts by director, actor and label", page)
 
+        # 42h
+        goto(page, "/flows")
+        page.click("[data-action=new-flow]")
+        page.fill("[role=dialog] input", "Dubbed")
+        page.click("[role=dialog] button[type=submit]")
+        page.wait_for_url(re.compile(r".*/flows/\d+$"))
+        dubbed = page.url.removeprefix(BASE)
+        add_node("plex_library1", "source", library="1")
+        add_node("plex_file1", "filter", "plex_library1", "out", audio="German")
+        page.click("[data-node=plex_file1]")
+        panel = page.locator("[data-panel=plex_file1]")
+        assert "One version of a movie has to meet all criteria." in panel.locator("[data-hint]").inner_text()
+        subtitles = panel.get_by_role("combobox", name="Subtitle language")
+        subtitles.fill("xy")
+        subtitles.press("Enter")
+        panel.locator(".node-problems", has_text="Subtitle language: unknown language xy").wait_for()
+        subtitles.press("Backspace")
+        subtitles.fill("eng")
+        subtitles.press("Enter")
+        page.click("[data-action=add-rule]")
+        second = panel.locator("[data-rule=r2]")
+        for name in ("1080p", "4K"):
+            second.get_by_role("button", name=name, exact=True).click()
+        page.click("[data-action=close-panel]")
+        add_node("collection1", "output", "plex_file1", library="1", name="Dubbed")
+        page.wait_for_selector("[data-checks=ok]")
+        page.click("[data-action=save]")
+        page.wait_for_selector("[data-action=save]:disabled")
+        goto(page, dubbed)
+        page.click("[data-node=plex_file1]")
+        assert panel.locator("[data-token]").all_inner_texts() == ["German (de)", "English (eng)"]
+        assert second.locator("[aria-pressed=true]").all_inner_texts() == ["4K", "1080p"]
+        assert [panel.get_by_role("textbox", name=f"Name of output {n}").get_attribute("placeholder") for n in (1, 2)] == [
+            "German audio, English subtitles", "4K or 1080p"]
+        steps.ok("Plex file filter: languages by name or code, saved and opened again", page)
+        page.click("[data-action=close-panel]")
+        world.router.log.clear()
+        page.click("[data-action=dry-run]")
+        page.wait_for_url(re.compile(r".*/flows/runs/\d+$"))
+        page.wait_for_selector(".output-card [data-output=collection1]")
+        assert page.inner_text(".output-card [data-outcome=added]").strip() == "2 to add"
+        shown = {row.get_attribute("data-title"): row.locator("p > span > span").all_inner_texts()[1].removeprefix("Plex file: ")
+                 for row in page.locator(".flow-title").all()}
+        both, sharp = "German audio, English subtitles", "4K or 1080p"
+        assert shown == {
+            "Dune: Part Two": f"{both} (Version 2 of 2: 1080p · German audio · English subtitles)",
+            "The Lord of the Rings: The Fellowship of the Ring": f"{both} (4K · German audio · English subtitles)",
+            "Dune": f"{sharp} (Version 1: 4K · no German audio · English subtitles, "
+                    "Version 2: 1080p · German audio · no English subtitles, Version 1 of 2: 4K)",
+            "Oppenheimer": f"{sharp} (4K · no German audio · English subtitles, 4K)",
+            "Arrival": "No match (720p · German audio · no English subtitles, 720p)",
+            "The Grinch": "No match (SD · audio language unknown · English subtitles, SD)"}, shown
+        assert ".mkv" not in page.content()
+        assert world.router.log and all(entry.startswith("GET ") for entry in world.router.log), world.router.log
+        assert world.plex.find_collection("Dubbed") is None
+        steps.ok("A dry run shows which version has German audio and English subtitles", page)
+
         # 43
         visited: set[str] = set()
         for path in MAIN_PAGES:
