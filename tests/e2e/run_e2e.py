@@ -1110,7 +1110,8 @@ def run_browser(world, keep: bool, shots: Path | None) -> int:
         page.click("[data-add-menu=source]")
         page.wait_for_selector(".add-menu [data-add=letterboxd]")
         assert [node.get_attribute("data-add") for node in page.locator(".add-menu [data-add]").all()] == [
-            "flixpatrol", "imdb", "letterboxd", "mdblist", "tautulli", "tmdb", "tracearr", "trakt", "awards", "plex_library"]
+            "flixpatrol", "imdb", "letterboxd", "mdblist", "plex_watchlist", "tautulli", "tmdb", "tracearr", "trakt", "awards",
+            "plex_library"]
         steps.ok("Sources for a flow", page)
         page.click(".add-menu [data-add=tautulli]")
         panel = page.locator("[data-panel=tautulli1]")
@@ -1413,6 +1414,51 @@ def run_browser(world, keep: bool, shots: Path | None) -> int:
         assert world.router.log and all(entry.startswith("GET ") for entry in world.router.log), world.router.log
         assert world.plex.find_collection("Dubbed") is None
         steps.ok("A dry run shows which version has German audio and English subtitles", page)
+
+        # 42i
+        goto(page, "/lists")
+        form.locator("button:has-text('Plex Watchlist')").click()
+        form.get_by_text("Newest first. Watchlist: account of the Plex token under Settings › Plex.").wait_for()
+        mixed = ["Guarding Stars", "Black Doves", "How to Make a Killing", "Lupin", "The Grinch"]
+        assert preview("plex_watchlist") == mixed
+        link = page.locator(".entry .source-link").first
+        assert (link.inner_text().strip(), link.get_attribute("href")) == ("Plex", "https://watch.plex.tv/movie/guarding-stars")
+        assert page.locator(".entry", has=page.locator("a:has-text('In Plex')")).count() == 1  # The Grinch
+        page.get_by_text("Left out: 1 entry other than movies and shows").wait_for()
+        steps.ok("Plex Watchlist: movies and shows, newest first, also those not in Plex", page)
+        goto(page, "/flows")
+        page.click("[data-action=new-flow]")
+        page.fill("[role=dialog] input", "Watchlist")
+        page.click("[role=dialog] button[type=submit]")
+        page.wait_for_url(re.compile(r".*/flows/\d+$"))
+        wanted = page.url.removeprefix(BASE)
+        add_node("plex_watchlist1", "source", limit="50")
+        add_node("type1", "filter", "plex_watchlist1", "out")
+        add_node("radarr1", "output", "type1", "movie", quality_profile="1", root_folder="/data/movies")
+        add_node("sonarr1", "output", "type1", "show", quality_profile="4", root_folder="/data/tv")
+        page.wait_for_selector("[data-checks=ok]")
+        page.click("[data-action=save]")
+        page.wait_for_selector("[data-action=save]:disabled")
+        goto(page, wanted)
+        page.click("[data-node=plex_watchlist1]")
+        assert page.locator("[data-panel=plex_watchlist1] [data-field=limit]").input_value() == "50"
+        page.click("[data-action=close-panel]")
+        for arr in (world.radarr, world.sonarr):  # as if no run before had added them
+            arr.titles[:] = [title for title in arr.titles if title["title"] not in mixed[:4]]
+        before = world.radarr.writes, world.sonarr.writes, len(world.radarr.titles), len(world.sonarr.titles)
+        world.router.log.clear()
+        page.click("[data-action=dry-run]")
+        page.wait_for_url(re.compile(r".*/flows/runs/\d+$"))
+        page.wait_for_selector(".output-card [data-output=radarr1]")
+        page.wait_for_selector(".output-card [data-output=sonarr1]")
+        shown = {row.get_attribute("data-title"): " ".join(row.locator("li[data-outcome]").inner_text().split())
+                 for row in page.locator(".flow-title").all()}
+        movie, show = "Would add Radarr HD-1080p, /data/movies", "Would add Sonarr Ultra-HD, /data/tv"
+        assert shown == dict(zip(mixed, [movie, show, movie, show, "Already exists Radarr In Plex"])), shown
+        asked = [entry for entry in world.router.log if "discover.provider.plex.tv" in entry]
+        assert asked and all(entry.startswith("GET ") for entry in world.router.log), world.router.log
+        assert before == (world.radarr.writes, world.sonarr.writes, len(world.radarr.titles), len(world.sonarr.titles))
+        steps.ok("A dry run sends the Watchlist's movies to Radarr and its shows to Sonarr", page)
 
         # 43
         visited: set[str] = set()

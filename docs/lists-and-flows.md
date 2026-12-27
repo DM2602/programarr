@@ -18,6 +18,7 @@ library**.
 | **IMDb** | Top 250, most popular, public lists and watchlists, advanced searches, keywords |
 | **Letterboxd** | Popular and highest rated films, public lists, and a member's watchlist, recently watched, watched, and liked films |
 | **MDBList** | Your lists and public ones |
+| **Plex Watchlist** | The movies and shows on the Watchlist of your Plex account |
 | **Tautulli**, **Tracearr** | What most people watched on your server, and what was watched most |
 | **TMDB** | Charts |
 | **Trakt** | Charts and lists |
@@ -57,6 +58,23 @@ library**.
 - The order of the list is kept. The list position filter ranks movies and shows separately in mixed lists.
 - Ratings come in batches of up to 100 titles. Where MDBList wants single requests, each refresh stops at 150
   titles and the next one goes on, within the quota of your account.
+
+</details>
+
+<details>
+<summary><b>Plex Watchlist</b></summary>
+
+- It is the Watchlist of the account whose token is under **Settings › Plex**, newest title first. Those of friends
+  or other users cannot be read.
+- Plex keeps it online at `discover.provider.plex.tv`. Titles that are not in your library are included, and your
+  server does not have to run. Programarr sends the token only there and to your server, and never changes the
+  Watchlist.
+- To send movies to Radarr and shows to Sonarr, connect it to the filter **Movie or show**. Other entries are left
+  out.
+- If Plex denies access, the token may have expired. Enter a new one of the server's owner.
+- If the list ends early or changes while it is read, the result counts as incomplete, and **Mirror** removes
+  nothing. An empty Watchlist is a complete one, so **Mirror** then removes everything.
+- Where title and year are not enough, Programarr asks Plex once for the IDs of the title.
 
 </details>
 

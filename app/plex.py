@@ -69,6 +69,16 @@ class MovieState(NamedTuple):
     stamp: str = ""  # another one after a file was added, replaced or removed
 
 
+def client_headers(token: str) -> dict[str, str]:
+    return {
+        "Accept": "application/json",
+        "X-Plex-Token": token,
+        "X-Plex-Product": APP_NAME,
+        "X-Plex-Version": VERSION,
+        "X-Plex-Client-Identifier": "programarr",
+    }
+
+
 class Plex:
     def __init__(self, url: str, token: str):
         self.url = (url or "").strip().rstrip("/")
@@ -83,17 +93,8 @@ class Plex:
         return bool(self.url and self.token)
 
     def _client(self, timeout: float = 60.0) -> httpx.AsyncClient:
-        return http.client(
-            timeout=timeout,
-            origin=self.url,  # the token goes nowhere else, not even by redirect
-            headers={
-                "Accept": "application/json",
-                "X-Plex-Token": self.token,
-                "X-Plex-Product": APP_NAME,
-                "X-Plex-Version": VERSION,
-                "X-Plex-Client-Identifier": "programarr",
-            },
-        )
+        # origin: the token goes nowhere else, not even by redirect
+        return http.client(timeout=timeout, origin=self.url, headers=client_headers(self.token))
 
     async def _request(self, method: str, path: str, params: dict | None = None, timeout: float = 60.0,
                        content: bytes | None = None, content_type: str | None = None,

@@ -102,6 +102,7 @@ function libraryBehind(nodeId: string, nodes: StepNode[], edges: Edge[], types: 
 }
 
 function settingsLink(message: string): string | null {
+  if (message.includes("Settings › Plex")) return "/settings/plex";
   if (message.includes("Settings › Services")) return "/settings/services";
   if (message.includes("Settings › Lists")) return "/settings/lists";
   if (message.includes("Settings › Sources")) return "/settings/sources";
