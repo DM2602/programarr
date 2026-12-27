@@ -448,6 +448,44 @@ async def test_answers_that_lack_something(movies, monkeypatch):  # noqa: F811
     assert notes.startswith("Filme: audio and subtitles of 1 movie not read from Plex | ")
 
 
+async def test_a_row_that_is_none_of_the_movies_asked_for_is_left_aside(movies, monkeypatch):  # noqa: F811
+    anna, bert = (add(movies, title, number) for number, title in enumerate(("Anna", "Bert"), 1))
+    movies.plex.set_versions(bert, {"audio": ["ger"]})
+    await library.sync()
+    complete = Plex.movie_versions
+
+    async def unkeyed(self, wanted):  # Anna's row comes without a rating key, and without streams
+        found = await complete(self, wanted)
+        found["None"] = tuple(version._replace(audio=None, subtitles=None) for version in found.pop(anna))
+        return found
+
+    monkeypatch.setattr(Plex, "movie_versions", unkeyed)
+    result = await run(flow([{"audio": ["de"]}]))
+    assert result["outcome"] == "partial"
+    assert trace(result["run"], "f1") == {"Anna": (None, NOT_READ), "Bert": ("r1", "1080p · German audio")}
+
+
+async def test_the_reason_given_is_that_of_the_movies_asked_for(movies, monkeypatch):  # noqa: F811
+    anna, bert, cora = (add(movies, title, number) for number, title in enumerate(("Anna", "Bert", "Cora"), 1))
+    await library.sync()
+    server = Plex.from_settings()
+    reader = plex_versions.Reader({key: state async for page in server.movie_states("1") for key, state in page.items()})
+    complete = Plex.movie_versions
+
+    async def answers(self, wanted):
+        if anna in wanted:
+            raise PlexError("Plex returned 500", 500)
+        return await complete(self, wanted)
+
+    monkeypatch.setattr(Plex, "movie_versions", answers)
+    assert await reader.read([anna]) == {} and reader.error == "Plex returned 500"
+    movies.plex.streams = False
+    assert await reader.read([bert]) == {} and reader.error == plex_versions.NO_STREAMS
+    assert await reader.read([anna]) == {} and reader.error == "Plex returned 500"
+    movies.plex.streams = True
+    assert list(await reader.read([cora])) == [cora] and reader.error is None
+
+
 async def test_what_an_answer_without_streams_means(movies):  # noqa: F811
     keys = {title: add(movies, title, number) for number, title in enumerate(("Anna", "Bert"), 1)}
     for key in keys.values():

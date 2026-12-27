@@ -19,6 +19,9 @@ class FakeWatchlist:
         self.guids: dict[str, list[str]] = {}  # key -> its IDs, e.g. tmdb://1001
         self.names_ids = False  # whether the list itself has the IDs: not known of the real one
         self.max_page = 100  # bigger pages are refused
+        self.gives = 100  # titles in a page at most, whatever is asked for
+        self.counts = True  # whether a page names how many titles there are in all
+        self.ignores_start = False  # every page is the first one
         self.answers: dict[int | str, Response] = {}  # in place of the page from this position or the details of a key
         self.on_page: Callable[[int], object] = lambda start: None  # called before each page, to change the list
         self.requests: list[dict] = []
@@ -56,13 +59,14 @@ class FakeWatchlist:
             if size > fake.max_page:
                 return refuse(400, "Invalid value provided for x-plex-container-size")
             fake.on_page(start)
+            start = 0 if fake.ignores_start else start
             if start in fake.answers:
                 return fake.answers[start]
             assert query.get("sort") == "watchlistedAt:desc"
             rows = [{**row, **(fake._guids(row["ratingKey"]) if fake.names_ids and "includeGuids" in query else {})}
-                    for row in fake.titles[start:start + size]]
+                    for row in fake.titles[start:start + min(size, fake.gives)]]
             container = {"identifier": "tv.plex.provider.discover", "librarySectionID": "watchlist", "offset": start,
-                         "size": len(rows), "totalSize": len(fake.titles)}
+                         "size": len(rows), **({"totalSize": len(fake.titles)} if fake.counts else {})}
             return {"MediaContainer": {**container, **({"Metadata": rows} if rows else {})}}
 
         @app.get("/library/metadata/{key}")

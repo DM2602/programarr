@@ -755,7 +755,10 @@ class PlexMetadataFilter(PlexLibraryFilter):
 
     def clean_rule(self, rule: dict) -> dict:
         clean = super().clean_rule(rule)
-        clean["studios"] = [{**value, "id": studio_id(value["name"])} for value in clean["studios"]]
+        studios: dict[str, dict] = {}  # each once, by the ID that counts
+        for value in clean["studios"]:
+            studios.setdefault(studio_id(value["name"]), {**value, "id": studio_id(value["name"])})
+        clean["studios"] = list(studios.values())
         if clean["kind"] == "studio" and clean["mode"] == "all" and len(clean["studios"]) > 1:
             raise ConfigError("Studios: a movie has only one, choose Any of")
         return clean

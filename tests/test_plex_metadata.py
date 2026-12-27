@@ -217,6 +217,8 @@ def test_settings_of_a_rule(world):
     several = FILTER.clean({"rules": [{"id": "match", **rule("actor", bo)}, {"id": "r2", **rule("studio", cy, mode="none")}]})
     assert [port.label for port in FILTER.ports_for(several)] == ["Actor Bo", "Not studio Cy", "No match"]
     assert several["rules"][1]["studios"] == [{"id": "cy", "name": "Cy", "note": None}]
+    twice = rule("studio", {"id": "a", "name": "Cy"}, {"id": "b", "name": "cy "}, mode="all")  # one studio
+    assert [value["id"] for value in FILTER.clean(twice)["rules"][0]["studios"]] == ["cy"]
     for wrong, message in ((rule("actor"), "Actors: add at least one"), (rule("writer", ana), "Filter by: select one"),
                            (rule("actor", ana, mode="only"), "Match: select one"),
                            (rule("studio", bo, cy, mode="all"), "Studios: a movie has only one, choose Any of"),
@@ -376,6 +378,31 @@ async def test_a_filter_that_plex_does_not_apply_takes_nothing_out(movies, kind)
     result = await engine.run(flow_id)
     assert result["outcome"] == "partial" and members() == ["Movie 2"]
     assert f"Plex ignores the {kind} filter" in " ".join(store.run_detail(result["run"])["notes"])
+
+
+async def test_a_label_saved_in_another_unicode_form_is_the_same_label(movies):  # noqa: F811
+    movies.plex.set_tags(add(movies, "Anna", 1), label=["\u00c9t\u00e9"])
+    add(movies, "Bert", 2)
+    await library.sync()
+    saved = tag(movies, "label", "\u00c9t\u00e9")
+    saved["name"] = unicodedata.normalize("NFD", saved["name"])
+    result = await run(flow([rule("label", saved, mode="none")]))
+    assert {title: port for title, (port, _) in trace(result["run"], "f1").items()} == {"Anna": "no_match", "Bert": "r1"}
+
+
+@pytest.mark.parametrize("role", [{"tag": "Ana Ru\u00edz"}, "Ana Ru\u00edz"])  # a tag without an ID, and no tag
+async def test_only_a_tag_with_the_id_is_the_person(movies, monkeypatch, role):  # noqa: F811
+    movies.plex.set_tags(add(movies, "Anna", 1), actor=["Ana Ru\u00edz"])
+    await library.sync()
+    complete = Plex.metadata
+
+    async def details(self, key):
+        return {**await complete(self, key), "Role": [role]}
+
+    monkeypatch.setattr(Plex, "metadata", details)
+    result = await run(flow([rule("actor", tag(movies, "actor", "Ana Ru\u00edz"))]))
+    assert result["outcome"] == "partial"
+    assert trace(result["run"], "f1") == {"Anna": (None, "Ana Ru\u00edz not found in Plex")}
 
 
 @pytest.mark.parametrize("first", [None, "4k"])

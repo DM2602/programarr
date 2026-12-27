@@ -1,7 +1,7 @@
 import { CheckIcon, XMarkIcon } from "@heroicons/react/20/solid";
 import { createContext, useContext, useEffect, useRef, useState, type KeyboardEvent } from "react";
 import type { Schemas } from "../../api/client";
-import { usePlexValues, type PlexValueKind } from "../../api/queries";
+import { usePlexLibraries, usePlexValues, type PlexValueKind } from "../../api/queries";
 import { Spinner } from "../../components/ui";
 import { useDebounced } from "../../lib/useDebounced";
 import type { NodeField } from "./common";
@@ -15,7 +15,10 @@ const nameOf = (value: Value) => (value.note ? `${value.name} (${value.note})` :
 
 /** Search the actors, directors, studios or labels of the connected Plex library and choose some. */
 export function ValueSearch({ id, field, value, onChange }: { id: string; field: NodeField; value: unknown; onChange: (value: unknown) => void }) {
-  const library = useContext(LibraryContext);
+  const connected = useContext(LibraryContext);
+  const libraries = usePlexLibraries(!!connected);
+  const shows = libraries.data?.libraries.some((row) => row.key === connected && row.type !== "movie");
+  const library = shows ? null : connected;
   const chosen = Array.isArray(value) ? (value as Value[]) : [];
   const [text, setText] = useState("");
   const [open, setOpen] = useState(false);

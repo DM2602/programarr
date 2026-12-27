@@ -306,10 +306,39 @@ async def test_a_short_list_need_not_name_its_total(numbered):
     numbered.watchlist.answers[0] = answer(rows[0], size=1)
     result, _, found = await read()
     assert titles(found) == ["Movie 1"] and result["incomplete"] is None
-    # A full page without a total: there may be more.
-    numbered.watchlist.answers[0] = answer(*rows[:2], size=2)
+
+
+@pytest.mark.parametrize("gives", [100, 3])  # full pages, and fewer titles than asked for
+async def test_a_list_whose_pages_name_no_total_is_read_to_its_end(numbered, monkeypatch, gives):
+    monkeypatch.setitem(plex_watchlist.QUERY, "X-Plex-Container-Size", 4)
+    numbered.watchlist.counts, numbered.watchlist.gives = False, gives
+    result, _, rows = await read()
+    assert titles(rows) == [f"Movie {number}" for number in range(1, 6)] and result["incomplete"] is None
+
+
+async def test_the_same_page_again_and_again_does_not_go_on_for_ever(numbered):
+    numbered.watchlist.counts, numbered.watchlist.ignores_start = False, True
+    result, _, rows = await read()
+    assert titles(rows) == ["Movie 1", "Movie 2"] and pages(numbered) == [(0, 2), (1, 2)]
+    assert result["incomplete"].startswith(f"Only 2 titles read: {plex_watchlist.UNEXPECTED}")
+
+
+@pytest.mark.parametrize("sent", [
+    answer(),  # neither the title nor that there is none
+    answer({"ratingKey": "a", "type": "movie", "title": "A", "Guid": ["tmdb://1002"]}, size=1),
+])
+async def test_details_that_make_no_sense_are_no_answer(lists, sent):
+    key = key_of(lists, "How to Make a Killing")
+    lists.watchlist.answers[key] = sent
     result, _, _ = await read()
-    assert result["message"] == plex_watchlist.UNEXPECTED
+    assert result["incomplete"] == plex_watchlist.UNEXPECTED
+    assert cache.get(f"plex:ids:{key}") is None  # asked again next time
+
+
+async def test_a_row_with_something_else_for_its_ids_ends_the_read(lists):
+    lists.watchlist.add("movie", "Odd", 2020, Guid=["tmdb://5"])
+    result, _, rows = await read()
+    assert "Odd" not in titles(rows) and f"titles read: {plex_watchlist.UNEXPECTED}" in result["incomplete"]
 
 
 @pytest.mark.parametrize(("sent", "reason"), [

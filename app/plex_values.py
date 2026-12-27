@@ -100,9 +100,10 @@ class Reader:
         if kind == "label":  # a label is its name: off every movie and back again, it has another id
             if self._labels is None:
                 self._labels = {label.name.casefold(): label.id for label in await available(self.plex, self.library, kind)}
-            if self._labels and value.name.casefold() not in self._labels:
+            name = clean_name(value.name).casefold()  # spelled as the list of labels is
+            if self._labels and name not in self._labels:
                 return Holders()  # no movie has it any more
-            key = self._labels.get(value.name.casefold(), "")  # none at all: this account may just not see them
+            key = self._labels.get(name, "")  # none at all: this account may just not see them
         rows = await self.plex.filtered(self.library, TYPE_MOVIE, {kind: key}) if key else []
         # In a library built anew an id can be someone else's, and Plex ignores filters it does not know.
         if not rows or not _shows(await self.plex.metadata(rows[0]["key"]) or {}, kind, value):
@@ -120,8 +121,9 @@ class Reader:
 
 
 def _shows(details: dict, kind: str, value: Value) -> bool:
-    """Whether a movie's details name the value."""
-    return any(fold(tag.get("tag")) == fold(value.name) and (kind == "label" or str(tag.get("id", value.id)) == value.id)
+    """Whether a movie's details name the value. A person only with their ID: two can have the same name."""
+    return any(isinstance(tag, dict) and fold(tag.get("tag")) == fold(value.name)
+               and (kind == "label" or str(tag.get("id")) == value.id)
                for tag in details.get(KINDS[kind].element) or [])
 
 

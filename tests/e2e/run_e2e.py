@@ -1285,6 +1285,14 @@ def run_browser(world, keep: bool, shots: Path | None) -> int:
         panel.get_by_text("Connect one Plex movie library").wait_for()  # nothing to search without one
         assert panel.get_by_role("combobox", name="Actors").is_disabled()
         page.click("[data-action=remove-node]")
+        add_node("plex_library1", "source", library="2")  # shows: nothing to search either
+        add_node("plex_metadata1", "filter", "plex_library1", "out")
+        page.click("[data-node=plex_metadata1]")
+        panel.get_by_text("Connect one Plex movie library").wait_for()
+        assert panel.get_by_role("combobox", name="Actors").is_disabled()
+        page.click("[data-action=remove-node]")
+        page.click("[data-node=plex_library1]")
+        page.click("[data-action=remove-node]")
         add_node("plex_library1", "source", library="1")
         add_node("plex_metadata1", "filter", "plex_library1", "out", kind="director")
         page.click("[data-node=plex_metadata1]")

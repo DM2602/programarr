@@ -71,11 +71,12 @@ async def _get(path: str, params: dict | None = None) -> tuple[list[dict], dict]
     raise SourceError(UNEXPECTED)
 
 
-async def _pages() -> AsyncIterator[tuple[list[dict], int, bool]]:
+async def _pages() -> AsyncIterator[tuple[list[dict], int | None, bool]]:
     """The Watchlist page by page, newest title first: the titles, how many Plex counts in all, and whether the list
     moved since the page before. A later page starts with the last title of the one before it. A title that came,
-    went or changed its place in between puts another one there."""
-    start, query, last = 0, QUERY, None
+    went or changed its place in between puts another one there. Plex need not count the titles: the list then ends
+    with a page that has nothing beyond that shared one."""
+    start, query, last, seen = 0, QUERY, None, set()
     while True:
         try:
             rows, container = await _get("/library/sections/watchlist/all", {**query, "X-Plex-Container-Start": start})
@@ -85,19 +86,26 @@ async def _pages() -> AsyncIterator[tuple[list[dict], int, bool]]:
             query = PLAIN
             continue
         total = int_or_none(container.get("totalSize"))
-        if total is None and container.get("size") == len(rows) < query["X-Plex-Container-Size"]:
-            total = start + len(rows)  # Plex need not count them all: a page that is not full is the last one
-        if total is None or total < len(rows):
-            raise SourceError(UNEXPECTED)  # also neither titles nor a number: that is no empty list
+        if total is None:
+            keys = {row["ratingKey"] for row in rows}
+            # Neither titles nor a number is no empty list. And a page of titles read before would never be the last.
+            if int_or_none(container.get("size")) != len(rows) or (len(rows) > 1 and keys <= seen):
+                raise SourceError(UNEXPECTED)
+            seen |= keys
+        elif total < len(rows):
+            raise SourceError(UNEXPECTED)
         shared = bool(rows) and rows[0]["ratingKey"] == last
         yield rows[shared:], total, last is not None and bool(rows) and not shared
-        if len(rows) <= (last is not None) or start + len(rows) >= total:
+        if len(rows) <= (last is not None) or (total is not None and start + len(rows) >= total):
             return
         start, last = start + len(rows) - 1, rows[-1]["ratingKey"]
 
 
 def _ids(item: dict) -> dict:
-    """The IDs Plex names for a title; a malformed one counts as missing."""
+    """The IDs Plex names for a title; a malformed one counts as missing. Anything but a list of them is no answer."""
+    guids = item.get("Guid") or []
+    if not (isinstance(guids, list) and all(isinstance(guid, dict) for guid in guids)):
+        raise SourceError(UNEXPECTED)
     return {name: value if name == "imdb" else int(value) for name, value in parse_guids(item).items()
             if value and _IDS[name].fullmatch(value)}
 
@@ -156,14 +164,15 @@ class PlexWatchlist(Adapter):
         entries: list[RawEntry] = []
         listed: set[str] = set()  # Plex' keys
         by_id: dict[tuple, RawEntry] = {}
-        total, others, unreadable, changed, trouble = None, 0, 0, False, None
+        total, others, unreadable, changed, trouble, started = None, 0, 0, False, None, False
         try:
             async for rows, count, moved in _pages():
-                jobs.progress(len(entries), min(count, limit))
+                started = True
+                jobs.progress(len(entries), limit if count is None else min(count, limit))
                 # A title again, other than the one two pages share, has moved past one that was not read.
                 again = any(row["ratingKey"] in listed for row in rows)
-                changed = changed or moved or again or total not in (None, count)
-                total = count
+                changed = changed or moved or again or (None not in (total, count) and total != count)
+                total = total if count is None else count
                 known = cache.get_many([_cached(row["ratingKey"]) for row in rows])
                 for row in rows:
                     if len(entries) == limit:
@@ -182,12 +191,13 @@ class PlexWatchlist(Adapter):
                 if len(entries) == limit:
                     break
         except SourceError as exc:
-            if total is None:
+            if not started:
                 raise
             trouble = str(exc)
-        if not trouble and len(entries) < limit and len(listed) < total:
+        if not trouble and total is not None and len(entries) < limit and len(listed) < total:
             trouble = "Plex listed no more"
-        notes = [f"Only {len(entries)} of {min(total, limit)} titles read: {trouble}"] if trouble else []
+        wanted = "" if total is None else f" of {min(total, limit)}"
+        notes = [f"Only {len(entries)}{wanted} titles read: {trouble}"] if trouble else []
         if changed:
             notes.append("The Watchlist changed while it was read")
         if unreadable:
@@ -205,7 +215,9 @@ class PlexWatchlist(Adapter):
         ids = cache.get(_cached(key))
         if ids is None:
             try:
-                rows, _ = await _get(f"/library/metadata/{key}")
+                rows, container = await _get(f"/library/metadata/{key}")
+                if not rows and int_or_none(container.get("size")) != 0:
+                    raise SourceError(UNEXPECTED)  # not kept as a title without IDs
             except Refused as exc:
                 if exc.status != 404:
                     raise

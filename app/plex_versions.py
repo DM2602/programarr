@@ -26,12 +26,12 @@ class Reader:
     def __init__(self, movies: dict[str, MovieState]):
         self.movies = movies  # as Plex lists them
         self.plex = Plex.from_settings()
-        self.error: str | None = None  # why movies are missing in an answer
+        self.error: str | None = None  # why movies are missing in the last answer
         self._read: dict[str, Versions] = {}
-        self._failed: set[str] = set()
+        self._failed: dict[str, str | None] = {}  # movies that are not asked for again, with the reason if known
 
     async def read(self, keys: Collection[str], doing: str = "Reading files") -> dict[str, Versions]:
-        """The versions by item key. Movies that Plex did not answer for are missing."""
+        """The versions by item key. Movies that Plex did not answer for are missing, and `error` says why."""
         self._load([key for key in keys if key not in self._read])
         todo = [key for key in keys if key not in self._read and key not in self._failed]
         for start in range(0, len(todo), BATCH):
@@ -40,18 +40,20 @@ class Reader:
             try:
                 found = await self._ask(batch)
             except PlexError as exc:
-                self.error = str(exc)
                 if exc.status is None:  # no usable answer at all: the next request would only wait as long
+                    self._failed.update(dict.fromkeys(todo[start:], str(exc)))
                     break
+                self._failed.update(dict.fromkeys(batch, str(exc)))
                 continue
             # Plex does not know the streams of a file it has not analyzed. An answer that names none for any movie
             # may as well leave them all out: those movies are not read.
+            why = None
             if not _names_streams(found):
-                if any(found.values()):
-                    self.error = self.error or NO_STREAMS
+                why = NO_STREAMS if any(found.values()) else None
                 found = {key: versions for key, versions in found.items() if not versions}
             self._keep({key: found[key] for key in batch if key in found})
-        self._failed.update(key for key in todo if key not in self._read)
+            self._failed.update({key: why for key in batch if key not in self._read})
+        self.error = next(filter(None, map(self._failed.get, keys)), None)
         return {key: self._read[key] for key in keys if key in self._read}
 
     async def _ask(self, batch: list[str]) -> dict[str, Versions]:
