@@ -539,9 +539,10 @@ def test_login_rate_limits_per_ip_and_globally(world, client, monkeypatch):
 
         # Concurrent requests cannot bypass the limit because failures are recorded before sleeping.
         auth.reset_rate_limit()
+        real_sleep = asyncio.sleep
 
         async def slow_sleep(_seconds):
-            await asyncio.sleep(0.05)
+            await real_sleep(0.05)
 
         monkeypatch.setattr(auth.asyncio, "sleep", slow_sleep)
 
@@ -552,7 +553,8 @@ def test_login_rate_limits_per_ip_and_globally(world, client, monkeypatch):
                                         return_exceptions=True)
 
         outcomes = asyncio.run(burst())
-        statuses = sorted(exc.status_code for exc in outcomes if isinstance(exc, HTTPException))
+        assert all(isinstance(exc, HTTPException) for exc in outcomes)
+        statuses = sorted(exc.status_code for exc in outcomes)
         assert statuses == [401] * auth.LOGIN_IP_LIMIT + [429] * 5
 
         # Global cap blocks new IPs after LOGIN_GLOBAL_LIMIT failures inside the window.
