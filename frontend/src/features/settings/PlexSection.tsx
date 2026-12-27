@@ -116,8 +116,8 @@ export function PlexSection({ view }: { view: View }) {
     <form onSubmit={submit} data-settings>
       <SettingsSection title="Plex server">
         <TextField form={form} name="plex_url" label="Address" hint="How this container reaches Plex, with port" placeholder="http://192.168.1.10:32400" type="url" />
-        <SecretField form={form} name="plex_token" label="Token" hint="Plex Web: a title › Get Info › View XML, X-Plex-Token in the address" />
-        <TestButton what="plex" label="Test connection" body={() => ({ value: typed(form, "plex_token"), extra: (form.get("plex_url") as string) || null })} />
+        <SecretField form={form} name="plex_token" urlKey="plex_url" label="Token" hint="Plex Web: a title › Get Info › View XML, X-Plex-Token in the address" />
+        <TestButton what="plex" label="Test connection" resetKey={`${String(form.get("plex_url") ?? "")}\0${String(form.get("plex_token") ?? "")}`} body={() => ({ value: typed(form, "plex_token"), extra: (form.get("plex_url") as string) || null })} />
       </SettingsSection>
       <Libraries view={view} />
       <SettingsSection title="Path mapping" description="Only needed when Plex and Programarr see the media folders under different paths.">

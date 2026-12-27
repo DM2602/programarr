@@ -297,7 +297,7 @@ def test_scheduler_due(world):
 
 def test_fresh_database_and_backup_before_upgrade(tmp_path, monkeypatch):
     database = db.Database(tmp_path / "programarr.db")
-    assert database.scalar("PRAGMA user_version") == db.SCHEMA_VERSION == 15
+    assert database.scalar("PRAGMA user_version") == db.SCHEMA_VERSION == 16
     database.close()
     # A file from version 1: copied before the migration, data kept, the list and flow tables added.
     path = tmp_path / "old.db"
@@ -430,9 +430,31 @@ def test_fresh_database_and_backup_before_upgrade(tmp_path, monkeypatch):
     conn.commit()
     conn.close()
     database = db.Database(path)
-    assert database.query("SELECT key, value FROM settings WHERE key LIKE 'mediux%'") == [
-        {"key": "mediux_site", "value": '"https://mediux.example"'}]
+    # v16 clears legacy overrides for fixed upstream URLs (including mediux_site).
+    assert database.query("SELECT key, value FROM settings WHERE key LIKE 'mediux%'") == []
     assert database.scalar("SELECT set_url FROM bindings") == "https://mediux.io/sets/41627"
+    database.close()
+    # A file from version 15: legacy overrides for fixed upstream URLs are removed on upgrade.
+    path = tmp_path / "v15.db"
+    conn = sqlite3.connect(path)
+    conn.executescript("".join(getattr(db, f"SCHEMA_V{n}") for n in range(1, 16)) + "\nPRAGMA user_version=15;")
+    conn.executemany("INSERT INTO settings (key, value) VALUES (?, ?)",
+                     [("mediux_api", '"https://evil.test"'), ("mediux_site", '"https://evil-site.test"'),
+                      ("tmdb_api", '"https://evil-tmdb.test"'), ("flixpatrol_base", '"https://evil-fp.test"'),
+                      ("plex_url", '"http://plex.local:32400"')])
+    conn.commit()
+    conn.close()
+    from app.posters.sources import mediux
+
+    database = db.init(path)
+    settings.reset_cache()
+    assert database.scalar("PRAGMA user_version") == db.SCHEMA_VERSION == 16
+    assert (tmp_path / "programarr-pre-v15.db").exists()
+    for key in settings.FIXED_URLS:
+        assert settings.get(key) == settings.DEFAULTS[key]
+    assert mediux._api() == "https://api.mediux.io"
+    assert mediux._site() == "https://mediux.io"
+    assert settings.get("plex_url") == "http://plex.local:32400"
     database.close()
     monkeypatch.setattr(db, "SCHEMA_VERSION", 1)
     with pytest.raises(RuntimeError, match="newer Programarr"):
