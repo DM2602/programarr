@@ -145,14 +145,14 @@ async def test_a_list_in_pages_keeps_its_order(numbered):
     result, run, rows = await read()
     assert titles(rows) == [f"Movie {number}" for number in range(1, 6)]
     assert [row["position"] for row in rows] == [1, 2, 3, 4, 5]
-    assert pages(numbered) == [(0, 2), (2, 2), (4, 2)]
+    assert pages(numbered) == [(0, 2), (1, 2), (2, 2), (3, 2)]  # each page starts with the last title of the one before
     assert result["outcome"] == "ok" and result["incomplete"] is None and run["notes"] == []
 
 
 async def test_the_cap_counts_titles_and_ends_the_reading(numbered):
     numbered.watchlist.titles[1]["type"] = "episode"
     result, _, rows = await read(limit=2)
-    assert titles(rows) == ["Movie 1", "Movie 3"] and pages(numbered) == [(0, 2), (2, 2)]
+    assert titles(rows) == ["Movie 1", "Movie 3"] and pages(numbered) == [(0, 2), (1, 2)]
     assert result["incomplete"] is None  # what was asked for is there
     assert runs.prepare("plex_watchlist", {}) == {"limit": 100}
     for wrong in (0, 1001):
@@ -193,22 +193,51 @@ async def test_a_list_that_changes_while_it_is_read_is_incomplete(numbered):
     assert result["incomplete"] == "; ".join(run["notes"])
 
     def removed(start: int) -> None:
-        if start == 2:  # Movie 3 moves to the first page
+        if start == 2:  # everything moves up by one
             del watchlist.titles[0]
 
     watchlist.titles[:], watchlist.on_page = before, removed
     result, run, rows = await read()
-    assert titles(rows) == ["Movie 1", "Movie 2", "Movie 4", "Movie 5"]
+    assert titles(rows) == [f"Movie {number}" for number in range(1, 6)]
     assert result["incomplete"] == "The Watchlist changed while it was read"
 
     def replaced(start: int) -> None:
-        if start == 2:
+        if start == 1:  # the same number of titles, one of them new and one gone
             watchlist.titles[:] = [{**before[0], "ratingKey": "new", "title": "Movie 0"}, *before[:2], *before[3:]]
 
     watchlist.titles[:], watchlist.on_page = before, replaced
     result, run, rows = await read()
     assert titles(rows) == ["Movie 1", "Movie 2", "Movie 4", "Movie 5"]
-    assert result["incomplete"] == "Only 4 of 5 titles read: Plex listed no more"
+    assert run["notes"] == ["Only 4 of 5 titles read: Plex listed no more", "The Watchlist changed while it was read"]
+
+
+@pytest.mark.parametrize(("origin", "target"), [
+    (2, 0),  # an unread title moves to the front: one that was read shows up again
+    (0, 4),  # a read title moves to the end: the next one slips past unread, and nothing shows up twice
+])
+async def test_a_reorder_takes_nothing_out_even_at_the_limit(numbered, origin, target):
+    flow = mirror(numbered, *(f"Movie {number}" for number in range(1, 6)))
+    flow["nodes"][0]["config"] = {"limit": 3}
+    await numbered.enable_libraries()
+    await library.sync()
+    flow_id = store.create("Watchlist", flow)
+    store.update(flow_id, dry_run=False)
+
+    def members() -> list[str]:
+        return numbered.plex.collection_titles(numbered.plex.find_collection("Watchlist")["ratingKey"])
+
+    await engine.run(flow_id)
+    assert members() == ["Movie 1", "Movie 2", "Movie 3"]
+
+    def reorder(start: int) -> None:
+        if start == 1:  # before the second page
+            rows = numbered.watchlist.titles
+            rows.insert(target, rows.pop(origin))
+
+    numbered.watchlist.on_page = reorder
+    result = await engine.run(flow_id)
+    assert set(members()) >= {"Movie 1", "Movie 2", "Movie 3"} and result["outcome"] == "partial"
+    assert "The Watchlist changed while it was read" in " ".join(store.run_detail(result["run"])["notes"])
 
 
 async def test_a_refused_page_size_is_lowered(lists):
@@ -216,13 +245,13 @@ async def test_a_refused_page_size_is_lowered(lists):
         lists.watchlist.add("movie", f"Movie {number}", 2020)
     lists.watchlist.max_page = 20
     result, _, rows = await read()
-    assert pages(lists) == [(0, 50), (0, 10), (10, 10), (20, 10)] and len(rows) == 24 and result["incomplete"] is None
+    assert pages(lists) == [(0, 50), (0, 10), (9, 10), (18, 10)] and len(rows) == 24 and result["incomplete"] is None
     assert ["includeGuids" in query for query in lists.watchlist.requests[:4]] == [True, False, False, False]
     lists.watchlist.max_page = 100
     lists.watchlist.requests.clear()
     lists.watchlist.answers[0] = answer(*lists.watchlist.titles[:20], size=20, totalSize=25)  # or Plex just sends fewer
     result, _, rows = await read()
-    assert pages(lists) == [(0, 50), (20, 50)] and len(rows) == 24 and result["incomplete"] is None
+    assert pages(lists) == [(0, 50), (19, 50)] and len(rows) == 24 and result["incomplete"] is None
     lists.watchlist.answers.clear()
     lists.watchlist.max_page = 5
     lists.watchlist.requests.clear()
@@ -290,7 +319,7 @@ async def test_a_short_list_need_not_name_its_total(numbered):
     (answer(size=0, totalSize=5), "Plex listed no more"),
 ])
 async def test_a_failure_on_page_two(numbered, sent, reason):
-    numbered.watchlist.answers[2] = sent
+    numbered.watchlist.answers[1] = sent
     result, run, rows = await read()
     assert titles(rows) == ["Movie 1", "Movie 2"] and result["outcome"] == "partial"
     assert run["notes"] == [f"Only 2 of 5 titles read: {reason}"] and result["incomplete"] == run["notes"][0]
@@ -301,8 +330,8 @@ async def test_a_failure_on_page_two(numbered, sent, reason):
 async def test_plex_does_not_answer(numbered, monkeypatch):
     forward = numbered.router.handle_async_request
 
-    async def cut(request: httpx.Request) -> httpx.Response:
-        if request.url.host == "discover.provider.plex.tv" and request.url.params["X-Plex-Container-Start"] == "2":
+    async def cut(request: httpx.Request) -> httpx.Response:  # the second page, at position 1
+        if request.url.host == "discover.provider.plex.tv" and request.url.params["X-Plex-Container-Start"] == "1":
             raise httpx.ReadTimeout("", request=request)
         return await forward(request)
 
@@ -429,13 +458,20 @@ async def test_a_partial_list_takes_nothing_out_of_a_collection(numbered):
     await engine.run(flow_id)
     assert members() == 5
     watchlist, everything = numbered.watchlist, list(numbered.watchlist.titles)
-    for broken, note in (({2: PlainTextResponse("", 502)}, "Only 2 of 5 titles read: The Plex Watchlist returned 502"),
+    for broken, note in (({1: PlainTextResponse("", 502)}, "Only 2 of 5 titles read: The Plex Watchlist returned 502"),
                          ({0: PlainTextResponse("", 401)}, DENIED), ({0: answer()}, plex_watchlist.UNEXPECTED)):
         watchlist.answers = broken
         result = await engine.run(flow_id)
         assert members() == 5 and f"Watchlist: nothing taken out, Plex Watchlist: {note}" in \
             store.run_detail(result["run"])["notes"]
     watchlist.answers = {}
+    for row in watchlist.titles:
+        del row["type"]  # rows that do not say what they are: not the same as a list of other things
+    result = await engine.run(flow_id)
+    assert members() == 5 and "Watchlist: nothing taken out, Plex Watchlist: 5 entries without a type or title" in \
+        store.run_detail(result["run"])["notes"]
+    for row in watchlist.titles:
+        row["type"] = "movie"
     del watchlist.titles[1:3]
     result = await engine.run(flow_id)
     assert result["outcome"] == "ok" and members() == 3

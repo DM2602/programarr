@@ -7,6 +7,7 @@ Filters send every title to exactly one port.
 from __future__ import annotations
 
 import re
+from collections import Counter
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from typing import Any, ClassVar, NamedTuple
@@ -47,6 +48,8 @@ class Title:
     in_plex: bool | None = None
     copies: tuple[PlexItem, ...] = ()  # where a Plex library source found it
     movie: MovieState | None = None  # only for the filters on a Plex library, which take no title without it
+    files: dict[str, tuple[Version, ...]] = field(default_factory=dict)  # the versions of each copy, likewise
+    picked: frozenset[str] = frozenset()  # the copies that met the filters so far, where they told copies apart
 
 
 def by_rank(titles: list[Title]) -> list[Title]:
@@ -180,6 +183,10 @@ class Filter(NodeType):
         """The ports a title goes to, and what the node saw (e.g. 'IMDb 7.4')."""
         raise NotImplementedError
 
+    def met_by(self, config: dict, title: Title, port: str) -> frozenset[str]:
+        """The copies of a title that brought it to the port, empty where all or none did."""
+        return frozenset()
+
 
 class RuleFilter(Filter):
     """One output per rule, plus No match. With a single rule the ports are Match and No match.
@@ -278,6 +285,15 @@ class RuleFilter(Filter):
                 break
         # Whether a title fits none or belongs to an earlier output is open as long as a rule is: it goes nowhere.
         return matched or ([] if undecided else ["no_match"]), ", ".join(details)
+
+    def met_by(self, config: dict, title: Title, port: str) -> frozenset[str]:
+        rule = next((rule for rule in config["rules"] if rule["id"] == port), None)
+        met = self.rule_copies(rule, title) if rule and len(title.copies) > 1 else frozenset()
+        return met if len(met) < len(title.copies) else frozenset()
+
+    def rule_copies(self, rule: dict, title: Title) -> frozenset[str]:
+        """The copies that meet a rule, of a filter that looks at each of them."""
+        return frozenset()
 
 
 RATINGS = {
@@ -754,6 +770,12 @@ class PlexMetadataFilter(PlexLibraryFilter):
         names = _some([value_name(value) for value in self.chosen(rule)], "and" if mode == "all" else "or")
         return f"Not {label.lower()} {names}" if mode == "none" else f"{label} {names}"
 
+    def rule_copies(self, rule: dict, title: Title) -> frozenset[str]:
+        """The copies with the most of the chosen values. For "none of", no copy of a title that fits has any."""
+        held = Counter(copy.key for _, holders in rule["found"] for copy in title.copies if copy.key in holders.keys)
+        most = max(held.values(), default=0)
+        return frozenset(key for key, count in held.items() if count == most)
+
     def rule_test(self, rule: dict, title: Title) -> tuple[bool | None, str]:
         kind, mode, movie = rule["kind"], rule["mode"], title.movie
         label, _, unknown = KINDS[kind]
@@ -847,6 +869,10 @@ class PlexFileFilter(PlexLibraryFilter):
                 else:
                     said.append(f"no {self._names(wanted, 'or')} {key}")
         return False if False in fits else None if None in fits else True, " · ".join(said)
+
+    def rule_copies(self, rule: dict, title: Title) -> frozenset[str]:
+        return frozenset(key for key, versions in title.files.items()
+                         if any(self._version_test(rule, version)[0] for version in versions))
 
     def rule_test(self, rule: dict, title: Title) -> tuple[bool | None, str]:
         versions = [self._version_test(rule, version) for version in title.movie.versions]

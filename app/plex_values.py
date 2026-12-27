@@ -20,6 +20,7 @@ LIST_AGE = 120  # seconds the values are kept while someone searches them; a run
 
 NOT_READ = "not read from Plex"
 NOT_FOUND = "not found in Plex"
+NOBODY = 999_999_999  # an ID that no actor, director or label has
 
 
 class Kind(NamedTuple):
@@ -76,6 +77,7 @@ class Reader:
         self.plex = Plex.from_settings()
         self._found: dict[tuple[str, Value], Holders] = {}
         self._labels: dict[str, str] | None = None  # name -> id
+        self._applied: dict[str, bool] = {}  # kind -> whether Plex applies its filter
         self._down: PlexError | None = None
 
     async def holders(self, kind: str, value: Value) -> Holders:
@@ -105,7 +107,16 @@ class Reader:
         # In a library built anew an id can be someone else's, and Plex ignores filters it does not know.
         if not rows or not _shows(await self.plex.metadata(rows[0]["key"]) or {}, kind, value):
             return Holders(problem=NOT_FOUND)
+        # A filter that Plex does not apply lists every movie, and the first of them may well have the value.
+        if 2 * len(rows) > len(self.movies) and not await self._applies(kind):
+            return Holders(problem=NOT_READ, error=f"Plex ignores the {kind} filter")
         return Holders(frozenset(row["key"] for row in rows))
+
+    async def _applies(self, kind: str) -> bool:
+        """Whether Plex lists nothing for a value that nobody has."""
+        if kind not in self._applied:
+            self._applied[kind] = not await self.plex.count(self.library, TYPE_MOVIE, {kind: NOBODY})
+        return self._applied[kind]
 
 
 def _shows(details: dict, kind: str, value: Value) -> bool:

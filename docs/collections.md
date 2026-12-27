@@ -20,6 +20,9 @@ library.
 | Name | Can contain `{list}`, `{month}`, and `{year}`. For awards, the year is that of the ceremony. |
 | **Sort title** | Places the collection in the library without changing its name, for example `01 - {list}`. It goes before the order under **Collections tab**. To get that order or Plex's own back, clear it and run the flow live. |
 
+If the library has a movie twice and a **Plex file** or **Plex metadata** filter tells the copies apart, the
+collection gets the copy that met the filter. **Append** keeps the copy it already has.
+
 Two shortcuts:
 
 - The **Plex library** source builds collections from what you already have, such as a genre, a decade, or the

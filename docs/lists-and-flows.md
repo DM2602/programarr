@@ -72,8 +72,9 @@ library**.
 - To send movies to Radarr and shows to Sonarr, connect it to the filter **Movie or show**. Other entries are left
   out.
 - If Plex denies access, the token may have expired. Enter a new one of the server's owner.
-- If the list ends early or changes while it is read, the result counts as incomplete, and **Mirror** removes
-  nothing. An empty Watchlist is a complete one, so **Mirror** then removes everything.
+- If the list ends early, changes while it is read, or has entries without a type or title, the result counts as
+  incomplete, and **Mirror** removes nothing. An empty Watchlist is a complete one, so **Mirror** then removes
+  everything.
 - Where title and year are not enough, Programarr asks Plex once for the IDs of the title.
 
 </details>
@@ -163,11 +164,13 @@ result: first a director, then a studio, then a label to leave out.
 - **Unknown**: a movie without any cast, director, or studio in Plex goes to **No match**, also with **None of**.
   A movie without labels has none of them.
 - **Labels** need a Plex token that may see them, usually the owner's.
-- **Several copies** of a movie in the library count as one: it has every value that one of the copies has.
+- **Several copies** of a movie in the library count as one: it has every value that one of the copies has. A
+  collection in this library gets a copy with the most of the chosen ones.
 
 The page of a run shows what matched, such as `Director Jan Novák` or `Not label Kids`. If Plex does not answer for a
-chosen value or no longer has it, movies that depend on it go to no branch at all, and the result counts as
-incomplete. A label that you removed from every movie simply matches none, as long as other labels are left.
+chosen value, no longer has it, or does not apply its filter and lists every movie, movies that depend on it go to no
+branch at all, and the result counts as incomplete. A label that you removed from every movie simply matches none, as
+long as other labels are left.
 
 ### Plex file filter
 
@@ -187,9 +190,11 @@ audio and English subtitles on the same version.
   counts as its language. Commentary tracks and forced subtitles count as well.
 - **Unknown**: a track without a language never matches. If no other track does either, the movie goes to **No match**.
 - **Several copies** of a movie in the library count as versions of one movie. Versions that Plex optimized count too.
+  A collection in this library gets the copy with the version that matched.
 - **Requests**: the resolution comes with the list of movies. Only for languages, Programarr asks Plex for the details
   of the movies, 50 at a time. It keeps them until the files change, for up to 20 hours. Subtitles that you add next
-  to a file can take that long to show up.
+  to a file can take that long to show up. If an answer has no audio or subtitles at all, Programarr asks again
+  along with a movie that has some, to tell files without them from an answer that leaves them out.
 
 The library works as described under **One movie library** above. The page of a run shows the version that matched,
 such as `Version 2 of 3: 1080p · German audio · English subtitles`, or what each version lacks. If Plex does not

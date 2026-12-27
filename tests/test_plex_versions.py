@@ -448,6 +448,85 @@ async def test_answers_that_lack_something(movies, monkeypatch):  # noqa: F811
     assert notes.startswith("Filme: audio and subtitles of 1 movie not read from Plex | ")
 
 
+async def test_what_an_answer_without_streams_means(movies):  # noqa: F811
+    keys = {title: add(movies, title, number) for number, title in enumerate(("Anna", "Bert"), 1)}
+    for key in keys.values():
+        movies.plex.set_versions(key, {"audio": ["ger"]})
+    await library.sync()
+    flow_id = store.create("Files", flow([{"audio": ["de"]}]))
+    store.update(flow_id, dry_run=False)
+
+    def members() -> set[str]:
+        return set(movies.plex.collection_titles(movies.plex.find_collection("Picked")["ratingKey"]))
+
+    await engine.run(flow_id)
+    assert members() == {"Anna", "Bert"}
+    asked(movies)
+    # A new movie that Plex has not analyzed: asked again with one that has streams, they come along, so it has none.
+    keys["Cora"] = add(movies, "Cora", 3)
+    movies.plex.set_versions(keys["Cora"], {"audio": None})
+    await library.sync()
+    result = await engine.run(flow_id)
+    assert result["outcome"] == "ok"
+    assert trace(result["run"], "f1")["Cora"] == ("no_match", "1080p · audio language unknown")
+    first, again = asked(movies)
+    assert first == [keys["Cora"]] and again[1:] == first and again[0] in (keys["Anna"], keys["Bert"])
+    # Plex leaves the streams out altogether. What it named for other movies before says nothing about that.
+    movies.plex.set_versions(keys["Bert"], {"resolution": "4k", "audio": ["ger"]})
+    movies.plex.streams = False
+    result = await engine.run(flow_id)
+    assert result["outcome"] == "partial" and trace(result["run"], "f1")["Bert"] == (None, NOT_READ)
+    assert members() == {"Anna", "Bert"} and asked(movies) == [[keys["Bert"]], [keys["Anna"], keys["Bert"]]]
+    movies.plex.streams = True
+    result = await engine.run(flow_id)
+    assert result["outcome"] == "ok" and members() == {"Anna", "Bert"} and asked(movies) == [[keys["Bert"]]]
+
+
+async def two_copies(world) -> tuple[str, str]:
+    """One film twice in the library; the second copy, with the higher item key, is the 4K one in German."""
+    hd, uhd = (add(world, "Twice", 1, folder=folder) for folder in ("Twice HD", "Twice UHD"))
+    world.plex.set_versions(hd, {"resolution": "1080", "audio": ["eng"]})
+    world.plex.set_versions(uhd, {"resolution": "4k", "audio": ["ger"]})
+    await library.sync()
+    return hd, uhd
+
+
+def synced(graph_: dict, sync: str) -> dict:
+    graph_["nodes"][-1]["config"]["sync"] = sync
+    return graph_
+
+
+@pytest.mark.parametrize("sync", ["mirror", "append"])
+async def test_the_collection_gets_the_copy_that_met_the_filter(movies, sync):  # noqa: F811
+    hd, uhd = await two_copies(movies)
+    flow_id = store.create("Files", synced(flow([{"resolution": ["1080"]}]), sync))
+    store.update(flow_id, dry_run=False)
+
+    async def members() -> list[str]:
+        assert (await engine.run(flow_id))["outcome"] == "ok"
+        return movies.plex.find_collection("Picked")["items"]
+
+    assert await members() == [hd]
+    # Another copy meets the filter now. A collection that only grows keeps its copy, or it would show the film twice.
+    after = [uhd] if sync == "mirror" else [hd]
+    store.update(flow_id, graph=synced(flow([{"audio": ["de"]}]), sync))
+    assert await members() == after
+    # A filter that both meet leaves the copy that is there.
+    store.update(flow_id, graph=synced(flow([{"resolution": ["1080", "4k"]}]), sync))
+    assert await members() == after
+
+
+async def test_each_output_gets_its_own_copy(movies):  # noqa: F811
+    hd, uhd = await two_copies(movies)
+    picked = flow([{"audio": ["en"]}, {"resolution": ["4k"]}], each=True)
+    picked["nodes"].append({"id": "second", "type": "collection", "config": {"library": "1", "name": "Sharp"}})
+    picked["edges"].append({"source": "f1", "port": "r2", "target": "second"})
+    flow_id = store.create("Files", picked)
+    store.update(flow_id, dry_run=False)
+    assert (await engine.run(flow_id))["outcome"] == "ok"
+    assert [movies.plex.find_collection(name)["items"] for name in ("Picked", "Sharp")] == [[hd], [uhd]]
+
+
 async def test_an_answer_of_another_kind_is_no_answer(world, monkeypatch):
     for body in ({}, {"Metadata": {}}, {"Metadata": ["x"]}):
         async def answer(self, *args, body=body, **kwargs):

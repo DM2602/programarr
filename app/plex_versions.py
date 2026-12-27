@@ -34,29 +34,38 @@ class Reader:
         """The versions by item key. Movies that Plex did not answer for are missing."""
         self._load([key for key in keys if key not in self._read])
         todo = [key for key in keys if key not in self._read and key not in self._failed]
-        silent: dict[str, Versions] = {}  # movies without a single stream
         for start in range(0, len(todo), BATCH):
             jobs.progress(message=f"{doing}: {start} of {len(todo)}")
             batch = todo[start:start + BATCH]
             try:
-                found = await self.plex.movie_versions(batch)
+                found = await self._ask(batch)
             except PlexError as exc:
                 self.error = str(exc)
                 if exc.status is None:  # no usable answer at all: the next request would only wait as long
                     break
                 continue
-            silent.update({key: versions for key, versions in found.items()
-                           if versions and all(version.audio is None for version in versions)})
-            self._keep({key: found[key] for key in batch if key in found and key not in silent})
-        # Plex does not know the streams of a file it has not analyzed. If it names none for any movie, it leaves them
-        # out: not every language is unknown then.
-        if any((version.audio, version.subtitles) != (UNKNOWN, UNKNOWN)
-               for versions in self._read.values() for version in versions):
-            self._keep(silent)
-        elif silent:
-            self.error = self.error or NO_STREAMS
+            # Plex does not know the streams of a file it has not analyzed. An answer that names none for any movie
+            # may as well leave them all out: those movies are not read.
+            if not _names_streams(found):
+                if any(found.values()):
+                    self.error = self.error or NO_STREAMS
+                found = {key: versions for key, versions in found.items() if not versions}
+            self._keep({key: found[key] for key in batch if key in found})
         self._failed.update(key for key in todo if key not in self._read)
         return {key: self._read[key] for key in keys if key in self._read}
+
+    async def _ask(self, batch: list[str]) -> dict[str, Versions]:
+        """Plex' answer for these movies. Where it names no streams, it is asked again together with a movie that is
+        known to have some: whether they come along now tells what the silence means."""
+        found = await self.plex.movie_versions(batch)
+        if not _names_streams(found) and (witness := self._witness()):
+            found = await self.plex.movie_versions([witness, *batch])
+        return found
+
+    def _witness(self) -> str | None:
+        """A movie that Plex has named streams of."""
+        return next((key for key, versions in self._read.items()
+                     if any((version.audio, version.subtitles) != (UNKNOWN, UNKNOWN) for version in versions)), None)
 
     def _load(self, keys: list[str]) -> None:
         """What earlier runs read, as long as the files are the same."""
@@ -74,6 +83,10 @@ class Reader:
                     version if version.audio is not None else Version(version.resolution, UNKNOWN, UNKNOWN)
                     for version in versions)
                 cache.put(_name(key), {"stamp": self.movies[key].stamp, "versions": self._read[key]}, MAX_AGE)
+
+
+def _names_streams(found: dict[str, Versions]) -> bool:
+    return any(version.audio is not None for versions in found.values() for version in versions)
 
 
 def _name(key: str) -> str:

@@ -71,9 +71,11 @@ async def _get(path: str, params: dict | None = None) -> tuple[list[dict], dict]
     raise SourceError(UNEXPECTED)
 
 
-async def _pages() -> AsyncIterator[tuple[list[dict], int]]:
-    """The Watchlist page by page, newest title first: the titles, and how many Plex counts in all."""
-    start, query = 0, QUERY
+async def _pages() -> AsyncIterator[tuple[list[dict], int, bool]]:
+    """The Watchlist page by page, newest title first: the titles, how many Plex counts in all, and whether the list
+    moved since the page before. A later page starts with the last title of the one before it. A title that came,
+    went or changed its place in between puts another one there."""
+    start, query, last = 0, QUERY, None
     while True:
         try:
             rows, container = await _get("/library/sections/watchlist/all", {**query, "X-Plex-Container-Start": start})
@@ -87,10 +89,11 @@ async def _pages() -> AsyncIterator[tuple[list[dict], int]]:
             total = start + len(rows)  # Plex need not count them all: a page that is not full is the last one
         if total is None or total < len(rows):
             raise SourceError(UNEXPECTED)  # also neither titles nor a number: that is no empty list
-        yield rows, total
-        start += len(rows)
-        if not rows or start >= total:
+        shared = bool(rows) and rows[0]["ratingKey"] == last
+        yield rows[shared:], total, last is not None and bool(rows) and not shared
+        if len(rows) <= (last is not None) or start + len(rows) >= total:
             return
+        start, last = start + len(rows) - 1, rows[-1]["ratingKey"]
 
 
 def _ids(item: dict) -> dict:
@@ -103,6 +106,11 @@ def _cached(key: str) -> str:
     return f"plex:ids:{key}"
 
 
+def _readable(row: dict) -> bool:
+    """Whether a row says what it is. Without that nobody knows whether it belongs on the list."""
+    return all(isinstance(row.get(name), str) and row[name] for name in ("type", "title"))
+
+
 def _entry(row: dict, position: int, known: dict) -> RawEntry | None:
     """A movie or show on the Watchlist, None for anything else."""
     kind, key, slug = row.get("type"), row["ratingKey"], str(row.get("slug") or "")
@@ -110,7 +118,7 @@ def _entry(row: dict, position: int, known: dict) -> RawEntry | None:
         return None
     return RawEntry(
         position=position,
-        title=str(row.get("title") or ""),
+        title=row["title"],
         year=int_or_none(row.get("year")),
         kind=kind,
         ids=_ids(row) or known.get(_cached(key)) or {},
@@ -148,19 +156,24 @@ class PlexWatchlist(Adapter):
         entries: list[RawEntry] = []
         listed: set[str] = set()  # Plex' keys
         by_id: dict[tuple, RawEntry] = {}
-        total, others, changed, trouble = None, 0, False, None
+        total, others, unreadable, changed, trouble = None, 0, 0, False, None
         try:
-            async for rows, count in _pages():
+            async for rows, count, moved in _pages():
                 jobs.progress(len(entries), min(count, limit))
-                changed = changed or total not in (None, count)
+                # A title again, other than the one two pages share, has moved past one that was not read.
+                again = any(row["ratingKey"] in listed for row in rows)
+                changed = changed or moved or again or total not in (None, count)
                 total = count
                 known = cache.get_many([_cached(row["ratingKey"]) for row in rows])
                 for row in rows:
                     if len(entries) == limit:
                         break
                     if row["ratingKey"] in listed:
-                        continue  # moved to this page while the list was read
+                        continue
                     listed.add(row["ratingKey"])
+                    if not _readable(row):
+                        unreadable += 1
+                        continue
                     entry = _entry(row, len(entries) + 1, known)
                     if entry is None:
                         others += 1
@@ -177,6 +190,8 @@ class PlexWatchlist(Adapter):
         notes = [f"Only {len(entries)} of {min(total, limit)} titles read: {trouble}"] if trouble else []
         if changed:
             notes.append("The Watchlist changed while it was read")
+        if unreadable:
+            notes.append(f"{unreadable} {'entry' if unreadable == 1 else 'entries'} without a type or title")
         complete = not notes
         if others:
             notes.append(f"Left out: {others} {'entry' if others == 1 else 'entries'} other than movies and shows")

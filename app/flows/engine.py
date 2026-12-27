@@ -161,8 +161,12 @@ def _merge(checked: graphs.Checked, node_id: str, sent: dict[str, dict[str, dict
             current = merged.get(media_id)
             if current is None:
                 merged[media_id] = title
-            elif title.rank is not None and (current.rank is None or title.rank < current.rank):
-                merged[media_id] = replace(current, rank=title.rank)
+            else:
+                if title.rank is not None and (current.rank is None or title.rank < current.rank):
+                    current = replace(current, rank=title.rank)
+                if not title.picked <= current.picked:  # the copies of either way in will do
+                    current = replace(current, picked=current.picked | title.picked)
+                merged[media_id] = current
     return merged
 
 
@@ -346,7 +350,8 @@ async def _movie_states(node_id: str, incoming: dict[int, Title], listings: dict
         if None in states:
             unread.append(media_id)
         else:
-            titles[media_id] = replace(title, movie=one_movie(states))
+            files = {copy.key: state.versions for copy, state in zip(title.copies, states, strict=True)}
+            titles[media_id] = replace(title, movie=one_movie(states), files=files)
     if unread:
         verb = "read from" if listing.error else "found in"
         for media_id in unread:
@@ -397,9 +402,9 @@ async def _file_languages(node_type: PlexFileFilter, config: dict, incoming: dic
     titles = dict(incoming)
     unread = 0
     for title in asking:
-        versions = tuple(version for copy in title.copies
-                         for version in read.get(copy.key, listing.movies[copy.key].versions))
-        titles[title.media_id] = replace(title, movie=title.movie._replace(versions=versions))
+        files = {copy.key: read.get(copy.key, listing.movies[copy.key].versions) for copy in title.copies}
+        versions = tuple(version for copy in title.copies for version in files[copy.key])
+        titles[title.media_id] = replace(title, movie=title.movie._replace(versions=versions), files=files)
         unread += any(copy.key not in read for copy in title.copies)
     if unread:
         text = f"audio and subtitles of {unread} movie{'s' if unread != 1 else ''} not read from Plex"
@@ -544,7 +549,10 @@ async def _execute(run_id: int, flow_id: int, checked: graphs.Checked, infos: di
             for title in incoming.values():
                 keys, detail = node_type.route(config, title)
                 for key in keys:
-                    ports.setdefault(key, {})[title.media_id] = title
+                    met = node_type.met_by(config, title, key)
+                    # Where no copy met this filter and the earlier ones alike, this filter's copies count.
+                    ports.setdefault(key, {})[title.media_id] = \
+                        replace(title, picked=met & title.picked or met) if met else title
                 undecided += not keys
                 # Several ports when each fitting rule counts, none when Plex did not say enough.
                 trace[(title.media_id, node_id)] = (",".join(keys) or None, detail)

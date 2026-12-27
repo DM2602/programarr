@@ -311,10 +311,12 @@ async def test_a_director_or_an_actor_then_a_studio_without_a_label(movies):  # 
     assert [node["summary"] for node in nodes[1:4]] == [
         "2 outputs, first that fits", "Studio Nordlicht", "2 outputs, first that fits"]
 
-    # One listing for all filters, then two requests per person or label, however many movies there are. Only reads.
+    # One listing for all filters, then two requests per person or label, however many movies there are. Her movies are
+    # more than half of the library, so one more asks whether Plex applies the director filter at all. Only reads.
     asked = [entry.removeprefix("GET plex.test/library/") for entry in movies.router.log if "plex.test" in entry]
-    assert len(asked) == 8 and asked.count("sections/1/all") == 4 and asked.count("sections/1/label") == 1
-    assert [entry.split("=")[0] for entry in plex.by_tag] == ["director", "actor", "label"]
+    assert len(asked) == 9 and asked.count("sections/1/all") == 5 and asked.count("sections/1/label") == 1
+    assert [entry.split("=")[0] for entry in plex.by_tag] == ["director", "director", "actor", "label"]
+    assert plex.by_tag[1] == f"director={plex_values.NOBODY}"
     assert all(entry.startswith("GET ") for entry in movies.router.log) and plex.collections == {}
 
 
@@ -350,9 +352,48 @@ async def test_two_people_of_the_same_name(movies):  # noqa: F811
         "Anna": ("r1", "Actor Ana Ruíz (Anna, Both), Not actor Ana Ruíz (Bert, Both)"),
         "Bert": ("r2", "Not actor Ana Ruíz (Anna, Both), Actor Ana Ruíz (Bert, Both)"),
         "Both": ("r1,r2", "Actor Ana Ruíz (Anna, Both), Actor Ana Ruíz (Bert, Both)")}
-    assert set(movies.plex.by_tag) == {f"actor={first}", f"actor={second}"}
+    assert set(movies.plex.by_tag) == {f"actor={first}", f"actor={second}", f"actor={plex_values.NOBODY}"}
     result = await run(flow([rule("actor", one, two, mode="all")]), "All")
     assert set(trace(result["run"], "out")) == {"Both"}
+
+
+@pytest.mark.parametrize("kind", ["actor", "director", "label"])
+async def test_a_filter_that_plex_does_not_apply_takes_nothing_out(movies, kind):  # noqa: F811
+    keys = [add(movies, f"Movie {number}", number) for number in (1, 2)]
+    for key, name in zip(keys, ("Ana", "Bo"), strict=True):
+        movies.plex.set_tags(key, **{kind: [name]})
+    await library.sync()
+    flow_id = store.create("Without Ana", flow([rule(kind, tag(movies, kind, "Ana"), mode="none")]))
+    store.update(flow_id, dry_run=False)
+
+    def members() -> list[str]:
+        return movies.plex.collection_titles(movies.plex.find_collection("Picked")["ratingKey"])
+
+    await engine.run(flow_id)
+    assert members() == ["Movie 2"]
+    # Now Plex lists both for any of them, and the first one, which is looked at, does have the value.
+    movies.plex.ignored = {kind}
+    result = await engine.run(flow_id)
+    assert result["outcome"] == "partial" and members() == ["Movie 2"]
+    assert f"Plex ignores the {kind} filter" in " ".join(store.run_detail(result["run"])["notes"])
+
+
+@pytest.mark.parametrize("first", [None, "4k"])
+async def test_the_collection_gets_the_copy_with_the_value(movies, first):  # noqa: F811
+    plain, labelled = (add(movies, "Twice", 1, folder=folder) for folder in ("Plain", "Labelled"))
+    movies.plex.set_versions(plain, {"resolution": "4k"})
+    movies.plex.set_tags(labelled, label=["Kids"])
+    await library.sync()
+    picked = flow([rule("label", tag(movies, "label", "Kids"))])
+    if first:  # no copy meets both filters: the one nearer to the output counts
+        picked["nodes"].insert(1, {"id": "files", "type": "plex_file", "config": {
+            "rules": [{"id": "r1", "resolution": [first]}]}})
+        picked["edges"][0]["target"] = "files"
+        picked["edges"].append({"source": "files", "port": "r1", "target": "f1"})
+    flow_id = store.create("Kids", picked)
+    store.update(flow_id, dry_run=False)
+    assert (await engine.run(flow_id))["outcome"] == "ok"
+    assert movies.plex.find_collection("Picked")["items"] == [labelled]
 
 
 @pytest.mark.parametrize("complete_first", [True, False])
