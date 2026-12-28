@@ -84,6 +84,7 @@ class FakePlex:
         self.episode_prefix: bool | None = None  # True/False: episodes filtered only with/without "episode."
         self.account = "owner"
         self.smart_queries: list[str] = []
+        self.omit_total_size = False
         (self.media_root / "movies").mkdir(parents=True, exist_ok=True)
         (self.media_root / "tv").mkdir(parents=True, exist_ok=True)
         self.app = self._make_app()
@@ -590,11 +591,12 @@ class FakePlex:
             return pairs
 
         def _relative_cutoff(expr: str, now: float) -> float | None:
-            match = re.fullmatch(r"-(\d+)([dwmy])", expr)
+            match = re.fullmatch(r"-(\d+)(mon|[dwmy])", expr)
             if not match:
                 return None
             amount = int(match.group(1))
-            unit_seconds = {"d": 86400, "w": 7 * 86400, "m": 30 * 86400, "y": 365 * 86400}[match.group(2)]
+            # Match Plex's relative date suffixes: m = minutes, mon = months.
+            unit_seconds = {"m": 60, "d": 86400, "w": 7 * 86400, "mon": 30 * 86400, "y": 365 * 86400}[match.group(2)]
             return now - amount * unit_seconds
 
         def _norm_genre(value: str) -> str:
@@ -691,7 +693,10 @@ class FakePlex:
                         if plex.items[e["show"]]["section"] == section and matches(e["video"], wanted)]
             else:
                 rows = []
-            return container(size=len(rows[start:start + size]), totalSize=len(rows), Metadata=rows[start:start + size])
+            page = rows[start:start + size]
+            if plex.omit_total_size:
+                return container(size=len(page), Metadata=page)
+            return container(size=len(page), totalSize=len(rows), Metadata=page)
 
         @app.put("/library/sections/{section}/all")
         async def section_edit(section: str, request: Request):

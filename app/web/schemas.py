@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, StrictBool, StrictInt, StrictStr
 
 
 class Model(BaseModel):
@@ -1560,8 +1560,8 @@ class SmartRuleCondition(BaseModel):
     model_config = ConfigDict(extra="forbid")
     field: SmartRuleField
     op: SmartRuleOperator
-    value: str | bool | None = None
-    amount: int | None = None
+    value: StrictStr | StrictBool | None = None
+    amount: StrictInt | None = None
     unit: SmartTimeUnit | None = None
 
 
@@ -1569,15 +1569,15 @@ class SmartRuleBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
     conditions: list[SmartRuleCondition]
     sort: SmartSortKey = "added_desc"
-    limit: int | None = 25
+    limit: StrictInt | None = 25
 
 
 class SmartPreviewRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    library_key: str
+    library_key: StrictStr
     rule: SmartRuleBody
-    page: int = 1
-    page_size: int = 20
+    page: StrictInt = 1
+    page_size: StrictInt = 20
 
 
 class SmartOption(Model):

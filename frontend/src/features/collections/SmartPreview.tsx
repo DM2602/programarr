@@ -1,5 +1,5 @@
 import { PlusIcon, TrashIcon } from "@heroicons/react/24/outline";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import { api, unwrap, type Schemas } from "../../api/client";
 import { useSmartRuleOptions } from "../../api/queries";
@@ -13,6 +13,7 @@ type Field = Condition["field"];
 type SortKey = NonNullable<Schemas["SmartRuleBody"]["sort"]>;
 type TimeUnit = NonNullable<Condition["unit"]>;
 type Preview = Schemas["SmartPreviewResponse"];
+type SubmittedRule = { library_key: string; rule: Schemas["SmartRuleBody"] };
 
 const FIELD_OPTIONS: { value: Field; label: string }[] = [
   { value: "unplayed", label: "Watch status" },
@@ -32,6 +33,10 @@ function defaultCondition(field: Field, firstGenre: string): Condition {
   return { field, op: "is", value: true, amount: null, unit: null };
 }
 
+function preferredGenreValue(genres: Schemas["SmartOption"][]): string {
+  return genres.find((g) => g.label.toLowerCase() === "thriller")?.value ?? genres[0]?.value ?? "Thriller";
+}
+
 export function SmartPreview() {
   const [library, setLibrary] = useState("");
   const { data: opts, isPending, error: optsError } = useSmartRuleOptions(library, true);
@@ -39,8 +44,12 @@ export function SmartPreview() {
   const [sort, setSort] = useState<SortKey>("added_desc");
   const [limitText, setLimitText] = useState("25");
   const [preview, setPreview] = useState<Preview | null>(null);
+  const [submitted, setSubmitted] = useState<SubmittedRule | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const requestSeqRef = useRef(0);
+  const abortRef = useRef<AbortController | null>(null);
 
   const selectedLibrary = library || opts?.selected_library || "";
   const genres = opts?.genres ?? [];
@@ -51,18 +60,40 @@ export function SmartPreview() {
     { value: "y", label: "years" },
   ];
 
-  // Preselect Thriller if available when genres load for the first time.
+  useEffect(() => {
+    return () => {
+      requestSeqRef.current += 1;
+      abortRef.current?.abort();
+    };
+  }, []);
+
+  // Resolve genre conditions to the active library's Plex filter keys (preferring Thriller on initial load).
   useEffect(() => {
     if (!genres.length) return;
-    setConditions((prev) =>
-      prev.map((cond) => {
+    setConditions((prev) => {
+      let changed = false;
+      const next = prev.map((cond) => {
         if (cond.field !== "genre" || typeof cond.value !== "string") return cond;
-        if (genres.some((g) => g.value.toLowerCase() === String(cond.value).toLowerCase())) return cond;
-        const thriller = genres.find((g) => g.value.toLowerCase() === "thriller");
-        return thriller ? { ...cond, value: thriller.value } : cond;
-      }),
-    );
+        if (genres.some((g) => g.value === cond.value)) return cond;
+        const byLabel = genres.find((g) => g.label.toLowerCase() === String(cond.value).toLowerCase());
+        const target = byLabel?.value ?? preferredGenreValue(genres);
+        if (target === cond.value) return cond;
+        changed = true;
+        return { ...cond, value: target };
+      });
+      return changed ? next : prev;
+    });
   }, [genres]);
+
+  const invalidatePreview = () => {
+    requestSeqRef.current += 1;
+    abortRef.current?.abort();
+    abortRef.current = null;
+    setBusy(false);
+    setPreview(null);
+    setSubmitted(null);
+    setError(null);
+  };
 
   if (isPending && !opts) return <Loading text="Loading Plex options…" />;
   if (optsError || !opts) return <Notice tone="red">{optsError?.message ?? "Cannot load smart rule options"}</Notice>;
@@ -71,41 +102,74 @@ export function SmartPreview() {
   }
 
   const updateCondition = (index: number, next: Condition) => {
+    invalidatePreview();
     setConditions((prev) => prev.map((row, idx) => (idx === index ? next : row)));
   };
 
   const removeCondition = (index: number) => {
-    setConditions((prev) => (prev.length > 1 ? prev.filter((_, idx) => idx !== index) : prev));
+    if (conditions.length <= 1) return;
+    invalidatePreview();
+    setConditions((prev) => prev.filter((_, idx) => idx !== index));
   };
 
   const addCondition = () => {
     if (conditions.length >= 12) return;
-    const firstGenre = genres.find((g) => g.value.toLowerCase() === "thriller")?.value ?? genres[0]?.value ?? "Thriller";
-    setConditions((prev) => [...prev, defaultCondition("genre", firstGenre)]);
+    invalidatePreview();
+    setConditions((prev) => [...prev, defaultCondition("genre", preferredGenreValue(genres))]);
   };
 
-  const runPreview = async (page = 1) => {
-    if (!selectedLibrary) return;
+  const runPreview = async (page = 1, target?: SubmittedRule) => {
+    const libraryKey = target?.library_key ?? selectedLibrary;
+    if (!libraryKey) return;
+
+    let rule: Schemas["SmartRuleBody"];
+    if (target) {
+      rule = target.rule;
+    } else {
+      const trimmedLimit = limitText.trim();
+      let limit: number | null = null;
+      if (trimmedLimit !== "") {
+        const parsed = Number(trimmedLimit);
+        if (!Number.isInteger(parsed) || parsed < 1 || parsed > 500) {
+          setError("Cap must be a whole number between 1 and 500");
+          return;
+        }
+        limit = parsed;
+      }
+      rule = { conditions, sort, limit };
+    }
+
+    const seq = ++requestSeqRef.current;
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
     setBusy(true);
     setError(null);
-    const trimmedLimit = limitText.trim();
-    const limit = trimmedLimit === "" ? null : Number(trimmedLimit);
     try {
       const result = await unwrap(
         api.POST("/api/collections/smart/preview", {
           body: {
-            library_key: selectedLibrary,
-            rule: { conditions, sort, limit },
+            library_key: libraryKey,
+            rule,
             page,
             page_size: 20,
           },
+          signal: controller.signal,
         }),
       );
+      if (seq !== requestSeqRef.current) return;
+      setSubmitted({ library_key: libraryKey, rule });
       setPreview(result);
     } catch (err) {
+      if (seq !== requestSeqRef.current) return;
+      setPreview(null);
+      setSubmitted(null);
       setError(err instanceof Error ? err.message : "Preview failed");
     } finally {
-      setBusy(false);
+      if (seq === requestSeqRef.current) {
+        abortRef.current = null;
+        setBusy(false);
+      }
     }
   };
 
@@ -124,8 +188,8 @@ export function SmartPreview() {
               id="smart-library"
               value={selectedLibrary}
               onChange={(value) => {
+                invalidatePreview();
                 setLibrary(value);
-                setPreview(null);
               }}
               options={libraryOptions}
             />
@@ -133,7 +197,10 @@ export function SmartPreview() {
               label="Sort order"
               id="smart-sort"
               value={sort}
-              onChange={(value) => setSort(value as SortKey)}
+              onChange={(value) => {
+                invalidatePreview();
+                setSort(value as SortKey);
+              }}
               options={sortOptions}
             />
             <div className="flex flex-col">
@@ -146,7 +213,10 @@ export function SmartPreview() {
                 min={1}
                 max={500}
                 value={limitText}
-                onChange={(event) => setLimitText(event.target.value)}
+                onChange={(event) => {
+                  invalidatePreview();
+                  setLimitText(event.target.value);
+                }}
                 placeholder="No cap"
                 className="w-28 rounded-md border border-gray-600 bg-gray-800 px-3 py-2 text-sm text-gray-100 focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 focus:outline-none"
               />
@@ -176,7 +246,7 @@ export function SmartPreview() {
                 aria-label={`Rule ${index + 1} field`}
                 value={cond.field}
                 onChange={(event) =>
-                  updateCondition(index, defaultCondition(event.target.value as Field, genres[0]?.value ?? "Thriller"))
+                  updateCondition(index, defaultCondition(event.target.value as Field, preferredGenreValue(genres)))
                 }
                 className="rounded-md border border-gray-600 bg-gray-800 px-3 py-2 text-sm text-gray-100 focus:border-indigo-500 focus:outline-none"
               >
@@ -215,15 +285,33 @@ export function SmartPreview() {
                     <option value="is">is</option>
                     <option value="is_not">is not</option>
                   </select>
-                  <input
-                    type="text"
-                    list="smart-genre-options"
-                    aria-label={`Rule ${index + 1} genre`}
-                    value={typeof cond.value === "string" ? cond.value : ""}
-                    onChange={(event) => updateCondition(index, { ...cond, value: event.target.value })}
-                    placeholder="Genre (e.g. Thriller)"
-                    className="min-w-0 flex-1 rounded-md border border-gray-600 bg-gray-800 px-3 py-2 text-sm text-gray-100 focus:border-indigo-500 focus:outline-none"
-                  />
+                  {genres.length > 0 ? (
+                    <select
+                      aria-label={`Rule ${index + 1} genre`}
+                      value={
+                        typeof cond.value === "string" && genres.some((g) => g.value === cond.value)
+                          ? cond.value
+                          : preferredGenreValue(genres)
+                      }
+                      onChange={(event) => updateCondition(index, { ...cond, value: event.target.value })}
+                      className="min-w-0 flex-1 rounded-md border border-gray-600 bg-gray-800 px-3 py-2 text-sm text-gray-100 focus:border-indigo-500 focus:outline-none"
+                    >
+                      {genres.map((genre) => (
+                        <option key={genre.value} value={genre.value}>
+                          {genre.label}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <input
+                      type="text"
+                      aria-label={`Rule ${index + 1} genre`}
+                      value={typeof cond.value === "string" ? cond.value : ""}
+                      onChange={(event) => updateCondition(index, { ...cond, value: event.target.value })}
+                      placeholder="Genre (e.g. Thriller)"
+                      className="min-w-0 flex-1 rounded-md border border-gray-600 bg-gray-800 px-3 py-2 text-sm text-gray-100 focus:border-indigo-500 focus:outline-none"
+                    />
+                  )}
                 </>
               )}
 
@@ -276,12 +364,6 @@ export function SmartPreview() {
               </Button>
             </div>
           ))}
-
-          <datalist id="smart-genre-options">
-            {genres.map((genre) => (
-              <option key={genre.value} value={genre.value} />
-            ))}
-          </datalist>
         </div>
 
         <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
@@ -360,12 +442,13 @@ export function SmartPreview() {
             <Empty title="No matching titles">Plex returned no movies for this rule.</Empty>
           )}
 
-          {preview.pages > 1 && (
+          {preview.pages > 1 && submitted && (
             <div className="flex items-center justify-between gap-3">
               <Button
                 size="sm"
                 disabled={busy || preview.page <= 1}
-                onClick={() => void runPreview(preview.page - 1)}
+                onClick={() => void runPreview(preview.page - 1, submitted)}
+                data-action="smart-prev"
               >
                 Previous
               </Button>
@@ -375,7 +458,8 @@ export function SmartPreview() {
               <Button
                 size="sm"
                 disabled={busy || preview.page >= preview.pages}
-                onClick={() => void runPreview(preview.page + 1)}
+                onClick={() => void runPreview(preview.page + 1, submitted)}
+                data-action="smart-next"
               >
                 Next
               </Button>

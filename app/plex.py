@@ -252,13 +252,19 @@ class Plex:
                      f"&X-Plex-Container-Start={start}&X-Plex-Container-Size={size}")
         data = await self._get(full_path, None, timeout=60.0, shown="smart rule preview")
         rows = data.get("Metadata")
-        total_raw = data.get("totalSize", data.get("size"))
-        if rows is None and (total_raw in (0, "0") or data.get("size") in (0, "0")):
+        total_raw = data.get("totalSize")
+        if rows is None and (total_raw in (0, "0") or (total_raw is None and data.get("size") in (0, "0"))):
             rows = []
         if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
             raise PlexError("Unexpected response from Plex for smart rule preview")
-        total = _count(total_raw)
-        return (total if total is not None else len(rows)), rows
+        if total_raw is not None:
+            total = _count(total_raw)
+            if total is None or (rows and total < start + len(rows)):
+                raise PlexError("Unexpected total from Plex for smart rule preview")
+            return total, rows
+        if size == 0 or len(rows) >= size or (start > 0 and not rows):
+            raise PlexError("Plex returned an incomplete total count for smart rule preview (missing totalSize)")
+        return start + len(rows), rows
 
     async def metadata(self, rating_key: str) -> dict | None:
         data = await self._get(f"/library/metadata/{rating_key}", {"includeGuids": 1})

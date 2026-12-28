@@ -35,15 +35,24 @@ def _setup_movies(world, client):  # noqa: F811
     world.plex.set_genres(unicode_movie, "Komödie")
     world.plex.set_movie(unicode_movie, addedAt=now - 1 * day)
 
+    # Action & Adventure genre containing "&"
+    adventure = world.plex.add_movie("Storm Quest", 2025, "1006")
+    world.plex.set_genres(adventure, "Action & Adventure")
+    world.plex.set_movie(adventure, addedAt=now - 5 * day)
+
     libs = client.post("/api/libraries/refresh").json()["libraries"]
     client.post("/api/libraries", json={"enabled": [lib["key"] for lib in libs]})
     job = run(client, "POST", "/api/setup/finish")
     assert job["status"] == "done", job
-    return recent_1, recent_2, watched, old, unicode_movie
+    return recent_1, recent_2, watched, old, unicode_movie, adventure
+
+
+def _genre_option(opts: dict, label: str) -> dict:
+    return next(g for g in opts["genres"] if g["label"] == label)
 
 
 def test_smart_rule_options_and_canonical_preview(world, client):  # noqa: F811
-    recent_1, recent_2, _, _, _ = _setup_movies(world, client)
+    recent_1, recent_2, _, _, _, _ = _setup_movies(world, client)
     world.plex.account = "plex-owner"
 
     opts_res = client.get("/api/collections/smart/options")
@@ -53,8 +62,10 @@ def test_smart_rule_options_and_canonical_preview(world, client):  # noqa: F811
     assert [lib["key"] for lib in opts["libraries"]] == ["1"]
     assert opts["server"] == "Testserver"
     assert opts["account"] == "plex-owner"
-    genre_values = [g["value"] for g in opts["genres"]]
-    assert "Thriller" in genre_values and "Komödie" in genre_values
+    thriller = _genre_option(opts, "Thriller")
+    komoedie = _genre_option(opts, "Komödie")
+    action_adv = _genre_option(opts, "Action & Adventure")
+    assert thriller["value"].isdigit() and komoedie["value"].isdigit() and action_adv["value"].isdigit()
     assert opts["unsupported"]
 
     world.plex.collection_calls.clear()
@@ -66,7 +77,7 @@ def test_smart_rule_options_and_canonical_preview(world, client):  # noqa: F811
         "rule": {
             "conditions": [
                 {"field": "unplayed", "op": "is", "value": True},
-                {"field": "genre", "op": "is", "value": "Thriller"},
+                {"field": "genre", "op": "is", "value": thriller["value"]},
                 {"field": "added_at", "op": "in_last", "amount": 30, "unit": "d"},
             ],
             "sort": "added_desc",
@@ -81,57 +92,139 @@ def test_smart_rule_options_and_canonical_preview(world, client):  # noqa: F811
     assert data["account"] == "plex-owner"
     assert data["rolling_dates"] is True
     assert data["total"] == 2 and data["capped_total"] == 2
-    assert data["query"] == "type=1&unwatched=1&genre=Thriller&addedAt>>=-30d&sort=addedAt:desc"
+    assert data["query"] == f"type=1&unwatched=1&genre={thriller['value']}&addedAt>>=-30d&sort=addedAt:desc"
+    assert data["summary"] == "unwatched AND genre is Thriller AND added in the last 30 days"
     assert [item["title"] for item in data["items"]] == ["Night Run", "Silent Harbor"]
     assert [item["key"] for item in data["items"]] == [recent_1, recent_2]
     assert all(item["in_programarr"] and not item["watched"] for item in data["items"])
     # Plex received the rolling operator (httpx percent-encodes '>' per RFC 3986, leaving '!' and ':' unescaped)
     assert world.plex.smart_queries
     assert "addedAt>>=-30d" in unquote(world.plex.smart_queries[-1])
-    assert "genre=Thriller" in world.plex.smart_queries[-1]
+    assert f"genre={thriller['value']}" in world.plex.smart_queries[-1]
     # Strictly read-only: zero Plex collection or hub writes
     assert world.plex.collection_calls == []
     assert world.plex.hub_calls == []
 
 
-def test_smart_rule_unicode_encoding_and_negation(world, client):  # noqa: F811
-    _setup_movies(world, client)
-    world.plex.smart_queries.clear()
+def test_smart_rule_months_use_mon_suffix(world, client):  # noqa: F811
+    now = int(time.time())
+    day = 86400
+    recent = world.plex.add_movie("Within Two Months", 2025, "3001")
+    world.plex.set_genres(recent, "Thriller")
+    world.plex.set_movie(recent, addedAt=now - 20 * day)
 
-    res = client.post("/api/collections/smart/preview", json={
+    older = world.plex.add_movie("Three Months Old", 2024, "3002")
+    world.plex.set_genres(older, "Thriller")
+    world.plex.set_movie(older, addedAt=now - 90 * day)
+
+    libs = client.post("/api/libraries/refresh").json()["libraries"]
+    client.post("/api/libraries", json={"enabled": [lib["key"] for lib in libs]})
+    assert run(client, "POST", "/api/setup/finish")["status"] == "done"
+
+    world.plex.smart_queries.clear()
+    res_in = client.post("/api/collections/smart/preview", json={
         "library_key": "1",
         "rule": {
-            "conditions": [
-                {"field": "genre", "op": "is", "value": "Komödie"},
-            ],
+            "conditions": [{"field": "added_at", "op": "in_last", "amount": 2, "unit": "m"}],
+            "sort": "added_desc",
+        },
+    })
+    assert res_in.status_code == 200, res_in.text
+    in_data = res_in.json()
+    assert "addedAt>>=-2mon" in in_data["query"]
+    assert "addedAt>>=-2m&" not in in_data["query"]
+    assert "addedAt>>=-2mon" in unquote(world.plex.smart_queries[-1])
+    assert [item["title"] for item in in_data["items"]] == ["Within Two Months"]
+
+    world.plex.smart_queries.clear()
+    res_out = client.post("/api/collections/smart/preview", json={
+        "library_key": "1",
+        "rule": {
+            "conditions": [{"field": "added_at", "op": "not_in_last", "amount": 2, "unit": "m"}],
+            "sort": "added_desc",
+        },
+    })
+    assert res_out.status_code == 200, res_out.text
+    out_data = res_out.json()
+    assert "addedAt<<=-2mon" in out_data["query"]
+    assert "addedAt<<=-2m&" not in out_data["query"]
+    assert "addedAt<<=-2mon" in unquote(world.plex.smart_queries[-1])
+    assert [item["title"] for item in out_data["items"]] == ["Three Months Old"]
+
+
+def test_smart_rule_genre_round_trip_ampersand_unicode_and_negation(world, client):  # noqa: F811
+    _setup_movies(world, client)
+    opts = client.get("/api/collections/smart/options").json()
+    action_adv = _genre_option(opts, "Action & Adventure")
+    komoedie = _genre_option(opts, "Komödie")
+    thriller = _genre_option(opts, "Thriller")
+
+    # Round-trip the exact option value for "Action & Adventure"
+    res_amp = client.post("/api/collections/smart/preview", json={
+        "library_key": "1",
+        "rule": {"conditions": [{"field": "genre", "op": "is", "value": action_adv["value"]}]},
+    })
+    assert res_amp.status_code == 200, res_amp.text
+    assert [item["title"] for item in res_amp.json()["items"]] == ["Storm Quest"]
+    assert f"genre={action_adv['value']}" in res_amp.json()["query"]
+    assert res_amp.json()["summary"] == "genre is Action & Adventure"
+
+    # Display label with "&" matching a library genre also resolves to its Plex filter key
+    res_label = client.post("/api/collections/smart/preview", json={
+        "library_key": "1",
+        "rule": {"conditions": [{"field": "genre", "op": "is", "value": "Action & Adventure"}]},
+    })
+    assert res_label.status_code == 200, res_label.text
+    assert [item["title"] for item in res_label.json()["items"]] == ["Storm Quest"]
+    assert f"genre={action_adv['value']}" in res_label.json()["query"]
+
+    # Round-trip Unicode genre option
+    world.plex.smart_queries.clear()
+    res_uni = client.post("/api/collections/smart/preview", json={
+        "library_key": "1",
+        "rule": {
+            "conditions": [{"field": "genre", "op": "is", "value": komoedie["value"]}],
             "sort": "title_asc",
             "limit": 10,
         },
     })
-    assert res.status_code == 200, res.text
-    data = res.json()
-    encoded = quote("Komödie", safe="")
-    assert f"genre={encoded}" in data["query"]
-    assert f"genre={encoded}" in world.plex.smart_queries[-1]
-    assert [item["title"] for item in data["items"]] == ["Lustige Nacht"]
+    assert res_uni.status_code == 200, res_uni.text
+    assert [item["title"] for item in res_uni.json()["items"]] == ["Lustige Nacht"]
+    assert res_uni.json()["summary"] == "genre is Komödie"
 
+    # Direct Unicode genre encoding still percent-encodes cleanly in compile_query
+    encoded = quote("Komödie", safe="")
+    q = smart.compile_query(smart.validate_rule({
+        "conditions": [{"field": "genre", "op": "is", "value": "Komödie"}],
+    }))
+    assert f"genre={encoded}" in q
+
+    # Negation with Thriller + rolling weeks
     res_not = client.post("/api/collections/smart/preview", json={
         "library_key": "1",
         "rule": {
             "conditions": [
-                {"field": "genre", "op": "is_not", "value": "Thriller"},
+                {"field": "genre", "op": "is_not", "value": thriller["value"]},
                 {"field": "added_at", "op": "in_last", "amount": 2, "unit": "w"},
             ],
             "sort": "title_asc",
         },
     })
     assert res_not.status_code == 200, res_not.text
-    assert "genre!=Thriller" in res_not.json()["query"]
+    assert f"genre!={thriller['value']}" in res_not.json()["query"]
     assert "addedAt>>=-2w" in res_not.json()["query"]
-    assert [item["title"] for item in res_not.json()["items"]] == ["Lustige Nacht"]
+    assert [item["title"] for item in res_not.json()["items"]] == ["Lustige Nacht", "Storm Quest"]
+
+    # Non-library genre strings containing "&" are still rejected
+    for bad in ("Thriller&unwatched=0", "Action & Unknown"):
+        res_bad = client.post("/api/collections/smart/preview", json={
+            "library_key": "1",
+            "rule": {"conditions": [{"field": "genre", "op": "is", "value": bad}]},
+        })
+        assert res_bad.status_code == 400, (bad, res_bad.text)
 
 
-def test_smart_rule_rolling_units_and_cap_paging(world, client):  # noqa: F811
+def test_smart_rule_rolling_units_cap_paging_and_missing_total(world, client):  # noqa: F811
     now = int(time.time())
     for i in range(5):
         key = world.plex.add_movie(f"Thriller {i}", 2024, f"200{i}")
@@ -141,10 +234,13 @@ def test_smart_rule_rolling_units_and_cap_paging(world, client):  # noqa: F811
     client.post("/api/libraries", json={"enabled": [lib["key"] for lib in libs]})
     assert run(client, "POST", "/api/setup/finish")["status"] == "done"
 
+    opts = client.get("/api/collections/smart/options").json()
+    thriller_key = _genre_option(opts, "Thriller")["value"]
+
     # Cap 3 over 5 matches, page size 2 -> page 1 has 2 items, page 2 has 1 item, page 3 has 0 items
     page1 = client.post("/api/collections/smart/preview", json={
         "library_key": "1",
-        "rule": {"conditions": [{"field": "genre", "op": "is", "value": "Thriller"}], "sort": "added_desc", "limit": 3},
+        "rule": {"conditions": [{"field": "genre", "op": "is", "value": thriller_key}], "sort": "added_desc", "limit": 3},
         "page": 1,
         "page_size": 2,
     }).json()
@@ -153,7 +249,7 @@ def test_smart_rule_rolling_units_and_cap_paging(world, client):  # noqa: F811
 
     page2 = client.post("/api/collections/smart/preview", json={
         "library_key": "1",
-        "rule": {"conditions": [{"field": "genre", "op": "is", "value": "Thriller"}], "sort": "added_desc", "limit": 3},
+        "rule": {"conditions": [{"field": "genre", "op": "is", "value": thriller_key}], "sort": "added_desc", "limit": 3},
         "page": 2,
         "page_size": 2,
     }).json()
@@ -161,7 +257,7 @@ def test_smart_rule_rolling_units_and_cap_paging(world, client):  # noqa: F811
 
     page3 = client.post("/api/collections/smart/preview", json={
         "library_key": "1",
-        "rule": {"conditions": [{"field": "genre", "op": "is", "value": "Thriller"}], "sort": "added_desc", "limit": 3},
+        "rule": {"conditions": [{"field": "genre", "op": "is", "value": thriller_key}], "sort": "added_desc", "limit": 3},
         "page": 3,
         "page_size": 2,
     }).json()
@@ -174,16 +270,39 @@ def test_smart_rule_rolling_units_and_cap_paging(world, client):  # noqa: F811
     }).json()
     assert empty["total"] == 0 and empty["capped_total"] == 0 and empty["pages"] == 1 and empty["items"] == []
 
-    # All rolling units compile cleanly
-    for unit in ("d", "w", "m", "y"):
+    # Missing totalSize on a full page raises an explicit incomplete-result error (502)
+    world.plex.omit_total_size = True
+    full_no_total = client.post("/api/collections/smart/preview", json={
+        "library_key": "1",
+        "rule": {"conditions": [{"field": "genre", "op": "is", "value": thriller_key}], "limit": 20},
+        "page": 1,
+        "page_size": 2,
+    })
+    assert full_no_total.status_code == 502
+    assert "total" in full_no_total.json()["detail"].lower()
+
+    # Short page without totalSize still knows its exact total
+    short_no_total = client.post("/api/collections/smart/preview", json={
+        "library_key": "1",
+        "rule": {"conditions": [{"field": "genre", "op": "is", "value": thriller_key}], "limit": 20},
+        "page": 1,
+        "page_size": 10,
+    })
+    assert short_no_total.status_code == 200, short_no_total.text
+    assert short_no_total.json()["total"] == 5
+    world.plex.omit_total_size = False
+
+    # All rolling units compile with Plex suffixes (m -> mon)
+    expected_suffix = {"d": "d", "w": "w", "m": "mon", "y": "y"}
+    for unit, suffix in expected_suffix.items():
         q = smart.compile_query(smart.validate_rule({
             "conditions": [{"field": "added_at", "op": "not_in_last", "amount": 2, "unit": unit}],
             "sort": "added_asc",
         }))
-        assert f"addedAt<<=-2{unit}" in q
+        assert f"addedAt<<=-2{suffix}" in q
 
 
-def test_smart_rule_validation_and_library_checks(world, client):  # noqa: F811
+def test_smart_rule_validation_strict_types_and_library_checks(world, client):  # noqa: F811
     _setup_movies(world, client)
 
     # Non-movie or missing library -> 404
@@ -196,7 +315,9 @@ def test_smart_rule_validation_and_library_checks(world, client):  # noqa: F811
         "rule": {"conditions": [{"field": "unplayed", "op": "is", "value": True}]},
     }).status_code == 404
 
-    # Extra/arbitrary keys (raw query, url, token) are forbidden (422)
+    # Strict type checks & extra keys are rejected before calling Plex (422)
+    world.router.log.clear()
+    world.plex.pages.clear()
     for bad_payload in (
         {"library_key": "1", "query": "type=1", "rule": {"conditions": [{"field": "unplayed", "op": "is", "value": True}]}},
         {"library_key": "1", "url": "https://evil.test", "rule": {"conditions": [{"field": "unplayed", "op": "is", "value": True}]}},
@@ -204,8 +325,16 @@ def test_smart_rule_validation_and_library_checks(world, client):  # noqa: F811
         {"library_key": "1", "rule": {"conditions": [{"field": "unplayed", "op": "is", "value": True, "extra": 1}]}},
         {"library_key": "1", "rule": {"conditions": [{"field": "director", "op": "is", "value": "Someone"}]}},
         {"library_key": "1", "rule": {"conditions": [{"field": "added_at", "op": "in_last", "amount": 30, "unit": "h"}]}},
+        # Boolean coerced to int / int coerced to bool must be rejected with 422 before Plex
+        {"library_key": "1", "rule": {"conditions": [{"field": "added_at", "op": "in_last", "amount": True, "unit": "d"}]}},
+        {"library_key": "1", "rule": {"conditions": [{"field": "unplayed", "op": "is", "value": True}], "limit": True}},
+        {"library_key": "1", "page": True, "rule": {"conditions": [{"field": "unplayed", "op": "is", "value": True}]}},
+        {"library_key": "1", "page_size": True, "rule": {"conditions": [{"field": "unplayed", "op": "is", "value": True}]}},
+        {"library_key": "1", "rule": {"conditions": [{"field": "unplayed", "op": "is", "value": 1}]}},
     ):
         assert client.post("/api/collections/smart/preview", json=bad_payload).status_code == 422, bad_payload
+    assert world.router.log == []
+    assert world.plex.pages == []
 
     # Semantic rejections -> 400
     for bad_rule in (
@@ -217,6 +346,7 @@ def test_smart_rule_validation_and_library_checks(world, client):  # noqa: F811
         {"conditions": [{"field": "genre", "op": "is", "value": "   "}]},
         {"conditions": [{"field": "unplayed", "op": "is_not", "value": True}]},
         {"conditions": [{"field": "unplayed", "op": "is", "value": "yes"}]},
+        {"conditions": [{"field": "unplayed", "op": "is", "value": "true"}]},
         {"conditions": [{"field": "added_at", "op": "in_last", "amount": 0, "unit": "d"}]},
         {"conditions": [{"field": "added_at", "op": "in_last", "amount": 4000, "unit": "d"}]},
         {"conditions": [{"field": "unplayed", "op": "is", "value": True}], "limit": 0},

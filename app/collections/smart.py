@@ -19,6 +19,8 @@ GENRE_OPS = ("is", "is_not")
 UNPLAYED_OPS = ("is",)
 DATE_OPS = ("in_last", "not_in_last")
 TIME_UNITS = {"d": "days", "w": "weeks", "m": "months", "y": "years"}
+# Plex uses "m" for minutes and "mon" for months in relative date filters.
+_PLEX_TIME_UNITS = {"d": "d", "w": "w", "m": "mon", "y": "y"}
 MAX_RULES = 12
 MAX_AMOUNT = 3650
 MIN_LIMIT = 1
@@ -46,14 +48,14 @@ UNSUPPORTED_FEATURES = [
     "Additional filter fields beyond genre, unplayed status, and relative date added.",
 ]
 
-_FORBIDDEN_SUBSTRINGS = ("://", "?", "#", "&", "=", ";", "/", "\\", "x-plex-token")
+_ALWAYS_FORBIDDEN = ("://", "?", "#", "=", ";", "/", "\\", "x-plex-token")
 
 
 class SmartRuleError(ValueError):
     """Raised when a smart rule payload fails strict allowlist validation."""
 
 
-def _clean_genre(raw: Any) -> str:
+def _clean_genre(raw: Any, *, allow_ampersand: bool = False) -> str:
     if not isinstance(raw, str):
         raise SmartRuleError("Genre must be a string")
     value = " ".join(unicodedata.normalize("NFC", raw).split())
@@ -62,7 +64,8 @@ def _clean_genre(raw: Any) -> str:
     if any(ord(ch) < 32 or ord(ch) == 127 for ch in value):
         raise SmartRuleError("Genre must not contain control characters")
     lowered = value.casefold()
-    if any(token in lowered for token in _FORBIDDEN_SUBSTRINGS):
+    forbidden = _ALWAYS_FORBIDDEN if allow_ampersand else (*_ALWAYS_FORBIDDEN, "&")
+    if any(token in lowered for token in forbidden):
         raise SmartRuleError("Genre contains disallowed characters or query syntax")
     return value
 
@@ -75,7 +78,7 @@ def _require_int(raw: Any, label: str, low: int, high: int) -> int:
     return raw
 
 
-def validate_rule(rule: dict[str, Any]) -> dict[str, Any]:
+def validate_rule(rule: dict[str, Any], *, allow_ampersand: bool = False) -> dict[str, Any]:
     """Validate and normalize a smart rule definition."""
     if not isinstance(rule, dict):
         raise SmartRuleError("Rule must be an object")
@@ -96,7 +99,7 @@ def validate_rule(rule: dict[str, Any]) -> dict[str, Any]:
         if field == "genre":
             if op not in GENRE_OPS:
                 raise SmartRuleError(f"Unsupported operator for genre: {op!r}")
-            value = _clean_genre(entry.get("value"))
+            value = _clean_genre(entry.get("value"), allow_ampersand=allow_ampersand)
             if entry.get("amount") is not None or entry.get("unit") is not None:
                 raise SmartRuleError("Genre condition cannot set amount or unit")
             conditions.append({"field": "genre", "op": op, "value": value, "amount": None, "unit": None})
@@ -132,20 +135,20 @@ def validate_rule(rule: dict[str, Any]) -> dict[str, Any]:
 
 
 def compile_query(rule: dict[str, Any]) -> str:
-    """Compile a validated rule into a Plex filter query string with operators unescaped."""
+    """Compile a validated rule into a Plex filter query string."""
     parts = [f"type={TYPE_MOVIE}"]
     for cond in rule["conditions"]:
         field = cond["field"]
         op = cond["op"]
         if field == "genre":
-            encoded = quote(cond["value"], safe="")
+            encoded = quote(cond.get("filter_key") or cond["value"], safe="")
             parts.append(f"genre={encoded}" if op == "is" else f"genre!={encoded}")
         elif field == "unplayed":
             parts.append("unwatched=1" if cond["value"] else "unwatched=0")
         elif field == "added_at":
             amount = cond["amount"]
-            unit = cond["unit"]
-            parts.append(f"addedAt>>=-{amount}{unit}" if op == "in_last" else f"addedAt<<=-{amount}{unit}")
+            plex_unit = _PLEX_TIME_UNITS[cond["unit"]]
+            parts.append(f"addedAt>>=-{amount}{plex_unit}" if op == "in_last" else f"addedAt<<=-{amount}{plex_unit}")
     parts.append(f"sort={SORT_KEYS[rule['sort']][1]}")
     return "&".join(parts)
 
@@ -157,7 +160,8 @@ def summarize(rule: dict[str, Any]) -> str:
         field = cond["field"]
         op = cond["op"]
         if field == "genre":
-            chunks.append(f"genre {'is' if op == 'is' else 'is not'} {cond['value']}")
+            label = cond.get("label") or cond["value"]
+            chunks.append(f"genre {'is' if op == 'is' else 'is not'} {label}")
         elif field == "unplayed":
             chunks.append("unwatched" if cond["value"] else "watched")
         elif field == "added_at":
@@ -182,9 +186,40 @@ def _genre_options(rows: list[dict]) -> list[dict]:
     seen: dict[str, str] = {}
     for row in rows:
         name = " ".join(unicodedata.normalize("NFC", str(row.get("title") or "")).split())
-        if name:
-            seen.setdefault(name.casefold(), name)
-    return [{"value": name, "label": name} for name in sorted(seen.values(), key=str.casefold)]
+        key = str(row.get("key") or "").strip()
+        if name and key:
+            seen.setdefault(key, name)
+    return [{"value": key, "label": name} for key, name in sorted(seen.items(), key=lambda pair: pair[1].casefold())]
+
+
+def _resolve_genres(rule: dict[str, Any], genre_rows: list[dict]) -> dict[str, Any]:
+    """Map library-provided genre keys or labels to validated Plex filter keys and display labels."""
+    by_key: dict[str, tuple[str, str]] = {}
+    by_label: dict[str, tuple[str, str]] = {}
+    for row in genre_rows:
+        name = " ".join(unicodedata.normalize("NFC", str(row.get("title") or "")).split())
+        key = str(row.get("key") or "").strip()
+        if not name or not key:
+            continue
+        by_key.setdefault(key, (key, name))
+        by_label.setdefault(name.casefold(), (key, name))
+
+    resolved_conditions: list[dict[str, Any]] = []
+    for cond in rule["conditions"]:
+        if cond["field"] != "genre":
+            resolved_conditions.append(cond)
+            continue
+        raw = cond["value"]
+        match = by_key.get(raw) or by_label.get(raw.casefold())
+        if match is not None:
+            filter_key, label = match
+            safe_key = _clean_genre(filter_key, allow_ampersand=False)
+            resolved_conditions.append({**cond, "filter_key": safe_key, "label": label})
+        else:
+            # Non-library genre strings still reject "&" and query syntax strictly.
+            safe_value = _clean_genre(raw, allow_ampersand=False)
+            resolved_conditions.append({**cond, "value": safe_value, "filter_key": safe_value, "label": safe_value})
+    return {**rule, "conditions": resolved_conditions}
 
 
 async def options(library_key: str | None = None) -> dict[str, Any]:
@@ -236,11 +271,16 @@ async def preview(library_key: str, raw_rule: dict[str, Any], page: int = 1, pag
         raise LookupError("Plex movie library not found")
     page = _require_int(page, "Page", 1, 10000)
     page_size = _require_int(page_size, "Page size", 1, MAX_PAGE_SIZE)
-    rule = validate_rule(raw_rule)
+    rule = validate_rule(raw_rule, allow_ampersand=True)
+
+    plex = Plex.from_settings()
+    if any(cond["field"] == "genre" for cond in rule["conditions"]):
+        genre_rows = await plex.filter_values(library_key, "genre")
+        rule = _resolve_genres(rule, genre_rows)
+
     query = compile_query(rule)
     rolling_dates = any(cond["field"] == "added_at" for cond in rule["conditions"])
 
-    plex = Plex.from_settings()
     ident = await plex.identity()
     limit = rule["limit"]
 
