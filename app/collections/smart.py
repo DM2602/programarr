@@ -272,6 +272,9 @@ async def preview(library_key: str, raw_rule: dict[str, Any], page: int = 1, pag
     page = _require_int(page, "Page", 1, 10000)
     page_size = _require_int(page_size, "Page size", 1, MAX_PAGE_SIZE)
     rule = validate_rule(raw_rule, allow_ampersand=True)
+    is_random = rule["sort"] == "random"
+    if is_random and page > 1:
+        raise SmartRuleError("Random sort returns a single sample page; run Preview again to reshuffle")
 
     plex = Plex.from_settings()
     if any(cond["field"] == "genre" for cond in rule["conditions"]):
@@ -294,7 +297,7 @@ async def preview(library_key: str, raw_rule: dict[str, Any], page: int = 1, pag
         total, raw_items = await plex.smart_preview(library_key, query, start=start, size=fetch_size)
 
     capped_total = min(total, limit) if limit is not None else total
-    pages = max(1, math.ceil(capped_total / page_size)) if capped_total else 1
+    pages = 1 if is_random else (max(1, math.ceil(capped_total / page_size)) if capped_total else 1)
 
     keys = [str(meta["ratingKey"]) for meta in raw_items if meta.get("ratingKey") not in (None, "")]
     local_keys = {

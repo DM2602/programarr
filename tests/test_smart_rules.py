@@ -358,3 +358,39 @@ def test_smart_rule_validation_strict_types_and_library_checks(world, client):  
     # Reject unknown sort and arbitrary query strings in validator directly
     with pytest.raises(smart.SmartRuleError):
         smart.validate_rule({"conditions": [{"field": "unplayed", "op": "is", "value": True}], "sort": "evil"})
+
+
+def test_smart_rule_random_sort_returns_single_sample_page(world, client):  # noqa: F811
+    now = int(time.time())
+    for i in range(25):
+        key = world.plex.add_movie(f"Random Movie {i:02d}", 2024, f"40{i:02d}")
+        world.plex.set_genres(key, "Thriller")
+        world.plex.set_movie(key, addedAt=now - i * 3600)
+    libs = client.post("/api/libraries/refresh").json()["libraries"]
+    client.post("/api/libraries", json={"enabled": [lib["key"] for lib in libs]})
+    assert run(client, "POST", "/api/setup/finish")["status"] == "done"
+
+    payload = {
+        "library_key": "1",
+        "rule": {"conditions": [{"field": "unplayed", "op": "is", "value": True}], "sort": "random", "limit": 25},
+        "page": 1,
+        "page_size": 20,
+    }
+    first = client.post("/api/collections/smart/preview", json=payload)
+    assert first.status_code == 200, first.text
+    first_data = first.json()
+    assert first_data["total"] == 25 and first_data["capped_total"] == 25
+    assert first_data["pages"] == 1 and len(first_data["items"]) == 20
+
+    # A second random preview genuinely reshuffles instead of repeating a fixed seed.
+    second = client.post("/api/collections/smart/preview", json=payload)
+    assert second.status_code == 200, second.text
+    assert [i["key"] for i in second.json()["items"]] != [i["key"] for i in first_data["items"]]
+
+    # Requesting page 2 with random sort is rejected before contacting Plex.
+    world.router.log.clear()
+    world.plex.pages.clear()
+    page2 = client.post("/api/collections/smart/preview", json={**payload, "page": 2})
+    assert page2.status_code == 400 and "random" in page2.json()["detail"].lower()
+    assert world.router.log == []
+    assert world.plex.pages == []

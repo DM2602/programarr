@@ -442,6 +442,12 @@ export function SmartPreview() {
             <Empty title="No matching titles">Plex returned no movies for this rule.</Empty>
           )}
 
+          {submitted?.rule.sort === "random" && preview.capped_total > preview.items.length && (
+            <p className="text-xs text-gray-400">
+              Random sort shows one sample page — click Preview again to reshuffle.
+            </p>
+          )}
+
           {preview.pages > 1 && submitted && (
             <div className="flex items-center justify-between gap-3">
               <Button

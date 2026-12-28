@@ -42,7 +42,8 @@ enabled movie library without creating a collection or writing membership.
   sent to Plex using its `mon` suffix (not `m`, which Plex treats as minutes).
 - Library genres are submitted using Plex's filter keys, so labels such as `Action & Adventure` work cleanly.
 - Choose a sort order and an optional cap (1–500). Changing the library, rules, sort, or cap clears the current
-  preview until you run **Preview** again.
+  preview until you run **Preview** again. Random sort returns one sample page per preview; run **Preview** again to
+  reshuffle.
 - Plex evaluates the query directly for the connected account (for example
   `type=1&unwatched=1&genre=Thriller&addedAt>>=-30d&sort=addedAt:desc`).
 - Programarr shows the connected server and account, the total and capped counts, rolling-date status, matching

@@ -85,6 +85,7 @@ class FakePlex:
         self.account = "owner"
         self.smart_queries: list[str] = []
         self.omit_total_size = False
+        self._random_seq = 0
         (self.media_root / "movies").mkdir(parents=True, exist_ok=True)
         (self.media_root / "tv").mkdir(parents=True, exist_ok=True)
         self.app = self._make_app()
@@ -645,8 +646,9 @@ class FakePlex:
             if sort_value == "rating:desc":
                 return sorted(items, key=lambda i: (-(i.get("rating") or 0), i["title"]))
             if sort_value == "random":
+                plex._random_seq += 1
                 out = list(items)
-                random.Random(42).shuffle(out)
+                random.Random(plex._random_seq).shuffle(out)
                 return out
             return items
 
