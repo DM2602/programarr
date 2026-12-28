@@ -326,3 +326,74 @@ async def test_t05_removed_node_detached_and_unbound_clone(world):
     assert detached["in_flow"] == 0
     assert detached["plex_key"] in world.plex.collections
     assert graphs.check(_grouped_graph(dimension="director", name="No placeholder")).ok is False
+
+
+async def test_t05_missing_source_movie_freezes_grouped_writes(world):
+    keys = _seed_director_library(world)
+    await _sync_movies(world)
+
+    flow_id = flow_store.create("Studio mirror", _grouped_graph(dimension="studio", min_titles=5))
+    first = await flow_engine.run(flow_id, "manual", dry_run=False)
+    assert first["outcome"] == "ok", first
+    north_row = next(r for r in collection_store.grouped_for_node(flow_id, "grp1") if r["group_name"] == "North Star")
+    plex_key = north_row["plex_key"]
+    original_members = set(world.plex.collections[plex_key]["items"])
+    assert len(original_members) == 6
+
+    # Remove one movie from Plex WITHOUT resyncing local items table so listing.movies misses it.
+    missing_key = keys["Alpha"][-1]
+    world.plex.items.pop(missing_key)
+    world.plex.collection_calls.clear()
+
+    res = await flow_engine.run(flow_id, "manual", dry_run=False)
+    assert res["outcome"] == "partial", res
+    grouped = next(n for n in flow_store.run_detail(res["run"])["nodes"] if n["id"] == "grp1")["grouped"]
+    assert grouped["frozen"] is not None
+    assert "not found in Plex" in grouped["frozen"]
+    assert world.plex.collection_calls == []
+    assert set(world.plex.collections[plex_key]["items"]) == original_members
+
+
+async def test_t05_append_dry_run_reports_no_removals(world):
+    _seed_director_library(world)
+    await _sync_movies(world)
+
+    # Sync live with Append and 6 movies in North Star
+    flow_id = flow_store.create("Studio append", _grouped_graph(dimension="studio", min_titles=5, sync="append"))
+    assert (await flow_engine.run(flow_id, "manual", dry_run=False))["outcome"] == "ok"
+
+    # Cap to 5 matching movies while keeping North Star eligible: Append dry run must show 0 removals
+    flow_store.update(flow_id, graph=_grouped_graph(dimension="studio", min_titles=5, max_items=5, sync="append"))
+    dry_append = await flow_engine.run(flow_id, "manual", dry_run=True)
+    assert dry_append["collections"]["removed"] == 0
+
+    # Mirror dry run with the exact same cap reports 1 removal
+    flow_store.update(flow_id, graph=_grouped_graph(dimension="studio", min_titles=5, max_items=5, sync="mirror"))
+    dry_mirror = await flow_engine.run(flow_id, "manual", dry_run=True)
+    assert dry_mirror["collections"]["removed"] == 1
+
+
+async def test_t05_ordinary_output_conflicts_with_live_grouped_child(world, client):  # noqa: F811
+    _seed_director_library(world)
+    await _sync_movies(world)
+
+    grouped_id = flow_store.create("Live directors", _grouped_graph(dimension="director", min_titles=5, name="{group}"))
+    flow_store.update(grouped_id, dry_run=False)
+    assert (await flow_engine.run(grouped_id, "manual", dry_run=False))["outcome"] == "ok"
+
+    ordinary_graph = {
+        "nodes": [
+            {"id": "src1", "type": "plex_library", "config": {"library": "1"}, "position": {"x": 0, "y": 0}},
+            {"id": "col1", "type": "collection", "config": {
+                "library": "1", "name": "Alpha Director", "sync": "mirror", "order": "alpha",
+                "limit": None, "sort_title": "",
+            }, "position": {"x": 300, "y": 0}},
+        ],
+        "edges": [{"source": "src1", "port": "out", "target": "col1"}],
+    }
+    ordinary_id = flow_store.create("Ordinary clash", ordinary_graph)
+    clashes = collection_store.conflicts(ordinary_id, ordinary_graph)
+    assert clashes and "Alpha Director" in clashes[0]
+
+    res = client.put(f"/api/flows/{ordinary_id}", json={"dry_run": False})
+    assert res.status_code == 400 and "Alpha Director" in res.json()["detail"]

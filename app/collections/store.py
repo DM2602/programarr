@@ -196,10 +196,14 @@ def conflicts(flow_id: int, graph: dict) -> list[str]:
                 continue
             name = config["name"]
             for other in others:
-                if other["library_key"] != config["library"] or other["group_dimension"] is not None:
+                if other["library_key"] != config["library"]:
                     continue
-                same = other["name_template"] == name or (
-                    "{" not in name and (other["title"] or "").casefold() == " ".join(name.split()).casefold())
+                if other["group_dimension"] is not None:
+                    # Grouped children compare against their resolved title only.
+                    same = "{" not in name and (other["title"] or "").casefold() == " ".join(name.split()).casefold()
+                else:
+                    same = other["name_template"] == name or (
+                        "{" not in name and (other["title"] or "").casefold() == " ".join(name.split()).casefold())
                 if same:
                     title = other["title"] or resolve(other["name_template"], None)
                     found.append(f"The flow «{other['flow_name']}» keeps the collection «{title}» in this library")

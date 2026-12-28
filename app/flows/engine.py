@@ -499,25 +499,41 @@ async def _collections(flow_id: int, checked: graphs.Checked, nodes: dict[str, d
         if not lib_key:
             notes.append(f"{info['label']}: connect one Plex movie library")
             continue
+        node_incomplete = _incomplete(checked, nodes, node_id)
         if titles and lib_key not in listings:
             listings[lib_key] = await _list_movies(lib_key)
         listing = listings.get(lib_key)
-        # Ensure movie states (e.g. studio) are populated if titles bypassed PlexLibraryFilter.
-        if listing is not None and titles and any(title.movie is None for title in titles):
-            enriched = []
+        # Ensure every incoming movie (and every copy) is present in the fresh Plex listing;
+        # missing movies or copies mark the input incomplete so mirrored grouped writes freeze.
+        if listing is not None and titles:
+            enriched: list[Title] = []
+            unread: list[Title] = []
             for title in titles:
                 states = [listing.movies.get(copy.key) for copy in title.copies]
-                if None not in states and states:
+                if not states or None in states:
+                    unread.append(title)
+                elif title.movie is None:
                     enriched.append(replace(title, movie=one_movie(states)))
                 else:
                     enriched.append(title)
             titles = enriched
+            if unread:
+                verb = "read from" if listing.error else "found in"
+                for title in unread:
+                    trace[(title.media_id, node_id)] = (None, f"Not {verb} Plex")
+                info["entries"] = {"failed": len(unread)}
+                text = f"{len(unread)} movie{'s' if len(unread) != 1 else ''} not {verb} Plex"
+                info["incomplete"] = "; ".join(filter(None, [info.get("incomplete"), text]))
+                node_incomplete = "; ".join(filter(None, [node_incomplete, text]))
+                note = f"{listing.name}: {text}{f' ({listing.error})' if listing.error else ''}"
+                if note not in notes:
+                    notes.append(note)
         list_name = nodes[source]["name"] if source else None
         values = dict(nodes[source].get("values") or {}) if source else {}
         jobs.progress(message=f"Grouped collections ({config['dimension']})")
         g_outcome = await grouped_collections.run_grouped_output(
             flow_id, node_id, {**config, "library": lib_key}, titles, listing, arr_titles,
-            list_name, dry, values, incomplete=_incomplete(checked, nodes, node_id),
+            list_name, dry, values, incomplete=node_incomplete,
         )
         for media_id, verdict in g_outcome.verdicts.items():
             trace[(media_id, node_id)] = (verdict.port, verdict.detail)
