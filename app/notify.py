@@ -112,10 +112,11 @@ async def send(kind: str, title: str, description: str = "", image: bytes | None
                 return False
             if response.status_code == 429 and attempt == 0:
                 try:
-                    wait = float(response.json().get("retry_after", 2))
+                    answer = response.json()
                 except ValueError:
-                    wait = 2.0
-                await asyncio.sleep(min(wait, 10.0))
+                    answer = None
+                asked = answer.get("retry_after") if isinstance(answer, dict) else None
+                await asyncio.sleep(http.retry_after(asked, default=2.0))
                 continue
             return response.status_code < 300
     return False

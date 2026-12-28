@@ -1,7 +1,8 @@
 """Award collections: the awards source (Kometa's IMDb award data) and the flow templates built on it."""
+import httpx
 import pytest
 
-from app import db, settings
+from app import db, http, settings
 from app.flows import engine, graph, store, templates
 from app.lists import awards
 from app.lists.base import SourceError
@@ -170,3 +171,28 @@ async def test_year_of_the_ceremony_in_collection_names(ceremonies):
     assert result["message"] == "Dry run: collections: 1 to add", result
     assert db.get().one("SELECT title FROM collections")["title"] == "Academy Awards 2025"  # not this year
     assert SOURCE.values(params(editions="all")) == {}
+
+
+@pytest.mark.parametrize("body", [
+    "2026: [unclosed",                            # no YAML
+    "2026: 2026-13-45",                           # a date that does not exist
+    "- a list",
+    "2026: text",                                 # a ceremony that is no mapping
+    "2026: {oscar: text}",
+    "2026: {oscar: {picture: text}}",
+    "2026: {oscar: {picture: {winner: 5}}}",
+])
+async def test_broken_award_data_ends_in_a_message(world, monkeypatch, body):
+    monkeypatch.setattr(http, "_transport", httpx.MockTransport(lambda request: httpx.Response(200, text=body)))
+    awards._parsed.clear()
+    with pytest.raises(SourceError, match="IMDb awards: unexpected data"):
+        await SOURCE.fetch(params())
+
+
+async def test_award_data_is_read_only_up_to_a_limit(world, monkeypatch):
+    monkeypatch.setattr(awards, "MAX_BYTES", 1024, raising=False)
+    body = "#" * 4096
+    monkeypatch.setattr(http, "_transport", httpx.MockTransport(lambda request: httpx.Response(200, text=body)))
+    awards._parsed.clear()
+    with pytest.raises(SourceError, match="IMDb awards: File larger than"):
+        await SOURCE.fetch(params())

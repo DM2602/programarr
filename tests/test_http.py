@@ -10,13 +10,13 @@ from app.plex import Plex, PlexError
 from tests.test_web import client  # noqa: F401 - fixture
 
 
-def _resolves_to(monkeypatch, address: str) -> list[str]:
+def _resolves_to(monkeypatch, *addresses: str) -> list[str]:
     looked_up: list[str] = []
 
     def getaddrinfo(host, port, *args, **kwargs):
         looked_up.append(host)
-        family = socket.AF_INET6 if ":" in address else socket.AF_INET
-        return [(family, socket.SOCK_STREAM, 6, "", (address, port))]
+        return [(socket.AF_INET6 if ":" in address else socket.AF_INET, socket.SOCK_STREAM, 6, "", (address, port))
+                for address in addresses]
 
     monkeypatch.setattr(socket, "getaddrinfo", getaddrinfo)
     return looked_up
@@ -346,3 +346,116 @@ async def test_tpdb_preview_errors_do_not_trigger_login_or_full_download(world, 
         data, content_type = await tpdb.fetch(ref, thumb=True)
         assert data == b"\xff\xd8\xfffull" and content_type == "image/jpeg"
         assert requests == ["https://cdn.tpdb.test/thumb.jpg", "https://tpdb.test/api/assets/42"]
+
+
+async def test_download_takes_the_next_checked_address_when_one_is_unreachable(monkeypatch):
+    looked_up = _resolves_to(monkeypatch, "2606:4700::1111", "2606:4700::1001", "93.184.215.14")
+    connected: list[str] = []
+
+    async def connect_tcp(self, host, port, **kwargs):
+        connected.append(host)
+        if ":" in host:
+            raise httpcore.ConnectError("no IPv6 route")
+        return httpcore.AsyncMockStream([b"HTTP/1.1 200 OK\r\nContent-Length: 3\r\n\r\nabc"])
+
+    monkeypatch.setattr(httpcore.AnyIOBackend, "connect_tcp", connect_tcp)
+    data, _ = await http.fetch_public("https://images.example/poster.jpg")
+    # The other kind of address comes second, and the name is still looked up only once.
+    assert data == b"abc" and looked_up == ["images.example"]
+    assert connected == ["2606:4700::1111", "93.184.215.14"]
+
+
+async def test_every_address_gets_a_fair_part_of_the_connect_time(monkeypatch):
+    _resolves_to(monkeypatch, *[f"93.184.215.{n}" for n in range(1, 9)])
+    timeouts: list[float] = []
+
+    async def connect_tcp(self, host, port, timeout=None, **kwargs):
+        timeouts.append(timeout)
+        raise httpcore.ConnectTimeout("no answer")
+
+    monkeypatch.setattr(httpcore.AnyIOBackend, "connect_tcp", connect_tcp)
+    with pytest.raises(http.FetchError, match="Cannot load image: ConnectTimeout"):
+        await http.fetch_public("https://images.example/poster.jpg")
+    # Not an eighth of the 15 seconds each, and never more than all of them.
+    assert len(timeouts) == 8 and all(4.9 < timeout <= 15 for timeout in timeouts)
+
+
+@pytest.mark.parametrize("host", ["a" * 64 + ".example", "a..example"])
+async def test_download_from_a_name_that_cannot_be_looked_up_ends_in_a_message(host):
+    with pytest.raises(http.FetchError, match="Cannot resolve address"):
+        await http.fetch_public(f"https://{host}/poster.jpg")
+
+
+async def test_download_does_not_connect_to_what_is_no_address(monkeypatch):
+    _resolves_to(monkeypatch, "fe80::1%")
+    with pytest.raises(http.FetchError, match="Cannot resolve address"):
+        await http.fetch_public("https://images.example/poster.jpg")
+
+
+@pytest.mark.parametrize("url", ["https://xn--a/x.jpg", "http://[::1/x.jpg", "https://images.example:99999/x.jpg"])
+async def test_download_of_an_unreadable_address_ends_in_a_message(monkeypatch, url):
+    with pytest.raises(http.FetchError, match="Not a valid address"):
+        await http.fetch_public(url)
+    # The same address as the target of a redirect.
+    redirect = httpx.MockTransport(lambda request: httpx.Response(302, headers={"location": url}))
+    monkeypatch.setattr(http, "_transport", redirect)
+    with pytest.raises(http.FetchError):
+        await http.fetch_public("https://images.example/poster.jpg")
+
+
+def test_address_with_a_broken_international_name_is_refused(world, client):  # noqa: F811
+    from app import notify
+    from app.util import safe_http_url
+
+    bad = "https://xn--a/api/webhooks/1/abc"
+    assert safe_http_url(bad) is None and not notify.is_discord_webhook(bad)
+    for key in ("discord_webhook", "base_url"):
+        assert client.post("/api/settings", json={key: bad}).status_code == 400
+
+
+def _answers(monkeypatch, module, *responses: httpx.Response) -> list[float]:
+    """The next requests get these answers; returns the waits asked for in between."""
+    waits: list[float] = []
+
+    async def sleep(seconds):
+        waits.append(seconds)
+
+    queue = list(responses)
+    transport = httpx.MockTransport(
+        lambda request: httpx.Response(200) if request.method == "PATCH" else queue.pop(0))
+    monkeypatch.setattr(http, "_transport", transport)
+    monkeypatch.setattr(module.asyncio, "sleep", sleep)
+    return waits
+
+
+@pytest.mark.parametrize("header,wait", [("3", 3), ("120", 10), ("-5", 0), ("nan", 2), ("soon", 2),
+                                         ("Wed, 21 Oct 2015 07:28:00 GMT", 0), ("Wed, 21 Oct 2099 07:28:00 GMT", 10)])
+async def test_tmdb_waits_a_sensible_time_whatever_retry_after_says(world, monkeypatch, header, wait):
+    from app.media import tmdb
+
+    waits = _answers(monkeypatch, tmdb, httpx.Response(429, headers={"Retry-After": header}),
+                     httpx.Response(200, json={"results": []}))
+    assert await tmdb.get("/search/movie") == {"results": []}
+    assert waits == [wait]
+
+
+@pytest.mark.parametrize("body", ["<html>Bad gateway</html>", "[1, 2]", "null"])
+async def test_tmdb_answers_that_are_no_data_end_in_a_message(world, monkeypatch, body):
+    from app.media import tmdb
+    from app.posters.sources import tmdb as images
+    from app.posters.sources.base import SourceError
+
+    _answers(monkeypatch, tmdb, httpx.Response(200, text=body), httpx.Response(200, text=body))
+    with pytest.raises(tmdb.TmdbError, match="TMDB sent"):
+        await tmdb.get("/search/movie")
+    with pytest.raises(SourceError, match="TMDB sent"):
+        await images.test("key")
+
+
+@pytest.mark.parametrize("body", ['{"retry_after": null}', '{"retry_after": "soon"}', "[1]", "<html></html>"])
+async def test_discord_retries_whatever_it_is_told_to_wait(world, monkeypatch, body):
+    from app import notify
+
+    waits = _answers(monkeypatch, notify, httpx.Response(429, text=body), httpx.Response(204))
+    assert await notify.send("test", "Hi", webhook="https://discord.com/api/webhooks/1/abc") is True
+    assert waits == [2]
