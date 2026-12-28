@@ -177,6 +177,7 @@ class Plex:
             "name": data.get("friendlyName", ""),
             "version": data.get("version", ""),
             "machine": data.get("machineIdentifier", ""),
+            "account": data.get("myPlexUsername") or None,
         }
 
     async def sections(self) -> list[dict]:
@@ -243,6 +244,27 @@ class Plex:
             {"type": plex_type, **(filters or {}), "X-Plex-Container-Start": 0, "X-Plex-Container-Size": 0},
         )
         return int(data.get("totalSize", data.get("size", 0)) or 0)
+
+    async def smart_preview(self, section_key: str, query_string: str, start: int = 0,
+                            size: int = 20) -> tuple[int, list[dict]]:
+        """Evaluate a compiled smart-rule filter query in Plex (read-only)."""
+        full_path = (f"/library/sections/{section_key}/all?{query_string}"
+                     f"&X-Plex-Container-Start={start}&X-Plex-Container-Size={size}")
+        data = await self._get(full_path, None, timeout=60.0, shown="smart rule preview")
+        rows = data.get("Metadata")
+        total_raw = data.get("totalSize")
+        if rows is None and (total_raw in (0, "0") or (total_raw is None and data.get("size") in (0, "0"))):
+            rows = []
+        if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
+            raise PlexError("Unexpected response from Plex for smart rule preview")
+        if total_raw is not None:
+            total = _count(total_raw)
+            if total is None or (rows and total < start + len(rows)):
+                raise PlexError("Unexpected total from Plex for smart rule preview")
+            return total, rows
+        if size == 0 or len(rows) >= size or (start > 0 and not rows):
+            raise PlexError("Plex returned an incomplete total count for smart rule preview (missing totalSize)")
+        return start + len(rows), rows
 
     async def metadata(self, rating_key: str) -> dict | None:
         data = await self._get(f"/library/metadata/{rating_key}", {"includeGuids": 1})

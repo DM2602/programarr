@@ -1693,6 +1693,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/collections/smart/options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Smart Rule Options
+         * @description Enabled movie libraries, genres, sorts, units, and Plex account info for smart rule preview.
+         */
+        get: operations["smart_rule_options_api_collections_smart_options_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/collections/smart/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Smart Rule Preview
+         * @description Evaluate a validated smart rule in Plex without creating a collection or writing membership.
+         */
+        post: operations["smart_rule_preview_api_collections_smart_preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/collections/{collection_id}": {
         parameters: {
             query?: never;
@@ -5692,6 +5732,135 @@ export interface components {
             /** Gone */
             gone: boolean;
         };
+        /** SmartOption */
+        SmartOption: {
+            /** Value */
+            value: string;
+            /** Label */
+            label: string;
+        };
+        /** SmartPreviewItem */
+        SmartPreviewItem: {
+            /** Key */
+            key: string;
+            /** Title */
+            title: string;
+            /** Year */
+            year: number | null;
+            /** Added At */
+            added_at: number | null;
+            /** Watched */
+            watched: boolean;
+            /** Genres */
+            genres: string[];
+            /** In Programarr */
+            in_programarr: boolean;
+        };
+        /** SmartPreviewRequest */
+        SmartPreviewRequest: {
+            /** Library Key */
+            library_key: string;
+            rule: components["schemas"]["SmartRuleBody"];
+            /**
+             * Page
+             * @default 1
+             */
+            page?: number;
+            /**
+             * Page Size
+             * @default 20
+             */
+            page_size?: number;
+        };
+        /** SmartPreviewResponse */
+        SmartPreviewResponse: {
+            /** Library Key */
+            library_key: string;
+            /** Library */
+            library: string;
+            /** Server */
+            server: string | null;
+            /** Account */
+            account: string | null;
+            /** Query */
+            query: string;
+            /** Summary */
+            summary: string;
+            /** Rolling Dates */
+            rolling_dates: boolean;
+            /** Total */
+            total: number;
+            /** Capped Total */
+            capped_total: number;
+            /** Limit */
+            limit: number | null;
+            /** Page */
+            page: number;
+            /** Pages */
+            pages: number;
+            /** Page Size */
+            page_size: number;
+            /** Items */
+            items: components["schemas"]["SmartPreviewItem"][];
+            /** Unsupported */
+            unsupported: string[];
+        };
+        /** SmartRuleBody */
+        SmartRuleBody: {
+            /** Conditions */
+            conditions: components["schemas"]["SmartRuleCondition"][];
+            /**
+             * Sort
+             * @default added_desc
+             * @enum {string}
+             */
+            sort?: "added_desc" | "added_asc" | "release_desc" | "release_asc" | "title_asc" | "title_desc" | "rating_desc" | "random";
+            /**
+             * Limit
+             * @default 25
+             */
+            limit?: number | null;
+        };
+        /** SmartRuleCondition */
+        SmartRuleCondition: {
+            /**
+             * Field
+             * @enum {string}
+             */
+            field: "genre" | "unplayed" | "added_at";
+            /**
+             * Op
+             * @enum {string}
+             */
+            op: "is" | "is_not" | "in_last" | "not_in_last";
+            /** Value */
+            value?: string | boolean | null;
+            /** Amount */
+            amount?: number | null;
+            /** Unit */
+            unit?: ("d" | "w" | "m" | "y") | null;
+        };
+        /** SmartRuleOptions */
+        SmartRuleOptions: {
+            /** Libraries */
+            libraries: components["schemas"]["PlexLibrary"][];
+            /** Selected Library */
+            selected_library: string | null;
+            /** Genres */
+            genres: components["schemas"]["SmartOption"][];
+            /** Sorts */
+            sorts: components["schemas"]["SmartOption"][];
+            /** Units */
+            units: components["schemas"]["SmartOption"][];
+            /** Server */
+            server: string | null;
+            /** Account */
+            account: string | null;
+            /** Unsupported */
+            unsupported: string[];
+            /** Error */
+            error: string | null;
+        };
         /** SourceField */
         SourceField: {
             /** Key */
@@ -8818,6 +8987,70 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["JobStarted"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    smart_rule_options_api_collections_smart_options_get: {
+        parameters: {
+            query?: {
+                library?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SmartRuleOptions"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    smart_rule_preview_api_collections_smart_preview_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SmartPreviewRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SmartPreviewResponse"];
                 };
             };
             /** @description Validation Error */
