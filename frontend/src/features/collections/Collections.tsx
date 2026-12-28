@@ -13,6 +13,7 @@ import { plural, timeAgo } from "../../lib/format";
 import { useTitle } from "../../lib/useTitle";
 import { CollectionState, type Collection } from "./common";
 import { ApplyAllFranchises, FranchiseGrid } from "./Franchises";
+import { SmartPreview } from "./SmartPreview";
 
 type Other = Schemas["OtherCollection"];
 
@@ -163,12 +164,14 @@ function PlexCollections({ selected, setSelected }: { selected: Set<string>; set
   );
 }
 
-type Tab = "managed" | "franchises" | "other";
+type Tab = "managed" | "smart" | "franchises" | "other";
 
 export function Collections() {
   useTitle("Collections");
   const [params] = useSearchParams();
-  const tab: Tab = params.get("tab") === "other" ? "other" : params.get("tab") === "franchises" ? "franchises" : "managed";
+  const rawTab = params.get("tab");
+  const tab: Tab =
+    rawTab === "other" ? "other" : rawTab === "franchises" ? "franchises" : rawTab === "smart" ? "smart" : "managed";
   const managed = useCollections();
   const plex = useOtherCollections(true);
   const franchises = useFranchises();
@@ -209,12 +212,21 @@ export function Collections() {
           label="Collections"
           items={[
             { key: "managed", label: "Managed", to: "/collections", active: tab === "managed", count: managed.data?.collections.length },
+            { key: "smart", label: "Smart rules", to: "/collections?tab=smart", active: tab === "smart" },
             { key: "franchises", label: "Franchises", to: "/collections?tab=franchises", active: tab === "franchises", count: franchises.data?.franchises.length },
             { key: "other", label: "Other", to: "/collections?tab=other", active: tab === "other", count: plexRows?.filter((row) => !row.automatic).length },
           ]}
         />
       </div>
-      {tab === "managed" ? <Managed /> : tab === "franchises" ? <FranchiseGrid /> : <PlexCollections selected={selected} setSelected={setSelected} />}
+      {tab === "managed" ? (
+        <Managed />
+      ) : tab === "smart" ? (
+        <SmartPreview />
+      ) : tab === "franchises" ? (
+        <FranchiseGrid />
+      ) : (
+        <PlexCollections selected={selected} setSelected={setSelected} />
+      )}
     </>
   );
 }

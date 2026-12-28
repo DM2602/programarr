@@ -468,3 +468,74 @@ async def test_t05_dry_run_reads_actual_plex_membership(world):
     world.plex.collections.pop(plex_key)
     dry_gone = await flow_engine.run(flow_id, "manual", dry_run=True)
     assert dry_gone["collections"]["added"] == 6
+
+
+async def test_t05_unverified_director_freezes_grouped_writes(world, monkeypatch):
+    from app import plex_values
+
+    _seed_director_library(world)
+    await _sync_movies(world)
+
+    flow_id = flow_store.create("Directors verify", _grouped_graph(dimension="director", min_titles=5))
+    assert (await flow_engine.run(flow_id, "manual", dry_run=False))["outcome"] == "ok"
+
+    # Simulate Plex returning NOT_FOUND for one advertised director
+    orig_holders = plex_values.Reader.holders
+
+    async def unverified(self, kind, value):
+        if kind == "director" and value.name == "Beta Director":
+            return plex_values.Holders(problem=plex_values.NOT_FOUND)
+        return await orig_holders(self, kind, value)
+
+    monkeypatch.setattr(plex_values.Reader, "holders", unverified)
+    world.plex.collection_calls.clear()
+    res = await flow_engine.run(flow_id, "manual", dry_run=False)
+    assert res["outcome"] == "partial"
+    grouped = next(n for n in flow_store.run_detail(res["run"])["nodes"] if n["id"] == "grp1")["grouped"]
+    assert grouped["frozen"] is not None and "not found in Plex" in grouped["frozen"]
+    assert world.plex.collection_calls == []
+
+
+async def test_t05_dry_run_reuses_picked_copy_selection(world):
+    from app.collections import grouped as grouped_collections
+    from app.flows.nodes import Title
+    from app.media import store as media_store
+
+    copy_a = world.plex.add_movie("Dual Copy", 2024, "77777")
+    copy_b = world.plex.add_movie("Dual Copy", 2024, "77777", folder="Dual Copy (2024) 4K")
+    world.tmdb.add_title("movie", 77777, "Dual Copy", "2024-01-01")
+    world.plex.set_movie(copy_a, studio="Twin Studio")
+    world.plex.set_movie(copy_b, studio="Twin Studio")
+    await _sync_movies(world)
+
+    media_id = await media_store.ensure("movie", 77777)
+    assert media_id is not None
+
+    # Create owned grouped child holding copy_a in Plex
+    flow_id = flow_store.create("Dual test", _grouped_graph(dimension="studio", min_titles=1))
+    child = collection_store.upsert_grouped_child(
+        flow_id, "grp1", "1", "studio", "twin studio", "Twin Studio",
+        {"name": "{group}", "sync": "mirror", "order": "alpha", "max_items": None},
+    )
+    plex_key = world.plex.add_collection("1", "Twin Studio", [copy_a])
+    collection_store.update(child["id"], {"plex_key": plex_key, "plex_library": "1", "membership_library": "1"})
+    db.get().execute(
+        "INSERT INTO collection_items (collection_id, media_id, position, state, item_key) VALUES (?,?,1,'in_plex',?)",
+        (child["id"], media_id, copy_a),
+    )
+
+    title = Title(media_id, {"title": "Dual Copy", "kind": "movie"}, picked=frozenset({copy_b}))
+    group = grouped_collections.PlannedGroup(
+        group_id="twin studio", name="Twin Studio", title="Twin Studio", sort_title=None,
+        titles=[title], distinct_count=1, examples=["Dual Copy"], collection_id=child["id"], plex_key=plex_key,
+    )
+
+    # Mirror dry run detects the swap: add copy_b, remove copy_a
+    mirror_counts, _, _ = await grouped_collections._dry_run_group_counts(
+        Plex.from_settings(), "1", group, collection_store.get(child["id"]), mirror=True)
+    assert mirror_counts["added"] == 1 and mirror_counts["removed"] == 1 and mirror_counts["present"] == 0
+
+    # Append dry run keeps existing copy_a
+    append_counts, _, _ = await grouped_collections._dry_run_group_counts(
+        Plex.from_settings(), "1", group, collection_store.get(child["id"]), mirror=False)
+    assert append_counts["present"] == 1 and append_counts["added"] == 0 and append_counts["removed"] == 0

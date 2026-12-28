@@ -27,8 +27,9 @@ sys.path.insert(0, str(ROOT))
 PORT = 8795
 BASE = f"http://127.0.0.1:{PORT}"
 MAIN_PAGES = ("/", "/library", "/review", "/pending", "/match", "/overlays", "/history", "/lists", "/lists/matches",
-              "/lists/exclusions", "/flows", "/flows/history", "/collections", "/collections?tab=franchises",
-              "/collections?tab=other", "/collections/queue", "/logs", "/settings/plex", "/settings/lists", "/settings/services")
+              "/lists/exclusions", "/flows", "/flows/history", "/collections", "/collections?tab=smart",
+              "/collections?tab=franchises", "/collections?tab=other", "/collections/queue", "/logs",
+              "/settings/plex", "/settings/lists", "/settings/services")
 
 
 def png(color: tuple[int, int, int]) -> bytes:
@@ -1478,7 +1479,106 @@ def run_browser(world, keep: bool, shots: Path | None) -> int:
         assert before == (world.radarr.writes, world.sonarr.writes, len(world.radarr.titles), len(world.sonarr.titles))
         steps.ok("A dry run sends the Watchlist's movies to Radarr and its shows to Sonarr", page)
 
-        # 42j — Grouped collections: dry-run preview, live sync, phone layout
+        # 42j — Smart rules preview: Action & Adventure round-trip, edit invalidation, delayed race, phone width
+        now_ts = int(time.time())
+        temp_keys: list[str] = []
+        for idx in range(25):
+            mk = world.plex.add_movie(f"Smart Thriller {idx:02d}", 2025, f"990{idx:02d}", section="1")
+            world.plex.set_genres(mk, "Thriller")
+            world.plex.set_movie(mk, addedAt=now_ts - idx * 60)
+            temp_keys.append(mk)
+        drama_key = world.plex.add_movie("Smart Drama Only", 2025, "99100", section="1")
+        world.plex.set_genres(drama_key, "Drama")
+        world.plex.set_movie(drama_key, addedAt=now_ts - 60)
+        temp_keys.append(drama_key)
+        amp_key = world.plex.add_movie("Smart Action Movie", 2025, "99101", section="1")
+        world.plex.set_genres(amp_key, "Action & Adventure")
+        world.plex.set_movie(amp_key, addedAt=now_ts - 60)
+        temp_keys.append(amp_key)
+
+        world.plex.add_movie_library("3", "Smart Second", "smart-second")
+        sec_key = world.plex.add_movie("Smart Second Thriller", 2025, "99200", section="3")
+        world.plex.set_genres(sec_key, "Thriller")
+        world.plex.set_movie(sec_key, addedAt=now_ts - 60)
+        temp_keys.append(sec_key)
+        db.get().execute("INSERT INTO libraries (key, title, type, enabled) VALUES ('3', 'Smart Second', 'movie', 1)")
+
+        goto(page, "/collections?tab=smart")
+        page.wait_for_selector("[data-testid=smart-rule-preview]")
+
+        # Round-trip "Action & Adventure" from the options dropdown
+        genre_select = page.get_by_label("Rule 2 genre")
+        genre_select.select_option(label="Action & Adventure")
+        page.click("[data-action=smart-preview]")
+        page.wait_for_selector("[data-testid=smart-preview-results]")
+        assert "1 match" in page.inner_text("[data-testid=smart-preview-results]")
+        assert "Smart Action Movie" in page.inner_text("[data-testid=smart-preview-results]")
+
+        # Edit-then-Next: preview 25 thrillers (2 pages), switch to Drama -> stale results & Next vanish immediately
+        genre_select.select_option(label="Thriller")
+        page.click("[data-action=smart-preview]")
+        page.wait_for_selector("[data-action=smart-next]")
+        assert "25 matches" in page.inner_text("[data-testid=smart-preview-results]")
+        genre_select.select_option(label="Drama")
+        page.locator("[data-testid=smart-preview-results]").wait_for(state="detached")
+        assert page.locator("[data-action=smart-next]").count() == 0
+        page.click("[data-action=smart-preview]")
+        page.wait_for_selector("[data-testid=smart-preview-results]")
+        results_text = page.inner_text("[data-testid=smart-preview-results]")
+        assert "1 match" in results_text and "Smart Drama Only" in results_text
+        assert "No matching titles" not in results_text
+
+        # Delayed response race: hold library 1's response, switch to library 3, then fulfill library 1 late
+        genre_select.select_option(label="Thriller")
+        delayed_routes: list = []
+
+        def delay_lib1(route):
+            body = route.request.post_data_json or {}
+            if body.get("library_key") == "1" and not delayed_routes:
+                delayed_routes.append(route)
+                return
+            route.continue_()
+
+        page.route("**/api/collections/smart/preview", delay_lib1)
+        try:
+            page.click("[data-action=smart-preview]")
+            wait_for(lambda: len(delayed_routes) == 1, timeout=5, what="delayed library 1 preview intercepted")
+            page.select_option("#smart-library", "3")
+            page.wait_for_load_state("networkidle")
+            try:
+                delayed_routes[0].continue_()
+            except Exception:
+                pass
+            page.wait_for_timeout(400)
+            assert page.locator("[data-testid=smart-preview-results]").count() == 0
+            assert page.locator("text=Smart Thriller 00").count() == 0
+            page.click("[data-action=smart-preview]")
+            page.wait_for_selector("[data-testid=smart-preview-results]")
+            race_text = page.inner_text("[data-testid=smart-preview-results]")
+            assert "1 match" in race_text and "Smart Second Thriller" in race_text
+        finally:
+            for pending in delayed_routes:
+                try:
+                    pending.abort()
+                except Exception:
+                    pass
+            page.unroute("**/api/collections/smart/preview", delay_lib1)
+
+        # Phone width check
+        page.set_viewport_size({"width": 390, "height": 844})
+        overflow = page.evaluate("() => document.documentElement.scrollWidth > window.innerWidth + 1")
+        assert not overflow, "Smart rules tab overflows horizontally at phone width"
+        page.set_viewport_size({"width": 1360, "height": 900})
+
+        # Clean up temporary smart-rule movies & library before link crawl
+        for mk in temp_keys:
+            world.plex.items.pop(mk, None)
+        world.plex.sections.pop("3", None)
+        world.plex.hub_order.pop("3", None)
+        db.get().execute("DELETE FROM libraries WHERE key='3'")
+        steps.ok("Smart rules: genre round-trip, invalidation, delayed race and phone layout", page)
+
+        # 42k — Grouped collections: dry-run preview, phone layout
         g_resp = page.request.post(
             BASE + "/api/flows",
             headers={"X-Programarr": "1", "Content-Type": "application/json"},

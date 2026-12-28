@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, StrictBool, StrictInt, StrictStr
 
 
 class Model(BaseModel):
@@ -1586,6 +1586,91 @@ class PlexValue(Model):
 class PlexValues(Model):
     values: list[PlexValue]  # the first matches
     total: int
+
+
+# -- smart rule preview (T06) ----------------------------------------------------------------------
+SmartRuleField = Literal["genre", "unplayed", "added_at"]
+SmartRuleOperator = Literal["is", "is_not", "in_last", "not_in_last"]
+SmartTimeUnit = Literal["d", "w", "m", "y"]
+SmartSortKey = Literal[
+    "added_desc",
+    "added_asc",
+    "release_desc",
+    "release_asc",
+    "title_asc",
+    "title_desc",
+    "rating_desc",
+    "random",
+]
+
+
+class SmartRuleCondition(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    field: SmartRuleField
+    op: SmartRuleOperator
+    value: StrictStr | StrictBool | None = None
+    amount: StrictInt | None = None
+    unit: SmartTimeUnit | None = None
+
+
+class SmartRuleBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    conditions: list[SmartRuleCondition]
+    sort: SmartSortKey = "added_desc"
+    limit: StrictInt | None = 25
+
+
+class SmartPreviewRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    library_key: StrictStr
+    rule: SmartRuleBody
+    page: StrictInt = 1
+    page_size: StrictInt = 20
+
+
+class SmartOption(Model):
+    value: str
+    label: str
+
+
+class SmartRuleOptions(Model):
+    libraries: list[PlexLibrary]
+    selected_library: str | None = None
+    genres: list[SmartOption]
+    sorts: list[SmartOption]
+    units: list[SmartOption]
+    server: str | None = None
+    account: str | None = None
+    unsupported: list[str]
+    error: str | None = None
+
+
+class SmartPreviewItem(Model):
+    key: str
+    title: str
+    year: int | None = None
+    added_at: int | None = None
+    watched: bool
+    genres: list[str]
+    in_programarr: bool
+
+
+class SmartPreviewResponse(Model):
+    library_key: str
+    library: str
+    server: str | None = None
+    account: str | None = None
+    query: str
+    summary: str
+    rolling_dates: bool
+    total: int
+    capped_total: int
+    limit: int | None = None
+    page: int
+    pages: int
+    page_size: int
+    items: list[SmartPreviewItem]
+    unsupported: list[str]
 
 
 # -- franchises ------------------------------------------------------------------

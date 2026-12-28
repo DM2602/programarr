@@ -155,10 +155,8 @@ async def _collect_groups(dimension: str, library_key: str, titles: list[Title],
     read_errors: list[str] = []
     for director in directors:
         holders = await reader.holders("director", director)
-        if holders.problem == plex_values.NOT_READ:
-            read_errors.append(holders.error or f"director {director.name} {holders.problem}")
-            continue
         if holders.problem:
+            read_errors.append(holders.error or f"director {director.name} {holders.problem}")
             continue
         for item_key in holders.keys:
             for title in by_copy.get(item_key, ()):
@@ -368,11 +366,13 @@ def _preview_dict(planned: GroupedPlan) -> dict:
 
 
 async def _dry_run_group_counts(
-    plex: Plex, group: PlannedGroup, owned: dict | None, *, mirror: bool
+    plex: Plex, library_key: str, group: PlannedGroup, owned: dict | None, *, mirror: bool
 ) -> tuple[dict[str, int], dict[int, Verdict], str | None]:
     counts = {port: 0 for port in collection_sync.PORTS}
     verdicts: dict[int, Verdict] = {}
-    copies = media_store.copies_in_plex([t.media_id for t in group.titles], owned["library_key"] if owned else "")
+    copies = media_store.copies_in_plex([t.media_id for t in group.titles], library_key)
+    current = ({row["media_id"]: row for row in store.items(owned["id"])}
+               if owned and owned.get("membership_library") == library_key else {})
     existing_items: set[str] = set()
     read_error: str | None = None
     if owned:
@@ -383,13 +383,13 @@ async def _dry_run_group_counts(
             read_error = f"{group.title}: {exc}"
             if owned.get("plex_key"):
                 existing_items = {
-                    row["item_key"] for row in store.items(owned["id"])
+                    row["item_key"] for row in current.values()
                     if row["state"] == "in_plex" and row["item_key"]
                 }
+    in_library = collection_sync._member_keys(group.titles, copies, current, existing_items, swap=mirror)
     for title in group.titles:
-        in_lib = copies.get(title.media_id) if owned else [c.key for c in title.copies]
-        if in_lib:
-            if any(k in existing_items for k in in_lib):
+        if title.media_id in in_library:
+            if in_library[title.media_id] in existing_items:
                 verdicts[title.media_id] = Verdict("present")
                 counts["present"] += 1
             else:
@@ -399,7 +399,7 @@ async def _dry_run_group_counts(
             verdicts[title.media_id] = Verdict("missing")
             counts["missing"] += 1
     if mirror and owned and existing_items:
-        wanted_keys = {k for t in group.titles for k in (copies.get(t.media_id) or [])}
+        wanted_keys = set(in_library.values())
         counts["removed"] = sum(1 for k in existing_items if k not in wanted_keys)
     return counts, verdicts, read_error
 
@@ -430,7 +430,7 @@ async def run_grouped_output(flow_id: int, node_id: str, config: dict, titles: l
             owned = owned_by_id.get(group.group_id)
             mirror = config["sync"] == "mirror" and not planned.incomplete
             g_counts, g_verdicts, read_err = await _dry_run_group_counts(
-                Plex.from_settings(), group, owned, mirror=mirror)
+                Plex.from_settings(), config["library"], group, owned, mirror=mirror)
             if read_err:
                 outcome.notes.append(read_err)
             group.counts = g_counts

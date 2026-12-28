@@ -8,9 +8,7 @@ from typing import Literal
 from fastapi import APIRouter, HTTPException
 
 from .. import db, plex_values
-from ..collections import home, posters
-from ..collections import store
-from ..collections import sync
+from ..collections import home, posters, smart, store, sync
 from ..media import store as media_store
 from ..plex import PlexError
 from ..posters import refsign
@@ -30,6 +28,9 @@ from .schemas import (
     PlexLibraries,
     PlexValues,
     QueuePage,
+    SmartPreviewRequest,
+    SmartPreviewResponse,
+    SmartRuleOptions,
     TokenBody,
     TpdbResults,
 )
@@ -145,6 +146,30 @@ async def delete_other_collections(body: KeysBody):
     if not keys:
         raise HTTPException(400, "Choose at least one collection")
     return start_job("collections_delete", f"Delete {len(keys)} collections in Plex", sync.delete_others, keys)
+
+
+@router.get("/collections/smart/options", response_model=SmartRuleOptions)
+async def smart_rule_options(library: str | None = None):
+    """Enabled movie libraries, genres, sorts, units, and Plex account info for smart rule preview."""
+    return await smart.options(library)
+
+
+@router.post("/collections/smart/preview", response_model=SmartPreviewResponse)
+async def smart_rule_preview(body: SmartPreviewRequest):
+    """Evaluate a validated smart rule in Plex without creating a collection or writing membership."""
+    try:
+        return await smart.preview(
+            body.library_key,
+            body.rule.model_dump(),
+            page=body.page,
+            page_size=body.page_size,
+        )
+    except LookupError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    except smart.SmartRuleError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    except PlexError as exc:
+        raise HTTPException(502, str(exc)) from exc
 
 
 @router.get("/collections/{collection_id}", response_model=CollectionDetail)
