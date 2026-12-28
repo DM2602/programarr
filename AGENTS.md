@@ -58,7 +58,8 @@ Before a pull request is ready for review:
   also at phone width.
 - Docs only: check that links and commands work.
 
-The **Checks** workflow runs the Python tests, the type check and the build on every pull request. It does not run the
+The **Checks** workflow runs the Python tests, the type check and the build on every pull request and every push to
+`main`, and fails on a known high or critical vulnerability in the web app's shipped packages. It does not run the
 browser test, so your own run is the only one. More on the demo, Vite and releases is in
 [docs/development.md](docs/development.md).
 
