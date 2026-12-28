@@ -40,10 +40,10 @@ The main issues found are targeted gaps where existing defenses are not applied 
 | `SEC-06` | Medium | ✅ Done, [#29](https://github.com/DM2602/programarr/pull/29) |
 | `PERF-01` | Medium | Open |
 | `PERF-02` | Medium | Open |
-| `SEC-07` | Low | Open |
+| `SEC-07` | Low | ✅ Done, [#25](https://github.com/DM2602/programarr/pull/25) |
 | `BUG-03` | Low | ✅ Done, [#25](https://github.com/DM2602/programarr/pull/25) |
-| `CI-01` | Low | Open |
-| `CI-02` | Low | Open |
+| `CI-01` | Low | Partly done, [#25](https://github.com/DM2602/programarr/pull/25) |
+| `CI-02` | Low | ✅ Done, [#25](https://github.com/DM2602/programarr/pull/25) |
 | `CLEAN-01` | Nit | Open |
 | `CLEAN-02` | Nit | Open |
 
@@ -256,6 +256,8 @@ None found. No active secret leaks, unauthenticated admin routes, or direct comm
 ### Low
 
 #### `SEC-07` — `secret.key` is created before `chmod(0o600)` and `upload_path()` lacks `is_relative_to()` check
+- **Status**: ✅ Done in [#25](https://github.com/DM2602/programarr/pull/25). The key is written to a file only its owner can read and then moved into place.
+  `upload_path()` refuses anything but a file directly in the uploads folder.
 - **Location**: `app/config.py:67`, `app/posters/sources/__init__.py:72`
 - **Category**: Security
 - **Confidence**: High
@@ -291,6 +293,9 @@ None found. No active secret leaks, unauthenticated admin routes, or direct comm
 - **Recommended fix**: Treat any `ValueError` from `ipaddress.ip_address()` as unsafe (raise `FetchError(PRIVATE_ADDRESS)` or reject). Optionally try validated addresses in order inside `connect_tcp()`.
 
 #### `CI-01` — `checks.yml` skips `push` to `main` and runs no dependency/security scans or Python linter
+- **Status**: Partly done in [#25](https://github.com/DM2602/programarr/pull/25): **Checks** also runs on pushes to `main`, and `npm audit` covers the packages the web
+  app ships. Still open, as each needs approval or a setting: a Python audit (`pip-audit`), a linter (`ruff`,
+  `mypy`) and secret scanning, which is off in the repository settings.
 - **Location**: `.github/workflows/checks.yml:3`, `.github/workflows/checks.yml:57`
 - **Category**: CI/Build
 - **Confidence**: High
@@ -304,6 +309,9 @@ None found. No active secret leaks, unauthenticated admin routes, or direct comm
 - **Recommended fix**: Add `push: { branches: [main] }` to `checks.yml`. Consider adding `npm audit --omit=dev --audit-level=high` and (with Admin approval per `AGENTS.md`) `pip-audit` / `ruff` checks in a separate workflow or job.
 
 #### `CI-02` — Unpinned Docker base images and `:latest` FlareSolverr tag
+- **Status**: ✅ Done in [#25](https://github.com/DM2602/programarr/pull/25). Base images are pinned by digest, FlareSolverr to `v3.5.2`, and Dependabot proposes newer
+  ones. Not covered: a lock file for Python's indirect dependencies (needs approval) and the Debian packages
+  that `apt-get` installs.
 - **Location**: `Dockerfile:2`, `Dockerfile:10`, `docker-compose.yml:27`, `requirements.txt:1`
 - **Category**: CI/Build
 - **Confidence**: High
@@ -355,4 +363,4 @@ None found. No active secret leaks, unauthenticated admin routes, or direct comm
 3. ✅ ~~**`SEC-04` & `SEC-06`** — Apply `origin=` pinning and `http.fetch_public()` consistently across remaining clients and image fetchers, validate Discord webhook hosts, and harden webhook token handling.~~
 4. ✅ ~~**`BUG-01` & `BUG-02`** — Fix the Dashboard JSON-path bug on `node_id` and guard `Retry-After`, JSON, YAML, and URL parsing edge cases.~~
 5. **`PERF-01` & `PERF-02`** — Add missing SQLite indexes (`SCHEMA_V16` + migration test) and move `/api/library` sorting/pagination into SQL.
-6. **`CI-01`, `CI-02`, `SEC-07`, ~~`BUG-03`~~ (done), `CLEAN-01`, `CLEAN-02`** — Enable `checks.yml` on `push` to `main`, pin container images, tighten `secret.key` creation and `upload_path()` validation, handle scoped IPv6 errors in `app/http.py`, deduplicate TMDB HTTP code, and narrow pytest warning filters.
+6. **`CI-01` (partly done), ~~`CI-02`, `SEC-07`, `BUG-03`~~ (done), `CLEAN-01`, `CLEAN-02`** — Enable `checks.yml` on `push` to `main`, pin container images, tighten `secret.key` creation and `upload_path()` validation, handle scoped IPv6 errors in `app/http.py`, deduplicate TMDB HTTP code, and narrow pytest warning filters.
