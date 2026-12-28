@@ -79,6 +79,9 @@ def _brief(row: dict, libraries: dict[str, dict], counts: dict[int, dict]) -> di
         "synced_at": row["synced_at"],
         "error": row["error"],
         "counts": counts.get(row["id"], {"in_plex": 0, "queued": 0, "missing": 0}),
+        "group_dimension": row.get("group_dimension"),
+        "group_name": row.get("group_name"),
+        "group_note": row.get("group_note"),
     }
 
 

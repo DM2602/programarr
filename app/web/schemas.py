@@ -1177,6 +1177,50 @@ class CompareView(Model):
     list_only: list[MediaView]
 
 
+class GroupedPreviewItem(Model):
+    group_id: str
+    name: str
+    title: str
+    count: int
+    capped: int
+    examples: list[str]
+    status: str
+    collection_id: int | None = None
+    conflict: str | None = None
+
+
+class GroupedExcluded(Model):
+    group_id: str
+    name: str
+    count: int
+    reason: str
+
+
+class GroupedConflict(Model):
+    group_id: str
+    name: str
+    title: str
+    reason: str
+
+
+class GroupedRetained(Model):
+    collection_id: int
+    group_id: str
+    name: str
+    title: str
+    reason: str
+
+
+class GroupedPreview(Model):
+    dimension: str
+    frozen: str | None = None
+    ungrouped: int = 0
+    groups: list[GroupedPreviewItem] = []
+    excluded: list[GroupedExcluded] = []
+    conflicts: list[GroupedConflict] = []
+    retained: list[GroupedRetained] = []
+
+
 class RunNode(Model):
     id: str
     type: str
@@ -1191,6 +1235,7 @@ class RunNode(Model):
     error: str | None = None
     compare: CompareView | None = None
     collection_id: int | None = None  # a collection output: its collection
+    grouped: GroupedPreview | None = None  # a grouped collections output: its preview and sync result
 
 
 class FlowRunDetail(FlowRunBrief):
@@ -1356,6 +1401,9 @@ class CollectionBrief(Model):
     synced_at: int | None = None
     error: str | None = None
     counts: CollectionCounts
+    group_dimension: str | None = None
+    group_name: str | None = None
+    group_note: str | None = None
 
 
 class CollectionsPage(Model):

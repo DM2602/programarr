@@ -10,7 +10,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Iterable
 
-SCHEMA_VERSION = 16
+SCHEMA_VERSION = 17
 IN_CHUNK = 500  # values per IN (...) in query_in; SQLite allows 32766 variables (999 before 3.32)
 
 SCHEMA_V1 = """
@@ -402,6 +402,71 @@ DELETE FROM settings WHERE key IN (
 );
 """
 
+# Grouped collections: multiple owned child rows per (flow_id, node_id), distinguished by
+# (library_key, group_dimension, group_id), plus pending_create for lost create response recovery.
+SCHEMA_V17 = """
+CREATE TABLE collections_v17 (
+  id INTEGER PRIMARY KEY,
+  flow_id INTEGER REFERENCES flows(id) ON DELETE SET NULL,
+  node_id TEXT,
+  in_flow INTEGER NOT NULL DEFAULT 1,
+  library_key TEXT NOT NULL,
+  name_template TEXT NOT NULL,
+  sync_mode TEXT NOT NULL DEFAULT 'mirror' CHECK (sync_mode IN ('mirror','append')),
+  item_order TEXT NOT NULL DEFAULT 'list' CHECK (item_order IN ('list','release','alpha')),
+  max_items INTEGER NOT NULL DEFAULT 0,
+  plex_key TEXT, plex_library TEXT, title TEXT,
+  sort_applied TEXT,
+  show_recommended INTEGER NOT NULL DEFAULT 0,
+  show_home INTEGER NOT NULL DEFAULT 0,
+  show_shared INTEGER NOT NULL DEFAULT 0,
+  visibility_applied TEXT,
+  poster TEXT,
+  poster_source TEXT,
+  poster_applied TEXT,
+  created_at INTEGER, synced_at INTEGER, error TEXT,
+  active_dates TEXT,
+  active_days TEXT,
+  active INTEGER NOT NULL DEFAULT 1,
+  sort_title TEXT,
+  membership_library TEXT,
+  mirror_complete INTEGER NOT NULL DEFAULT 0,
+  push_pending INTEGER NOT NULL DEFAULT 0,
+  custom_sort_title TEXT,
+  group_dimension TEXT,
+  group_id TEXT,
+  group_name TEXT,
+  group_note TEXT,
+  pending_create TEXT
+);
+
+INSERT INTO collections_v17 (
+  id, flow_id, node_id, in_flow, library_key, name_template, sync_mode, item_order, max_items,
+  plex_key, plex_library, title, sort_applied, show_recommended, show_home, show_shared,
+  visibility_applied, poster, poster_source, poster_applied, created_at, synced_at, error,
+  active_dates, active_days, active, sort_title, membership_library, mirror_complete, push_pending,
+  custom_sort_title
+)
+SELECT
+  id, flow_id, node_id, in_flow, library_key, name_template, sync_mode, item_order, max_items,
+  plex_key, plex_library, title, sort_applied, show_recommended, show_home, show_shared,
+  visibility_applied, poster, poster_source, poster_applied, created_at, synced_at, error,
+  active_dates, active_days, active, sort_title, membership_library, mirror_complete, push_pending,
+  custom_sort_title
+FROM collections;
+
+DROP TABLE collections;
+ALTER TABLE collections_v17 RENAME TO collections;
+
+CREATE UNIQUE INDEX IF NOT EXISTS collections_ordinary_owner
+  ON collections (flow_id, node_id)
+  WHERE flow_id IS NOT NULL AND group_dimension IS NULL;
+
+CREATE UNIQUE INDEX IF NOT EXISTS collections_grouped_owner
+  ON collections (flow_id, node_id, library_key, group_dimension, group_id)
+  WHERE flow_id IS NOT NULL AND group_dimension IS NOT NULL;
+"""
+
 
 class Database:
     def __init__(self, path: Path):
@@ -477,8 +542,23 @@ class Database:
                 script += SCHEMA_V15
             if current < 16:
                 script += SCHEMA_V16
+            if current < 17:
+                script += SCHEMA_V17
             # executescript commits on its own, so the whole migration is one script.
-            self.conn.executescript(f"BEGIN;\n{script}\nPRAGMA user_version={SCHEMA_VERSION};\nCOMMIT;")
+            # PRAGMA foreign_keys=OFF must run outside the transaction so DROP TABLE collections
+            # during SCHEMA_V17 does not cascade-delete collection_items.
+            toggle_fk = current < 17
+            if toggle_fk:
+                self.conn.execute("PRAGMA foreign_keys=OFF")
+            try:
+                self.conn.executescript(f"BEGIN;\n{script}\nPRAGMA user_version={SCHEMA_VERSION};\nCOMMIT;")
+            finally:
+                if toggle_fk:
+                    self.conn.execute("PRAGMA foreign_keys=ON")
+            if toggle_fk:
+                issues = self.conn.execute("PRAGMA foreign_key_check").fetchall()
+                if issues:
+                    raise RuntimeError(f"Database foreign key check failed after migration: {issues}")
 
     # -- helpers --------------------------------------------------------
     @contextmanager

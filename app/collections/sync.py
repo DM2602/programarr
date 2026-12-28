@@ -8,6 +8,7 @@ go in. A dry run reads Plex but writes nothing.
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 from dataclasses import dataclass, field
 
@@ -281,6 +282,36 @@ async def push(collection_id: int) -> dict:
         return await _push(collection_id)
 
 
+async def recover_pending_create(plex: Plex, lib_key: str, collection: dict) -> str | None:
+    """Recover a collection whose create request reached Plex before the response was lost.
+    Only matches an unmanaged, non-automatic collection with the exact pending title and member set."""
+    raw = collection.get("pending_create")
+    if not raw:
+        return None
+    try:
+        pending = json.loads(raw)
+    except ValueError:
+        return None
+    title = str(pending.get("title") or "").strip()
+    expected = [str(key) for key in pending.get("items") or []]
+    if not title or not expected:
+        return None
+    managed = store.managed_keys()
+    candidates: list[str] = []
+    for meta in await plex.collections(lib_key):
+        key = str(meta.get("ratingKey") or "")
+        if not key or key in managed or automatic(meta):
+            continue
+        if (meta.get("title") or "").strip().casefold() == title.casefold():
+            candidates.append(key)
+    matched: list[str] = []
+    for key in candidates:
+        members = [str(item.get("ratingKey")) for item in await plex.collection_items(key)]
+        if set(members) == set(expected):
+            matched.append(key)
+    return matched[0] if len(matched) == 1 else None
+
+
 async def _push(collection_id: int) -> dict:
     collection = store.get(collection_id)
     lib = store.library(collection["library_key"]) if collection else None
@@ -312,11 +343,24 @@ async def _push(collection_id: int) -> dict:
         store.update(collection_id, values)
         return {"ok": True, "items": 0}
     created = False
+    if not plex_key and collection.get("pending_create"):
+        recovered = await recover_pending_create(plex, lib["key"], collection)
+        if recovered:
+            plex_key = recovered
+            fresh = {"sort_applied": None, "visibility_applied": None, "poster_applied": None,
+                     "sort_title": None, "pending_create": None}
+            store.update(collection_id, {"plex_key": plex_key, "plex_library": lib["key"], **fresh})
+            collection.update(fresh)
+            event("info", "collections", f"Collection recovered in Plex: {title}")
     if not plex_key:
+        batch = wanted[:CREATE_BATCH]
+        # Record intent before creating so a lost response can recover uniquely on the next run.
+        store.update(collection_id, {"pending_create": json.dumps({"title": title, "items": batch})})
         plex_key = await plex.create_collection(lib["key"], TYPE_MOVIE if lib["type"] == "movie" else TYPE_SHOW,
-                                                title, wanted[:CREATE_BATCH])
+                                                title, batch)
         # Kept right away: should a later step fail, the next try finds this collection instead of making another.
-        fresh = {"sort_applied": None, "visibility_applied": None, "poster_applied": None, "sort_title": None}
+        fresh = {"sort_applied": None, "visibility_applied": None, "poster_applied": None,
+                 "sort_title": None, "pending_create": None}
         store.update(collection_id, {"plex_key": plex_key, "plex_library": lib["key"], **fresh})
         collection.update(fresh)
         created = True

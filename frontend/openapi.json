@@ -6822,6 +6822,39 @@
           },
           "counts": {
             "$ref": "#/components/schemas/CollectionCounts"
+          },
+          "group_dimension": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group Dimension"
+          },
+          "group_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group Name"
+          },
+          "group_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group Note"
           }
         },
         "type": "object",
@@ -6848,7 +6881,10 @@
           "poster_source",
           "synced_at",
           "error",
-          "counts"
+          "counts",
+          "group_dimension",
+          "group_name",
+          "group_note"
         ],
         "title": "CollectionBrief"
       },
@@ -7029,6 +7065,39 @@
           "counts": {
             "$ref": "#/components/schemas/CollectionCounts"
           },
+          "group_dimension": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group Dimension"
+          },
+          "group_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group Name"
+          },
+          "group_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group Note"
+          },
           "titles": {
             "items": {
               "$ref": "#/components/schemas/CollectionTitle"
@@ -7062,6 +7131,9 @@
           "synced_at",
           "error",
           "counts",
+          "group_dimension",
+          "group_name",
+          "group_note",
           "titles"
         ],
         "title": "CollectionDetail"
@@ -10101,6 +10173,232 @@
           "error"
         ],
         "title": "FranchisesPage"
+      },
+      "GroupedConflict": {
+        "properties": {
+          "group_id": {
+            "type": "string",
+            "title": "Group Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason"
+          }
+        },
+        "type": "object",
+        "required": [
+          "group_id",
+          "name",
+          "title",
+          "reason"
+        ],
+        "title": "GroupedConflict"
+      },
+      "GroupedExcluded": {
+        "properties": {
+          "group_id": {
+            "type": "string",
+            "title": "Group Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "count": {
+            "type": "integer",
+            "title": "Count"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason"
+          }
+        },
+        "type": "object",
+        "required": [
+          "group_id",
+          "name",
+          "count",
+          "reason"
+        ],
+        "title": "GroupedExcluded"
+      },
+      "GroupedPreview": {
+        "properties": {
+          "dimension": {
+            "type": "string",
+            "title": "Dimension"
+          },
+          "frozen": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Frozen"
+          },
+          "ungrouped": {
+            "type": "integer",
+            "title": "Ungrouped",
+            "default": 0
+          },
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/GroupedPreviewItem"
+            },
+            "type": "array",
+            "title": "Groups",
+            "default": []
+          },
+          "excluded": {
+            "items": {
+              "$ref": "#/components/schemas/GroupedExcluded"
+            },
+            "type": "array",
+            "title": "Excluded",
+            "default": []
+          },
+          "conflicts": {
+            "items": {
+              "$ref": "#/components/schemas/GroupedConflict"
+            },
+            "type": "array",
+            "title": "Conflicts",
+            "default": []
+          },
+          "retained": {
+            "items": {
+              "$ref": "#/components/schemas/GroupedRetained"
+            },
+            "type": "array",
+            "title": "Retained",
+            "default": []
+          }
+        },
+        "type": "object",
+        "required": [
+          "dimension",
+          "frozen",
+          "ungrouped",
+          "groups",
+          "excluded",
+          "conflicts",
+          "retained"
+        ],
+        "title": "GroupedPreview"
+      },
+      "GroupedPreviewItem": {
+        "properties": {
+          "group_id": {
+            "type": "string",
+            "title": "Group Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "count": {
+            "type": "integer",
+            "title": "Count"
+          },
+          "capped": {
+            "type": "integer",
+            "title": "Capped"
+          },
+          "examples": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Examples"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "collection_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Collection Id"
+          },
+          "conflict": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Conflict"
+          }
+        },
+        "type": "object",
+        "required": [
+          "group_id",
+          "name",
+          "title",
+          "count",
+          "capped",
+          "examples",
+          "status",
+          "collection_id",
+          "conflict"
+        ],
+        "title": "GroupedPreviewItem"
+      },
+      "GroupedRetained": {
+        "properties": {
+          "collection_id": {
+            "type": "integer",
+            "title": "Collection Id"
+          },
+          "group_id": {
+            "type": "string",
+            "title": "Group Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason"
+          }
+        },
+        "type": "object",
+        "required": [
+          "collection_id",
+          "group_id",
+          "name",
+          "title",
+          "reason"
+        ],
+        "title": "GroupedRetained"
       },
       "HTTPValidationError": {
         "properties": {
@@ -14906,6 +15204,16 @@
               }
             ],
             "title": "Collection Id"
+          },
+          "grouped": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GroupedPreview"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -14922,7 +15230,8 @@
           "run",
           "error",
           "compare",
-          "collection_id"
+          "collection_id",
+          "grouped"
         ],
         "title": "RunNode"
       },

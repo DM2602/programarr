@@ -32,6 +32,10 @@ Two shortcuts:
 
 Two live flows cannot keep a collection of the same name in the same library.
 
+For dynamic sets of ordinary collections (one per **director**, **studio**, or **decade**), use the **Grouped
+collections** output described in [Flows](lists-and-flows.md#grouped-collections). Each child keeps its own Plex key,
+poster, visibility, and Home placement, and groups that lose eligibility stay in Plex with a note explaining why.
+
 ## Queue
 
 Titles that Radarr or Sonarr has, but Plex does not yet, wait under **Collections › Queue**. This includes titles
