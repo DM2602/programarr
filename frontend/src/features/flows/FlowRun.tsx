@@ -35,6 +35,88 @@ function MediaPills({ media }: { media: Media[] }) {
   );
 }
 
+function GroupedSummary({ nodeId, grouped }: { nodeId: string; grouped: NonNullable<RunNode["grouped"]> }) {
+  const statusTone = (status: string) =>
+    status === "created" || status === "synced" ? "green" : status === "conflict" || status === "failed" ? "red" : status === "frozen" ? "yellow" : "gray";
+  return (
+    <div className="grouped-summary mt-4 space-y-3 border-t border-gray-700 pt-3 text-sm text-gray-300" data-grouped={nodeId}>
+      {grouped.frozen && <Notice tone="yellow">Writes frozen: {grouped.frozen}</Notice>}
+      <p className="text-xs text-gray-400">
+        {plural(grouped.groups.length, "eligible group", "eligible groups")}
+        {grouped.excluded.length > 0 && `, ${grouped.excluded.length} excluded`}
+        {grouped.conflicts.length > 0 && `, ${plural(grouped.conflicts.length, "conflict", "conflicts")}`}
+        {grouped.retained.length > 0 && `, ${grouped.retained.length} retained`}
+        {grouped.ungrouped > 0 && `, ${grouped.ungrouped} ungrouped`}
+      </p>
+      {grouped.groups.length > 0 && (
+        <ul className="space-y-2" data-grouped-eligible>
+          {grouped.groups.map((group) => (
+            <li key={group.group_id} className="rounded-md border border-gray-700 bg-gray-900/40 px-3 py-2" data-group-id={group.group_id}>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="min-w-0 font-medium text-gray-100">
+                  {group.collection_id ? (
+                    <Link to={`/collections/${group.collection_id}`} className="text-indigo-300 hover:underline">
+                      {group.title}
+                    </Link>
+                  ) : (
+                    <span>{group.title}</span>
+                  )}
+                  <span className="ml-2 text-xs font-normal text-gray-400">
+                    {plural(group.count, "title", "titles")}
+                    {group.capped < group.count ? ` (capped to ${group.capped})` : ""}
+                  </span>
+                </div>
+                <Badge tone={statusTone(group.status)}>{group.status}</Badge>
+              </div>
+              {group.examples.length > 0 && (
+                <p className="mt-1 truncate text-xs text-gray-400">{group.examples.join(", ")}</p>
+              )}
+              {group.conflict && <p className="mt-1 text-xs text-red-300">{group.conflict}</p>}
+            </li>
+          ))}
+        </ul>
+      )}
+      {grouped.conflicts.length > 0 && (
+        <div className="space-y-1" data-grouped-conflicts>
+          <p className="text-xs font-semibold text-red-300">Conflicts ({grouped.conflicts.length})</p>
+          <ul className="list-disc space-y-0.5 pl-5 text-xs text-red-200/90">
+            {grouped.conflicts.map((item) => (
+              <li key={item.group_id}>{item.title}: {item.reason}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {grouped.retained.length > 0 && (
+        <div className="space-y-1" data-grouped-retained>
+          <p className="text-xs font-semibold text-yellow-200">Retained ({grouped.retained.length})</p>
+          <ul className="list-disc space-y-0.5 pl-5 text-xs text-yellow-100/90">
+            {grouped.retained.map((item) => (
+              <li key={item.group_id}>
+                <Link to={`/collections/${item.collection_id}`} className="hover:underline">
+                  {item.title}
+                </Link>
+                : {item.reason}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {grouped.excluded.length > 0 && (
+        <div className="space-y-1" data-grouped-excluded>
+          <p className="text-xs font-semibold text-gray-400">Excluded ({grouped.excluded.length})</p>
+          <ul className="list-disc space-y-0.5 pl-5 text-xs text-gray-400">
+            {grouped.excluded.map((item) => (
+              <li key={item.group_id}>
+                {item.name} ({item.count}): {item.reason}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function OutputCard({ node, dry, onShow }: { node: RunNode; dry: boolean; onShow: (outcome: string) => void }) {
   const compare = node.compare;
   return (
@@ -69,6 +151,7 @@ function OutputCard({ node, dry, onShow }: { node: RunNode; dry: boolean; onShow
           <li className="text-sm text-gray-400">No titles reached it</li>
         )}
       </ul>
+      {node.grouped && <GroupedSummary nodeId={node.id} grouped={node.grouped} />}
       {compare && (
         <div className="compare mt-4 border-t border-gray-700 pt-3 text-sm text-gray-300" data-compare={node.id}>
           <p>

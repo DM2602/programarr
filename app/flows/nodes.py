@@ -621,6 +621,21 @@ def _when(seconds: int) -> str:
     return datetime.fromtimestamp(seconds).strftime("%Y-%m-%d %H:%M")
 
 
+def _check_movie_library_sources(sources: list[tuple[NodeType, dict | None]]) -> str | None:
+    connected: dict[str, str] = {}
+    fits = True
+    for node_type, config in sources:
+        if not isinstance(node_type, PlexSource):
+            connected[node_type.key], fits = node_type.label, False
+        elif config is not None and (lib := _library(config["library"])):
+            movies = lib["type"] == "movie"
+            connected[f"{node_type.key}:{lib['key']}"] = lib["title"] if movies else f"{lib['title']} (shows)"
+            fits = fits and movies
+    if fits and len(connected) <= 1:
+        return None
+    return f"Needs exactly one Plex movie library as source, connected: {', '.join(connected.values())}"
+
+
 class PlexLibraryFilter(RuleFilter):
     """Looks at the movies of one Plex library. The engine reads them from Plex while the flow runs; a movie it
     could not read never gets here."""
@@ -632,18 +647,7 @@ class PlexLibraryFilter(RuleFilter):
         return None
 
     def check_sources(self, sources: list[tuple[NodeType, dict | None]]) -> str | None:
-        connected: dict[str, str] = {}
-        fits = True
-        for node_type, config in sources:
-            if not isinstance(node_type, PlexSource):
-                connected[node_type.key], fits = node_type.label, False
-            elif config is not None and (lib := _library(config["library"])):
-                movies = lib["type"] == "movie"
-                connected[f"{node_type.key}:{lib['key']}"] = lib["title"] if movies else f"{lib['title']} (shows)"
-                fits = fits and movies
-        if fits and len(connected) <= 1:
-            return None
-        return f"Needs exactly one Plex movie library as source, connected: {', '.join(connected.values())}"
+        return _check_movie_library_sources(sources)
 
 
 class PlexMovieFilter(PlexLibraryFilter):
@@ -1115,6 +1119,68 @@ class CollectionOutput(NodeType):
         return f"{config.get('name') or 'Collection'}, {facts['Library']}, {facts['Sync']}"
 
 
+GROUP_DIMENSION_LABELS = (("director", "Director"), ("studio", "Studio"), ("decade", "Decade"))
+
+
+class GroupedCollectionsOutput(NodeType):
+    """One terminal node maintaining multiple ordinary Plex collections grouped by director, studio or decade."""
+    key = "grouped_collections"
+    label = "Grouped collections"
+    category: ClassVar[str] = "output"
+    ports: ClassVar[list[Port]] = []
+    hint = "Source: one Plex movie library. Builds one Plex collection per director, studio or decade."
+    fields: ClassVar[list[Field]] = [
+        Field("dimension", "Group by", "select", options=list(GROUP_DIMENSION_LABELS), default="director"),
+        Field("name", "Name pattern", "text", default="{group}", placeholder="Directed by {group}",
+              hint="Must include {group}. Also supports {list}, {month} and {year}."),
+        Field("min_titles", "Minimum titles", "number", default=5, min=1, max=500),
+        Field("max_groups", "Max groups", "number", default=20, required=False, min=1, max=200,
+              placeholder="No limit"),
+        Field("max_items", "Max titles per group", "number", default=None, required=False, min=1, max=1000,
+              placeholder="No limit"),
+        Field("sync", "Sync", "select", options=[("mirror", "Mirror"), ("append", "Append")], default="mirror"),
+        Field("order", "Order", "select", options=[("list", "List order"), ("release", "Release date"),
+                                                   ("alpha", "Title")], default="release"),
+        Field("sort_title", "Sort title", "text", default="", required=False, placeholder="! {group}",
+              hint="Optional sort title pattern. Supports {group}, {list}, {month} and {year}."),
+    ]
+
+    def missing(self) -> str | None:
+        if not (settings.get("plex_url") and settings.get("plex_token")):
+            return "Set up Plex under Settings › Plex"
+        return None
+
+    def check_sources(self, sources: list[tuple[NodeType, dict | None]]) -> str | None:
+        return _check_movie_library_sources(sources)
+
+    def clean(self, config: dict) -> dict:
+        clean = super().clean(config)
+        try:
+            clean["name"] = collection_store.check_group_template(clean["name"], require_group=True)
+        except collection_store.TemplateError as exc:
+            raise ConfigError(f"Name pattern: {exc}") from exc
+        if clean["sort_title"]:
+            try:
+                clean["sort_title"] = collection_store.check_group_template(clean["sort_title"], require_group=False)
+            except collection_store.TemplateError as exc:
+                raise ConfigError(f"Sort title: {exc}") from exc
+        return clean
+
+    def facts(self, config: dict) -> list[dict]:
+        dim = dict(GROUP_DIMENSION_LABELS).get(config.get("dimension"), str(config.get("dimension") or ""))
+        facts = [{"label": "Group by", "value": dim},
+                 {"label": "Min titles", "value": str(config.get("min_titles") or 1)}]
+        if config.get("max_groups"):
+            facts.append({"label": "Max groups", "value": str(config["max_groups"])})
+        if config.get("max_items"):
+            facts.append({"label": "Cap", "value": str(config["max_items"])})
+        return facts
+
+    def summary(self, config: dict) -> str:
+        dim = dict(GROUP_DIMENSION_LABELS).get(config.get("dimension"), "Group")
+        return f"By {dim.lower()}, {config.get('name') or '{group}'}, min {config.get('min_titles') or 1}"
+
+
 @dataclass
 class Registry:
     types: dict[str, NodeType] = field(default_factory=dict)
@@ -1132,7 +1198,8 @@ def _build() -> Registry:
         registry.types[adapter.key] = SourceNode(adapter)
     for node in (PlexSource(), TypeSwitch(), RatingFilter(), YearFilter(), GenreFilter(), CountryFilter(),
                  LanguageFilter(), RankFilter(), SeasonsFilter(), PlexFilter(), PlexMovieFilter(), PlexMetadataFilter(),
-                 PlexFileFilter(), RadarrOutput(), SonarrOutput(), CollectionOutput(), MdblistOutput()):
+                 PlexFileFilter(), RadarrOutput(), SonarrOutput(), CollectionOutput(), GroupedCollectionsOutput(),
+                 MdblistOutput()):
         assert node.key not in registry.types, node.key
         registry.types[node.key] = node
     return registry

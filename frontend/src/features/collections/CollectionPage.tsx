@@ -341,6 +341,11 @@ export function CollectionPage() {
           <Notice tone="red">{collection.error}</Notice>
         </div>
       )}
+      {collection.group_note && (
+        <div className="mb-4">
+          <Notice tone="yellow">{collection.group_note}</Notice>
+        </div>
+      )}
       <div className="grid gap-6 md:grid-cols-[12rem_1fr]">
         <div>
           <button type="button" onClick={() => setPicking(true)} className="group block w-full max-w-48" aria-label="Change poster">

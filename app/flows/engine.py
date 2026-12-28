@@ -10,6 +10,7 @@ import logging
 from dataclasses import dataclass, field, replace
 
 from .. import arr, db, jobs, notify, plex_values, plex_versions, services
+from ..collections import grouped as grouped_collections
 from ..collections import store as collection_store
 from ..collections import sync as collection_sync
 from ..lists import exclusions as exclusion_sync
@@ -26,6 +27,7 @@ from .nodes import (
     ArrOutput,
     CollectionOutput,
     Filter,
+    GroupedCollectionsOutput,
     MdblistOutput,
     PlexFileFilter,
     PlexFilter,
@@ -444,18 +446,20 @@ def _incomplete(checked: graphs.Checked, nodes: dict, node_id: str) -> str | Non
 
 
 async def _collections(flow_id: int, checked: graphs.Checked, nodes: dict[str, dict], waiting: list[tuple[str, list[Title]]],
+                       waiting_grouped: list[tuple[str, list[Title]]], listings: dict[str, Listing],
                        arr_titles: dict[int, str], dry: bool, notes: list[str],
                        trace: dict[tuple[int, str], tuple[str | None, str]]) -> tuple[list[dict], dict]:
-    """The collection outputs, after Radarr and Sonarr."""
+    """The collection outputs (ordinary and grouped), after Radarr and Sonarr."""
     summaries: list[dict] = []
     totals = {port: 0 for port in collection_sync.PORTS}
-    if not waiting:
+    if not waiting and not waiting_grouped:
         return summaries, totals
     first = next((node_id for node_id in checked.order
                   if nodes[node_id].get("category") == "source" and nodes[node_id].get("name")), None)
     if any(collection_store.for_node(flow_id, node_id) is None for node_id, _ in waiting):
         collection_store.sync_definitions(flow_id, checked.graph)
     libraries: set[str] = set()
+    changed_libraries: set[str] = set()
     for node_id, titles in waiting:
         node_type = checked.type_of(node_id)
         config = checked.configs[node_id]
@@ -484,11 +488,71 @@ async def _collections(flow_id: int, checked: graphs.Checked, nodes: dict[str, d
         summaries.append({"id": collection["id"], "title": outcome.title,
                           **{port: outcome.counts[port] for port in COLLECTION_TOTALS}})
         libraries.add(config["library"])
-    if not dry:
+        changed_libraries.add(config["library"])
+
+    for node_id, titles in waiting_grouped:
+        node_type = checked.type_of(node_id)
+        config = checked.configs[node_id]
+        info = nodes[node_id]
+        source = _source_of(checked, nodes, node_id) or first
+        lib_key = collection_store._grouped_library_of(checked.graph, node_id)
+        if not lib_key:
+            notes.append(f"{info['label']}: connect one Plex movie library")
+            continue
+        node_incomplete = _incomplete(checked, nodes, node_id)
+        if titles and lib_key not in listings:
+            listings[lib_key] = await _list_movies(lib_key)
+        listing = listings.get(lib_key)
+        # Ensure every incoming movie (and every copy) is present in the fresh Plex listing;
+        # missing movies or copies mark the input incomplete so mirrored grouped writes freeze.
+        if listing is not None and titles:
+            enriched: list[Title] = []
+            unread: list[Title] = []
+            for title in titles:
+                states = [listing.movies.get(copy.key) for copy in title.copies]
+                if not states or None in states:
+                    unread.append(title)
+                elif title.movie is None:
+                    enriched.append(replace(title, movie=one_movie(states)))
+                else:
+                    enriched.append(title)
+            titles = enriched
+            if unread:
+                verb = "read from" if listing.error else "found in"
+                for title in unread:
+                    trace[(title.media_id, node_id)] = (None, f"Not {verb} Plex")
+                info["entries"] = {"failed": len(unread)}
+                text = f"{len(unread)} movie{'s' if len(unread) != 1 else ''} not {verb} Plex"
+                info["incomplete"] = "; ".join(filter(None, [info.get("incomplete"), text]))
+                node_incomplete = "; ".join(filter(None, [node_incomplete, text]))
+                note = f"{listing.name}: {text}{f' ({listing.error})' if listing.error else ''}"
+                if note not in notes:
+                    notes.append(note)
+        list_name = nodes[source]["name"] if source else None
+        values = dict(nodes[source].get("values") or {}) if source else {}
+        jobs.progress(message=f"Grouped collections ({config['dimension']})")
+        g_outcome = await grouped_collections.run_grouped_output(
+            flow_id, node_id, {**config, "library": lib_key}, titles, listing, arr_titles,
+            list_name, dry, values, incomplete=node_incomplete,
+        )
+        for media_id, verdict in g_outcome.verdicts.items():
+            trace[(media_id, node_id)] = (verdict.port, verdict.detail)
+        notes.extend(g_outcome.notes)
+        info["out"] = {port: count for port, count in g_outcome.counts.items() if count}
+        info["grouped"] = g_outcome.preview
+        info["facts"] = node_type.facts(config)
+        for port, count in g_outcome.counts.items():
+            totals[port] += count
+        summaries.extend(g_outcome.summaries)
+        libraries.add(lib_key)
+        if g_outcome.changed:
+            changed_libraries.add(lib_key)
+
+    if not dry and changed_libraries:
         # Home order: new collections are in Plex' list now, recreated ones under a new key.
         from ..collections import home
 
-        await home.after_run(libraries)
+        await home.after_run(changed_libraries)
     return summaries, totals
 
 
@@ -508,6 +572,7 @@ async def _execute(run_id: int, flow_id: int, checked: graphs.Checked, infos: di
     list_totals: dict[str, int] = {}
     compared_lists: dict[str, dict] = {}
     waiting: list[tuple[str, list[Title]]] = []  # collection outputs, after Radarr and Sonarr
+    waiting_grouped: list[tuple[str, list[Title]]] = []  # grouped collection outputs, after Radarr and Sonarr
     arr_titles: dict[int, str] = {}  # titles a Radarr or Sonarr output (would have) added in this run
     listings: dict[str, Listing] = {}  # by library, for the filters on a Plex library
     ratings = any(isinstance(checked.type_of(node_id), RatingFilter) for node_id in checked.order)
@@ -564,6 +629,9 @@ async def _execute(run_id: int, flow_id: int, checked: graphs.Checked, infos: di
         if isinstance(node_type, CollectionOutput):
             waiting.append((node_id, list(incoming.values())))
             continue
+        if isinstance(node_type, GroupedCollectionsOutput):
+            waiting_grouped.append((node_id, list(incoming.values())))
+            continue
         if isinstance(node_type, MdblistOutput):
             result = await mdblist_output.send(flow_id, node_id, config, list(incoming.values()), dry,
                                                _incomplete(checked, nodes, node_id))
@@ -594,7 +662,8 @@ async def _execute(run_id: int, flow_id: int, checked: graphs.Checked, infos: di
             failed = [entry["ref"] for entry in compared["lists"] if entry["error"]]
             if failed:
                 notes.append(f"Compare with MDBList failed for {', '.join(failed)}")
-    collections, collection_totals = await _collections(flow_id, checked, nodes, waiting, arr_titles, dry, notes, trace)
+    collections, collection_totals = await _collections(
+        flow_id, checked, nodes, waiting, waiting_grouped, listings, arr_titles, dry, notes, trace)
     rows = [(run_id, media_id, node_id, port, detail[:500]) for (media_id, node_id), (port, detail) in trace.items()]
     database = db.get()
     with database.transaction() as conn:

@@ -229,7 +229,8 @@ def _port_label(node: dict, port: str | None) -> str:
     if node_type is not None and node_type.category == "output":
         if isinstance(node_type, MdblistOutput):
             return {"present": "In the list", "removed": "Removed"}.get(port, OUTCOMES.get(port, port))
-        labels = COLLECTION_OUTCOMES if node_type.key == collection_store.NODE_TYPE else OUTCOMES
+        labels = COLLECTION_OUTCOMES if node_type.key in (
+            collection_store.NODE_TYPE, collection_store.GROUPED_NODE_TYPE) else OUTCOMES
         return labels.get(port, port)
     labels = node.get("ports") or {}
     if port in labels:
@@ -278,6 +279,7 @@ def run_detail(run_id: int) -> dict | None:
             "error": info.get("error"),
             "compare": compare,
             "collection_id": (info.get("collection") or {}).get("id"),
+            "grouped": info.get("grouped"),
         })
     sources = database.query("SELECT * FROM parser_runs WHERE flow_run_id=? ORDER BY id", (run_id,))
     previous = database.scalar("SELECT id FROM flow_runs WHERE flow_id=? AND id<? ORDER BY id DESC LIMIT 1",
@@ -400,8 +402,9 @@ def recent_adds(limit: int = 16) -> list[dict]:
         "COALESCE(r.finished_at, r.started_at) AS at FROM flow_trace t "
         "JOIN flow_runs r ON r.id=t.run_id JOIN flows f ON f.id=r.flow_id "
         "WHERE t.port='added' AND r.dry_run=0 "
-        "AND COALESCE(json_extract(r.stats, '$.nodes.\"' || t.node_id || '\".type'), '') NOT IN (?, ?) "
-        "ORDER BY r.id DESC, t.rowid DESC LIMIT ?", (collection_store.NODE_TYPE, MdblistOutput.key, limit * 3))
+        "AND COALESCE(json_extract(r.stats, '$.nodes.\"' || t.node_id || '\".type'), '') NOT IN (?, ?, ?) "
+        "ORDER BY r.id DESC, t.rowid DESC LIMIT ?",
+        (collection_store.NODE_TYPE, collection_store.GROUPED_NODE_TYPE, MdblistOutput.key, limit * 3))
     seen: set[int] = set()
     picked = []
     for row in rows:

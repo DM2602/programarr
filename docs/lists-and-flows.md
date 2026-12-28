@@ -224,6 +224,23 @@ answer for movies whose languages matter, they go to no branch at all, and the r
 
 See [Collections and Home screen](collections.md).
 
+### Grouped collections
+
+Builds multiple ordinary Plex collections from one **Plex library** (movies) by **director**, **studio**, or
+**decade**.
+
+- **Name pattern** must contain `{group}` (also supports `{list}`, `{month}`, and `{year}`). Optional **Sort title**
+  uses the same placeholders.
+- **Minimum titles** runs before **Max groups** and **Max titles per group**. Eligible groups are ordered by size
+  (largest first), name, and stable ID.
+- Co-directed movies appear in each of their directors' collections. Two directors with identical names stay distinct
+  by ID and are reported as a naming conflict instead of overwriting each other.
+- Dry runs reuse the same planner and write nothing to Plex or the database. Live runs keep stable ownership per flow,
+  node, library, dimension, and group ID — renaming the pattern preserves each collection's Plex key, poster, visibility,
+  sort title, Home placement, and queue entries.
+- Groups that drop below the minimum or outside **Max groups** stay in Plex with a note explaining why. Incomplete
+  upstream or Plex reads freeze all grouped writes. Naming conflicts never adopt or delete unrelated Plex collections.
+
 ## Dry run, live, and schedule
 
 - New and copied flows start in dry run. It shows what would happen to each title and writes nothing to Plex,

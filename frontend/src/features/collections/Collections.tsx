@@ -40,6 +40,11 @@ function CollectionCard({ collection }: { collection: Collection }) {
         {plural(count, "title", "titles")}
         {queued ? `, ${queued} queued` : ""}
       </p>
+      {collection.group_note && (
+        <p className="mt-0.5 truncate text-xs text-yellow-200" title={collection.group_note}>
+          {collection.group_note}
+        </p>
+      )}
     </Link>
   );
 }

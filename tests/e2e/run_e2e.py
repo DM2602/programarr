@@ -1578,6 +1578,52 @@ def run_browser(world, keep: bool, shots: Path | None) -> int:
         db.get().execute("DELETE FROM libraries WHERE key='3'")
         steps.ok("Smart rules: genre round-trip, invalidation, delayed race and phone layout", page)
 
+        # 42k — Grouped collections: dry-run preview, phone layout
+        g_resp = page.request.post(
+            BASE + "/api/flows",
+            headers={"X-Programarr": "1", "Content-Type": "application/json"},
+            data={
+                "name": "Grouped Decades E2E",
+                "graph": {
+                    "nodes": [
+                        {"id": "src1", "type": "plex_library", "config": {"library": "1"}, "position": {"x": 0, "y": 0}},
+                        {"id": "grp1", "type": "grouped_collections", "config": {
+                            "dimension": "decade",
+                            "name": "E2E {group}",
+                            "min_titles": 2,
+                            "max_groups": 10,
+                            "max_items": None,
+                            "sync": "mirror",
+                            "order": "alpha",
+                            "sort_title": "",
+                        }, "position": {"x": 320, "y": 0}},
+                    ],
+                    "edges": [{"source": "src1", "port": "out", "target": "grp1"}],
+                },
+            },
+        )
+        assert g_resp.ok, g_resp.text()
+        g_flow_id = g_resp.json()["id"]
+        goto(page, f"/flows/{g_flow_id}")
+        page.wait_for_selector("[data-node=grp1]")
+        page.click("[data-action=dry-run]")
+        page.wait_for_url(re.compile(r".*/flows/runs/\d+$"))
+        page.wait_for_selector("[data-grouped=grp1]")
+        grouped_text = page.inner_text("[data-grouped=grp1]")
+        assert "eligible group" in grouped_text
+        assert "E2E 2020s" in grouped_text
+        assert world.plex.find_collection("E2E 2020s") is None
+
+        # Phone width check on run page with grouped summary
+        page.set_viewport_size({"width": 390, "height": 844})
+        overflow = page.evaluate("() => document.documentElement.scrollWidth > window.innerWidth + 1")
+        assert not overflow, "Grouped collections run page overflows horizontally at phone width"
+        page.set_viewport_size({"width": 1360, "height": 900})
+
+        # Clean up temporary grouped flow
+        page.request.delete(BASE + f"/api/flows/{g_flow_id}", headers={"X-Programarr": "1"})
+        steps.ok("Grouped collections: dry-run preview card and phone layout", page)
+
         # 43
         visited: set[str] = set()
         for path in MAIN_PAGES:

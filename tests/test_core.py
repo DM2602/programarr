@@ -297,7 +297,7 @@ def test_scheduler_due(world):
 
 def test_fresh_database_and_backup_before_upgrade(tmp_path, monkeypatch):
     database = db.Database(tmp_path / "programarr.db")
-    assert database.scalar("PRAGMA user_version") == db.SCHEMA_VERSION == 16
+    assert database.scalar("PRAGMA user_version") == db.SCHEMA_VERSION == 17
     database.close()
     # A file from version 1: copied before the migration, data kept, the list and flow tables added.
     path = tmp_path / "old.db"
@@ -448,13 +448,46 @@ def test_fresh_database_and_backup_before_upgrade(tmp_path, monkeypatch):
 
     database = db.init(path)
     settings.reset_cache()
-    assert database.scalar("PRAGMA user_version") == db.SCHEMA_VERSION == 16
+    assert database.scalar("PRAGMA user_version") == db.SCHEMA_VERSION == 17
     assert (tmp_path / "programarr-pre-v15.db").exists()
     for key in settings.FIXED_URLS:
         assert settings.get(key) == settings.DEFAULTS[key]
     assert mediux._api() == "https://api.mediux.io"
     assert mediux._site() == "https://mediux.io"
     assert settings.get("plex_url") == "http://plex.local:32400"
+    database.close()
+    # A file from version 16: collections and collection_items survive table rebuild, partial unique indexes apply.
+    path = tmp_path / "v16.db"
+    conn = sqlite3.connect(path)
+    conn.executescript("".join(getattr(db, f"SCHEMA_V{n}") for n in range(1, 17)) + "\nPRAGMA user_version=16;")
+    conn.execute("INSERT INTO flows (id, name, graph, version, enabled, dry_run) VALUES (1, 'F', '{}', 1, 1, 1)")
+    conn.execute("INSERT INTO media_cache (id, kind, tmdb_id, title) VALUES (10, 'movie', 100, 'Dune')")
+    conn.execute("INSERT INTO collections (id, flow_id, node_id, library_key, name_template, title, plex_key) "
+                 "VALUES (5, 1, 'col1', '1', 'Top', 'Top', '500')")
+    conn.execute("INSERT INTO collection_items (collection_id, media_id, position, state, item_key) "
+                 "VALUES (5, 10, 1, 'in_plex', '700')")
+    conn.commit()
+    conn.close()
+    database = db.Database(path)
+    assert database.scalar("PRAGMA user_version") == 17
+    assert (tmp_path / "programarr-pre-v16.db").exists()
+    row = database.one("SELECT id, title, plex_key, group_dimension, group_id, pending_create FROM collections WHERE id=5")
+    assert row == {"id": 5, "title": "Top", "plex_key": "500", "group_dimension": None,
+                   "group_id": None, "pending_create": None}
+    items = database.query("SELECT collection_id, media_id, item_key FROM collection_items")
+    assert items == [{"collection_id": 5, "media_id": 10, "item_key": "700"}]
+    # Ordinary uniqueness still enforced
+    with pytest.raises(sqlite3.IntegrityError):
+        database.execute("INSERT INTO collections (flow_id, node_id, library_key, name_template) "
+                         "VALUES (1, 'col1', '1', 'Dup')")
+    # Multiple grouped children allowed for one (flow_id, node_id) with distinct group_id
+    database.execute("INSERT INTO collections (flow_id, node_id, library_key, name_template, group_dimension, group_id) "
+                     "VALUES (1, 'grp1', '1', '{group}', 'decade', '1990s')")
+    database.execute("INSERT INTO collections (flow_id, node_id, library_key, name_template, group_dimension, group_id) "
+                     "VALUES (1, 'grp1', '1', '{group}', 'decade', '2000s')")
+    with pytest.raises(sqlite3.IntegrityError):
+        database.execute("INSERT INTO collections (flow_id, node_id, library_key, name_template, group_dimension, group_id) "
+                         "VALUES (1, 'grp1', '1', '{group}', 'decade', '1990s')")
     database.close()
     monkeypatch.setattr(db, "SCHEMA_VERSION", 1)
     with pytest.raises(RuntimeError, match="newer Programarr"):

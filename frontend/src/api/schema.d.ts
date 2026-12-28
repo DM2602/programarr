@@ -2766,6 +2766,12 @@ export interface components {
             /** Error */
             error: string | null;
             counts: components["schemas"]["CollectionCounts"];
+            /** Group Dimension */
+            group_dimension: string | null;
+            /** Group Name */
+            group_name: string | null;
+            /** Group Note */
+            group_note: string | null;
         };
         /** CollectionCounts */
         CollectionCounts: {
@@ -2831,6 +2837,12 @@ export interface components {
             /** Error */
             error: string | null;
             counts: components["schemas"]["CollectionCounts"];
+            /** Group Dimension */
+            group_dimension: string | null;
+            /** Group Name */
+            group_name: string | null;
+            /** Group Note */
+            group_note: string | null;
             /** Titles */
             titles: components["schemas"]["CollectionTitle"][];
         };
@@ -3817,6 +3829,94 @@ export interface components {
             preparing: boolean;
             /** Error */
             error: string | null;
+        };
+        /** GroupedConflict */
+        GroupedConflict: {
+            /** Group Id */
+            group_id: string;
+            /** Name */
+            name: string;
+            /** Title */
+            title: string;
+            /** Reason */
+            reason: string;
+        };
+        /** GroupedExcluded */
+        GroupedExcluded: {
+            /** Group Id */
+            group_id: string;
+            /** Name */
+            name: string;
+            /** Count */
+            count: number;
+            /** Reason */
+            reason: string;
+        };
+        /** GroupedPreview */
+        GroupedPreview: {
+            /** Dimension */
+            dimension: string;
+            /** Frozen */
+            frozen: string | null;
+            /**
+             * Ungrouped
+             * @default 0
+             */
+            ungrouped: number;
+            /**
+             * Groups
+             * @default []
+             */
+            groups: components["schemas"]["GroupedPreviewItem"][];
+            /**
+             * Excluded
+             * @default []
+             */
+            excluded: components["schemas"]["GroupedExcluded"][];
+            /**
+             * Conflicts
+             * @default []
+             */
+            conflicts: components["schemas"]["GroupedConflict"][];
+            /**
+             * Retained
+             * @default []
+             */
+            retained: components["schemas"]["GroupedRetained"][];
+        };
+        /** GroupedPreviewItem */
+        GroupedPreviewItem: {
+            /** Group Id */
+            group_id: string;
+            /** Name */
+            name: string;
+            /** Title */
+            title: string;
+            /** Count */
+            count: number;
+            /** Capped */
+            capped: number;
+            /** Examples */
+            examples: string[];
+            /** Status */
+            status: string;
+            /** Collection Id */
+            collection_id: number | null;
+            /** Conflict */
+            conflict: string | null;
+        };
+        /** GroupedRetained */
+        GroupedRetained: {
+            /** Collection Id */
+            collection_id: number;
+            /** Group Id */
+            group_id: string;
+            /** Name */
+            name: string;
+            /** Title */
+            title: string;
+            /** Reason */
+            reason: string;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -5271,6 +5371,7 @@ export interface components {
             compare: components["schemas"]["CompareView"] | null;
             /** Collection Id */
             collection_id: number | null;
+            grouped: components["schemas"]["GroupedPreview"] | null;
         };
         /** RunsPage */
         RunsPage: {
