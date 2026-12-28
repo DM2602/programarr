@@ -4,7 +4,8 @@
 **Scope**: Static review of backend (`app/`), frontend (`frontend/src/`), Docker/Compose, CI workflows (`.github/workflows/`), dependency manifests, and git commit history on `main` (24 commits).
 **Reviewer**: Antigravity
 
-> This report adds documentation only. No production code, configuration, or dependencies were changed.
+> The audit itself changed no code. Its findings, locations and evidence describe the audited commit; the
+> **Status** table and lines say what has been fixed since (2026-12-28).
 
 ---
 
@@ -24,6 +25,27 @@ The main issues found are targeted gaps where existing defenses are not applied 
 | Low | 4 |
 | Nit | 2 |
 | **Total** | **16** |
+
+### Status
+
+| Finding | Severity | Status |
+| --- | --- | --- |
+| `SEC-01` | High | ✅ Done, [#26](https://github.com/DM2602/programarr/pull/26) |
+| `SEC-02` | High | ✅ Done, [#27](https://github.com/DM2602/programarr/pull/27) |
+| `SEC-03` | High | ✅ Done, [#26](https://github.com/DM2602/programarr/pull/26) |
+| `SEC-04` | High | ✅ Done, [#29](https://github.com/DM2602/programarr/pull/29) |
+| `BUG-01` | Medium | ✅ Done, [#25](https://github.com/DM2602/programarr/pull/25) |
+| `BUG-02` | Medium | ✅ Done, [#25](https://github.com/DM2602/programarr/pull/25) |
+| `SEC-05` | Medium | ✅ Done, [#27](https://github.com/DM2602/programarr/pull/27) |
+| `SEC-06` | Medium | ✅ Done, [#29](https://github.com/DM2602/programarr/pull/29) |
+| `PERF-01` | Medium | Open |
+| `PERF-02` | Medium | Open |
+| `SEC-07` | Low | Open |
+| `BUG-03` | Low | ✅ Done, [#25](https://github.com/DM2602/programarr/pull/25) |
+| `CI-01` | Low | Open |
+| `CI-02` | Low | Open |
+| `CLEAN-01` | Nit | Open |
+| `CLEAN-02` | Nit | Open |
 
 ### Checks and verification performed
 
@@ -48,6 +70,7 @@ None found. No active secret leaks, unauthenticated admin routes, or direct comm
 ### High
 
 #### `SEC-01` — Stored API keys and tokens can be exfiltrated via `/api/test/{what}` and editable upstream API URLs
+- **Status**: ✅ Done in [#26](https://github.com/DM2602/programarr/pull/26).
 - **Location**: `app/web/system.py:373`, `app/web/system.py:149`, `app/web/system.py:250`
 - **Category**: Security
 - **Confidence**: High
@@ -69,6 +92,7 @@ None found. No active secret leaks, unauthenticated admin routes, or direct comm
   - In `save_settings()`, clear stored credentials whenever a self-hosted service URL's origin is changed (similar to how `tpdb_cookies` is already cleared when `tpdb_email` or `tpdb_password` changes).
 
 #### `SEC-02` — Login endpoint lacks brute-force rate limiting; async `sleep(0.6)` is bypassed by concurrency
+- **Status**: ✅ Done in [#27](https://github.com/DM2602/programarr/pull/27).
 - **Location**: `app/web/auth.py:57`
 - **Category**: Security
 - **Confidence**: High
@@ -85,6 +109,7 @@ None found. No active secret leaks, unauthenticated admin routes, or direct comm
 - **Recommended fix**: Add an in-memory per-client-IP sliding-window or token-bucket rate limiter (plus a global cap) on `POST /api/auth/login`, returning HTTP `429 Too Many Requests` with `Retry-After` after e.g. 5–10 failed attempts per minute. Bound the dictionary size to prevent memory exhaustion from spoofed headers (only trust `X-Forwarded-For` from configured proxies, which Uvicorn already handles).
 
 #### `SEC-03` — Unvalidated external and setting URLs allow `javascript:` DOM XSS links
+- **Status**: ✅ Done in [#26](https://github.com/DM2602/programarr/pull/26).
 - **Location**: `app/lists/letterboxd.py:133`, `app/posters/sources/mediux_account.py:148`, `app/web/system.py:149`, `frontend/src/features/lists/common.tsx:225`, `frontend/src/features/settings/sections.tsx:157`
 - **Category**: Security
 - **Confidence**: High
@@ -103,6 +128,7 @@ None found. No active secret leaks, unauthenticated admin routes, or direct comm
   - Add a frontend `safeHttpUrl(url: string): string | null` helper using `new URL(...)` that checks `protocol === "https:" || protocol === "http:"`, and use it in `SourceLink`, `ExternalButton`, and `MediuxAccount`.
 
 #### `SEC-04` — Missing origin pinning and SSRF protection across credential-bearing clients and third-party image fetchers
+- **Status**: ✅ Done in [#29](https://github.com/DM2602/programarr/pull/29).
 - **Location**: `app/media/tmdb.py:41`, `app/posters/sources/tmdb.py:20`, `app/posters/sources/fanart.py:14`, `app/posters/sources/fanart.py:92`, `app/posters/sources/tpdb.py:138`, `app/posters/sources/tpdb.py:143`, `app/posters/sources/tpdb.py:455`, `app/posters/sources/tpdb.py:488`, `app/posters/sources/mediux_account.py:77`, `app/posters/sources/mediux_account.py:106`, `app/posters/sources/tvmaze.py:85`, `app/lists/scrape.py:55`, `app/web/system.py:396`, `app/notify.py:35`, `app/notify.py:91`
 - **Category**: Security
 - **Confidence**: High
@@ -123,6 +149,9 @@ None found. No active secret leaks, unauthenticated admin routes, or direct comm
 ### Medium
 
 #### `BUG-01` — Unsanitized `node_id` is concatenated into SQLite JSON path expression in `recent_adds()`
+- **Status**: ✅ Done in [#25](https://github.com/DM2602/programarr/pull/25). Node types are now matched as JSON keys. With SQLite 3.45 and 3.55 an id with a
+  quote or backslash did not raise: the lookup found nothing, so the dashboard listed what collections and
+  MDBList lists took in as Radarr or Sonarr adds.
 - **Location**: `app/flows/store.py:403`, `app/flows/graph.py:55`
 - **Category**: Bug
 - **Confidence**: High
@@ -134,6 +163,8 @@ None found. No active secret leaks, unauthenticated admin routes, or direct comm
 - **Recommended fix**: Validate `node_id` against a strict allowlist (e.g., `^[A-Za-z0-9_-]{1,40}$`) in `graph.normalise()`, and filter the node type in Python (after parsing `r.stats` JSON) or avoid concatenating raw IDs into JSON path strings.
 
 #### `BUG-02` — Unhandled exceptions on malformed upstream HTTP/YAML/Retry-After responses
+- **Status**: ✅ Done in [#25](https://github.com/DM2602/programarr/pull/25). The same gap was in the second TMDB reader and in the URL check, which raised on a
+  broken `xn--` host name.
 - **Location**: `app/media/tmdb.py:56`, `app/media/tmdb.py:65`, `app/lists/awards.py:127`, `app/lists/awards.py:151`, `app/notify.py:38`, `app/notify.py:98`
 - **Category**: Bug
 - **Confidence**: High
@@ -148,6 +179,7 @@ None found. No active secret leaks, unauthenticated admin routes, or direct comm
 - **Recommended fix**: Guard `retry-after` parsing with a shared helper supporting numeric values and falling back to a default on `(TypeError, ValueError)`; catch `ValueError` on `response.json()`; wrap `yaml.load()` in `try/except yaml.YAMLError` and read responses with `http.read_limited()`; catch `(httpx.InvalidURL, TypeError, AttributeError)` in `app/notify.py`.
 
 #### `SEC-05` — Missing `Content-Security-Policy`, clickjacking, and HSTS response headers
+- **Status**: ✅ Done in [#27](https://github.com/DM2602/programarr/pull/27).
 - **Location**: `app/main.py:138`
 - **Category**: Security
 - **Confidence**: High
@@ -161,6 +193,7 @@ None found. No active secret leaks, unauthenticated admin routes, or direct comm
 - **Recommended fix**: Add `X-Frame-Options: DENY` (or `frame-ancestors 'none'` in CSP), a baseline CSP (e.g., `default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'`), and `Strict-Transport-Security: max-age=31536000` only when `request.url.scheme == "https"`.
 
 #### `SEC-06` — Webhook tokens travel in query strings and webhook endpoints lack rate limiting
+- **Status**: ✅ Done in [#29](https://github.com/DM2602/programarr/pull/29).
 - **Location**: `app/web/hooks.py:24`, `app/web/system.py:177`
 - **Category**: Security
 - **Confidence**: Medium
@@ -246,6 +279,9 @@ None found. No active secret leaks, unauthenticated admin routes, or direct comm
 - **Recommended fix**: Open `secret.key` with `os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)` (or set `0o600` on a temp file before atomic replace). In `upload_path()`, use `Path(image_id).name` and assert `resolved.is_relative_to(uploads_root.resolve())`.
 
 #### `BUG-03` — `_public_address()` can raise unhandled `ValueError` on scoped IPv6 addresses and has no fallback beyond `addresses[0]`
+- **Status**: ✅ Done in [#25](https://github.com/DM2602/programarr/pull/25). A scoped address such as `fe80::1%eth0` parses on Python 3.13 and was already
+  refused. The `ValueError` came from host names that cannot be looked up (a part over 63 characters, or an
+  empty one). Broken redirect targets ended the same way and are refused now.
 - **Location**: `app/http.py:127`, `app/http.py:143`
 - **Category**: Bug
 - **Confidence**: Medium
@@ -314,9 +350,9 @@ None found. No active secret leaks, unauthenticated admin routes, or direct comm
 
 ## 4. Suggested order of work
 
-1. **`SEC-01` & `SEC-03`** — Together, unvalidated `href` links (`SEC-03`) and secret exfiltration via `/api/test/{what}` / editable API base URLs (`SEC-01`) turn a single link click into full theft of every stored token. Fix both first.
-2. **`SEC-02` & `SEC-05`** — Add login brute-force rate limiting and baseline CSP / clickjacking / HSTS headers to harden internet-exposed instances.
-3. **`SEC-04` & `SEC-06`** — Apply `origin=` pinning and `http.fetch_public()` consistently across remaining clients and image fetchers, validate Discord webhook hosts, and harden webhook token handling.
-4. **`BUG-01` & `BUG-02`** — Fix the Dashboard JSON-path bug on `node_id` and guard `Retry-After`, JSON, YAML, and URL parsing edge cases.
+1. ✅ ~~**`SEC-01` & `SEC-03`** — Together, unvalidated `href` links (`SEC-03`) and secret exfiltration via `/api/test/{what}` / editable API base URLs (`SEC-01`) turn a single link click into full theft of every stored token. Fix both first.~~
+2. ✅ ~~**`SEC-02` & `SEC-05`** — Add login brute-force rate limiting and baseline CSP / clickjacking / HSTS headers to harden internet-exposed instances.~~
+3. ✅ ~~**`SEC-04` & `SEC-06`** — Apply `origin=` pinning and `http.fetch_public()` consistently across remaining clients and image fetchers, validate Discord webhook hosts, and harden webhook token handling.~~
+4. ✅ ~~**`BUG-01` & `BUG-02`** — Fix the Dashboard JSON-path bug on `node_id` and guard `Retry-After`, JSON, YAML, and URL parsing edge cases.~~
 5. **`PERF-01` & `PERF-02`** — Add missing SQLite indexes (`SCHEMA_V16` + migration test) and move `/api/library` sorting/pagination into SQL.
-6. **`CI-01`, `CI-02`, `SEC-07`, `BUG-03`, `CLEAN-01`, `CLEAN-02`** — Enable `checks.yml` on `push` to `main`, pin container images, tighten `secret.key` creation and `upload_path()` validation, handle scoped IPv6 errors in `app/http.py`, deduplicate TMDB HTTP code, and narrow pytest warning filters.
+6. **`CI-01`, `CI-02`, `SEC-07`, ~~`BUG-03`~~ (done), `CLEAN-01`, `CLEAN-02`** — Enable `checks.yml` on `push` to `main`, pin container images, tighten `secret.key` creation and `upload_path()` validation, handle scoped IPv6 errors in `app/http.py`, deduplicate TMDB HTTP code, and narrow pytest warning filters.
