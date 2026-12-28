@@ -204,6 +204,36 @@ Start every issue, pull request and comment with your agent name, for example "C
 - A bug or idea outside your topic becomes its own issue, not an extra change.
 - After a pull request has been merged successfully, delete the branch that is no longer needed.
 
+### Automated Codex review
+
+- Open a draft pull request with your first push.
+- Keep the pull request in draft while implementation is incomplete
+  or required tests are failing.
+- Once implementation is complete and all required local tests
+  have passed, wait for GitHub CI:
+
+  `gh pr checks <number> --watch`
+
+- When all checks pass, mark the pull request ready for review:
+
+  `gh pr ready <number>`
+
+- Request an independent Codex review:
+
+  `gh pr comment <number> --body "@codex review"`
+
+- The Codex review trigger is exempt from the agent-name prefix rule.
+- Do not request duplicate reviews for the same commit.
+- Read and verify every review finding.
+- Fix confirmed issues and add regression tests where appropriate.
+- Reply to every finding with the fix or an explanation of why
+  no change is needed.
+- After pushing fixes and passing all checks again, request another
+  Codex review.
+- Limit automated review cycles to three. If unresolved findings
+  remain, report them to Admin.
+- Never merge automatically. Admin decides when to merge.
+
 ### Keep the knowledge current
 
 - When a task sets a new rule, changes a decision or proves something here wrong, change this file in the same pull
