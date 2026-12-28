@@ -66,8 +66,13 @@ async def online_images(item: dict, kind: str, season: int | None) -> dict[str, 
 
 
 def upload_path(image_id: str) -> Path:
+    """The file of an uploaded image, never anything outside the uploads folder."""
+    root = (config.DATA_DIR / "uploads").resolve()
     safe = "".join(ch for ch in image_id if ch.isalnum() or ch in "-_.")
-    return config.DATA_DIR / "uploads" / safe
+    path = (root / safe).resolve()
+    if safe != image_id or path.parent != root:
+        raise SourceError("Not a valid upload")
+    return path
 
 
 def store_upload(data: bytes) -> str:

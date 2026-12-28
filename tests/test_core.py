@@ -2,14 +2,15 @@
 import io
 import os
 import sqlite3
+import stat
 from pathlib import Path
 
 import pytest
 
-from app import db, imaging, settings
+from app import config, db, imaging, settings
 from app.posters import apply, library, paths
 from app.posters.apply import Assignment
-from app.posters.sources.base import ImageRef
+from app.posters.sources.base import ImageRef, SourceError
 from tests.fakes.images import poster_for
 
 
@@ -18,6 +19,37 @@ def upload_ref(kind, season=None, name="upload-1"):
 
     image_id = sources.store_upload(poster_for(name, "UP"))
     return ImageRef("upload", image_id, kind, season)
+
+
+# -- secrets and uploads ------------------------------------------------------
+@pytest.mark.parametrize("before", [None, ""])  # no key yet, or an empty file left behind
+def test_secret_key_is_private_from_the_first_byte(tmp_path, monkeypatch, before):
+    """Also with an open umask and where chmod does nothing: the file is never readable by others."""
+    monkeypatch.setattr(config, "DATA_DIR", tmp_path)
+    path = tmp_path / "secret.key"
+    if before is not None:
+        path.write_text(before)
+        path.chmod(0o666)
+    monkeypatch.setattr(Path, "chmod", lambda self, mode, **kwargs: None)
+    previous = os.umask(0)
+    try:
+        key = config.secret_key()
+    finally:
+        os.umask(previous)
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    assert key and key == path.read_text() == config.secret_key()
+    assert list(tmp_path.glob("secret.key*")) == [path]  # nothing left beside it
+
+
+@pytest.mark.parametrize("image_id", ["", ".", "..", "../secret.key", "a/b.bin", "/etc/hostname", "a\x00b", "outside"])
+def test_upload_path_stays_in_the_uploads_folder(tmp_path, monkeypatch, image_id):
+    from app.posters import sources
+
+    monkeypatch.setattr(config, "DATA_DIR", tmp_path)
+    (tmp_path / "uploads").mkdir()
+    (tmp_path / "uploads" / "outside").symlink_to(tmp_path / "secret.key")
+    with pytest.raises(SourceError, match="Not a valid upload"):
+        sources.upload_path(image_id)
 
 
 # -- path mapping and names ---------------------------------------------------

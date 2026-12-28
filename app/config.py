@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import os
 import secrets
+import tempfile
 from pathlib import Path
 
 VERSION = "0.1.3"
@@ -66,11 +67,14 @@ def secret_key() -> str:
         if value:
             return value
     value = secrets.token_urlsafe(48)
-    path.write_text(value)
+    # mkstemp creates a file that only its owner can read, so the key is at no moment open to others.
+    handle, temporary = tempfile.mkstemp(dir=DATA_DIR, prefix="secret.key.")
     try:
-        path.chmod(0o600)
-    except OSError:
-        pass
+        with os.fdopen(handle, "w") as file:
+            file.write(value)
+        os.replace(temporary, path)
+    finally:
+        Path(temporary).unlink(missing_ok=True)
     return value
 
 
