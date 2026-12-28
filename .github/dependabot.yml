@@ -1,0 +1,22 @@
+version: 2
+
+updates:
+  # The base images are pinned by digest: without these pull requests they would get no security updates.
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+    ignore:
+      # Python 3.13 and Node.js 22 are what Programarr is built and tested with (AGENTS.md).
+      - dependency-name: python
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+      - dependency-name: node
+        update-types: ["version-update:semver-major"]
+
+  # Only FlareSolverr: the tag of Programarr's own image changes with a release.
+  - package-ecosystem: docker-compose
+    directory: /
+    schedule:
+      interval: weekly
+    allow:
+      - dependency-name: flaresolverr/flaresolverr
