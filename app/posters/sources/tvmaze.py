@@ -24,7 +24,10 @@ async def _get(path: str, params: dict | None = None):
         raise SourceError("TVmaze is rate limiting (429), try again later")
     if response.status_code >= 400:
         raise SourceError(f"TVmaze returned {response.status_code}")
-    return response.json()
+    try:
+        return response.json()
+    except ValueError as exc:
+        raise SourceError("TVmaze sent no JSON") from exc
 
 
 async def show_id(item: dict) -> str | None:

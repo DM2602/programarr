@@ -459,3 +459,13 @@ async def test_discord_retries_whatever_it_is_told_to_wait(world, monkeypatch, b
     waits = _answers(monkeypatch, notify, httpx.Response(429, text=body), httpx.Response(204))
     assert await notify.send("test", "Hi", webhook="https://discord.com/api/webhooks/1/abc") is True
     assert waits == [2]
+
+
+async def test_tvmaze_answer_that_is_no_data_ends_in_a_message(world, monkeypatch):
+    from app.posters.sources import tvmaze
+    from app.posters.sources.base import SourceError
+
+    answer = httpx.MockTransport(lambda request: httpx.Response(200, text="<html>Bad gateway</html>"))
+    monkeypatch.setattr(http, "_transport", answer)
+    with pytest.raises(SourceError, match="TVmaze sent no JSON"):
+        await tvmaze._get("/lookup/shows")
