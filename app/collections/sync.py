@@ -312,6 +312,18 @@ async def recover_pending_create(plex: Plex, lib_key: str, collection: dict) -> 
     return matched[0] if len(matched) == 1 else None
 
 
+async def _grouped_title_conflict(plex: Plex, lib_key: str, title: str, own_key: str | None) -> str | None:
+    """Return a conflict message if another Plex collection in this library already has `title`."""
+    folded = title.strip().casefold()
+    for meta in await plex.collections(lib_key):
+        rating_key = str(meta.get("ratingKey") or "")
+        if own_key and rating_key == own_key:
+            continue
+        if (meta.get("title") or "").strip().casefold() == folded:
+            return f"Plex already has an unrelated collection named «{title}»"
+    return None
+
+
 async def _push(collection_id: int) -> dict:
     collection = store.get(collection_id)
     lib = store.library(collection["library_key"]) if collection else None
@@ -353,6 +365,16 @@ async def _push(collection_id: int) -> dict:
             collection.update(fresh)
             event("info", "collections", f"Collection recovered in Plex: {title}")
     if not plex_key:
+        if collection.get("group_dimension") is not None:
+            conflict = await _grouped_title_conflict(plex, lib["key"], title, None)
+            if conflict:
+                store.update(collection_id, {
+                    "push_pending": 0,
+                    "pending_create": None,
+                    "group_note": conflict,
+                    "error": conflict,
+                })
+                return {"ok": False, "conflict": True}
         batch = wanted[:CREATE_BATCH]
         # Record intent before creating so a lost response can recover uniquely on the next run.
         store.update(collection_id, {"pending_create": json.dumps({"title": title, "items": batch})})
@@ -368,6 +390,15 @@ async def _push(collection_id: int) -> dict:
         if len(wanted) > CREATE_BATCH:
             await plex.add_to_collection(plex_key, wanted[CREATE_BATCH:])
     else:
+        if (meta or {}).get("title") != title and collection.get("group_dimension") is not None:
+            conflict = await _grouped_title_conflict(plex, lib["key"], title, plex_key)
+            if conflict:
+                store.update(collection_id, {
+                    "push_pending": 0,
+                    "group_note": conflict,
+                    "error": conflict,
+                })
+                return {"ok": False, "conflict": True}
         members = [str(item.get("ratingKey")) for item in await plex.collection_items(plex_key)]
         missing = [key for key in wanted if key not in members]
         if missing:
@@ -519,6 +550,8 @@ async def process_queue() -> dict:
                     store.update(collection_id, {"push_pending": 1})
             result["expired"] += expired
             if not (arrived or collection["push_pending"]) or not _live(collection):
+                continue
+            if collection.get("group_dimension") is not None and collection.get("group_note"):
                 continue
             title = collection["title"] or store.resolve(collection["name_template"], None)
             try:

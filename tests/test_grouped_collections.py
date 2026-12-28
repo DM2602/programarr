@@ -397,3 +397,74 @@ async def test_t05_ordinary_output_conflicts_with_live_grouped_child(world, clie
 
     res = client.put(f"/api/flows/{ordinary_id}", json={"dry_run": False})
     assert res.status_code == 400 and "Alpha Director" in res.json()["detail"]
+
+
+async def test_t05_background_retry_honors_grouped_conflicts(world, monkeypatch):
+    _seed_director_library(world)
+    await _sync_movies(world)
+
+    flow_id = flow_store.create("Retry conflict", _grouped_graph(dimension="studio", min_titles=6))
+    flow_store.update(flow_id, dry_run=False)
+    orig_create = Plex.create_collection
+
+    async def create_then_lose_response(self, section_key, plex_type, title, item_keys):
+        await orig_create(self, section_key, plex_type, title, item_keys)
+        raise PlexError("Plex is not responding (lost create response)")
+
+    monkeypatch.setattr(Plex, "create_collection", create_then_lose_response)
+    assert (await flow_engine.run(flow_id, "manual", dry_run=False))["outcome"] == "partial"
+    monkeypatch.setattr(Plex, "create_collection", orig_create)
+
+    created = [c for c in world.plex.collections.values() if c["title"] == "North Star"]
+    assert len(created) == 1
+    row = collection_store.grouped_for_node(flow_id, "grp1")[0]
+    assert row["plex_key"] is None and row["pending_create"] and row["push_pending"] == 1
+
+    # Change members in Plex so recover_pending_create() finds no exact match
+    created[0]["items"].pop()
+
+    # 1. Background retry must NOT create a duplicate same-named collection
+    world.plex.collection_calls.clear()
+    await collection_sync.process_queue()
+    assert len([c for c in world.plex.collections.values() if c["title"] == "North Star"]) == 1
+    after_retry = collection_store.get(row["id"])
+    assert after_retry["push_pending"] == 0
+    assert after_retry["pending_create"] is None
+    assert after_retry["group_note"] and "North Star" in after_retry["group_note"]
+
+    # 2. Re-arming push_pending and running flow again clears pending state & process_queue does nothing
+    collection_store.update(row["id"], {"push_pending": 1, "group_note": None})
+    run_res = await flow_engine.run(flow_id, "manual", dry_run=False)
+    assert run_res["outcome"] == "partial"
+    after_run = collection_store.get(row["id"])
+    assert after_run["push_pending"] == 0 and after_run["pending_create"] is None
+    assert after_run["group_note"]
+
+    world.plex.collection_calls.clear()
+    await collection_sync.process_queue()
+    assert world.plex.collection_calls == []
+    assert len([c for c in world.plex.collections.values() if c["title"] == "North Star"]) == 1
+
+
+async def test_t05_dry_run_reads_actual_plex_membership(world):
+    _seed_director_library(world)
+    await _sync_movies(world)
+
+    flow_id = flow_store.create("Studio drift", _grouped_graph(dimension="studio", min_titles=5))
+    assert (await flow_engine.run(flow_id, "manual", dry_run=False))["outcome"] == "ok"
+    north = next(r for r in collection_store.grouped_for_node(flow_id, "grp1") if r["group_name"] == "North Star")
+    plex_key = north["plex_key"]
+    assert len(world.plex.collections[plex_key]["items"]) == 6
+
+    # Remove 1 member directly in Plex -> dry run must report 1 to add, 5 present
+    world.plex.collections[plex_key]["items"].pop()
+    dry_one = await flow_engine.run(flow_id, "manual", dry_run=True)
+    assert dry_one["collections"]["added"] == 1
+    assert dry_one["collections"]["removed"] == 0
+    g_one = next(n for n in flow_store.run_detail(dry_one["run"])["nodes"] if n["id"] == "grp1")["grouped"]
+    assert g_one["groups"][0]["status"] == "eligible"
+
+    # Delete the entire collection directly in Plex -> dry run must report 6 to add
+    world.plex.collections.pop(plex_key)
+    dry_gone = await flow_engine.run(flow_id, "manual", dry_run=True)
+    assert dry_gone["collections"]["added"] == 6
