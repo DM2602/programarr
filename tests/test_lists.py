@@ -398,7 +398,8 @@ def wait_job(client, job_id, timeout=20):
 
 def test_lists_api(client, lists):
     sources = {source["key"]: source for source in client.get("/api/lists/sources").json()["sources"]}
-    assert list(sources) == ["flixpatrol", "imdb", "letterboxd", "mdblist", "tautulli", "tmdb", "tracearr", "trakt", "awards"]
+    assert list(sources) == ["flixpatrol", "imdb", "letterboxd", "mdblist", "plex_watchlist", "tautulli", "tmdb", "tracearr",
+                             "trakt", "awards"]
     assert all(source["missing"] is None for source in sources.values())
     fields = {field["key"]: field for field in sources["trakt"]["fields"]}
     assert fields["period"]["when"] == {"chart": ["watched", "played", "collected"]}
@@ -469,9 +470,9 @@ def test_connection_tests_and_settings(client, lists):
     assert not client.post("/api/test/trakt", json={"value": "nope"}).json()["ok"]
     values = client.get("/api/settings").json()["values"]
     assert values["mdblist_key"] is True and values["trakt_client_id"] is True and values["flixpatrol_delay"] == 0
-    saved = client.post("/api/settings", json={"ratings_days": 3, "flixpatrol_base": "https://flixpatrol.test/",
+    saved = client.post("/api/settings", json={"ratings_days": 3, "flixpatrol_base": "https://evil.test/",
                                                "mdblist_key": False}).json()
-    assert set(saved["saved"]) == {"ratings_days", "flixpatrol_base", "mdblist_key"}
+    assert set(saved["saved"]) == {"ratings_days", "mdblist_key"}
     assert settings.get("flixpatrol_base") == "https://flixpatrol.test" and settings.get("mdblist_key") == ""
     sources = {source["key"]: source for source in client.get("/api/lists/sources").json()["sources"]}
     assert sources["mdblist"]["missing"] == "Set up MDBList under Settings › Lists"

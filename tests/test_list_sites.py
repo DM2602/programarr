@@ -287,6 +287,29 @@ async def test_letterboxd_recently_watched(sites):
     assert sites.letterboxd.requests == ["/moviefan/rss/"]
 
 
+def test_letterboxd_feed_drops_unsafe_links():
+    xml = """<?xml version="1.0" encoding="utf-8"?>
+    <rss version="2.0" xmlns:letterboxd="https://letterboxd.com" xmlns:tmdb="https://themoviedb.org">
+      <channel>
+        <item>
+          <link>javascript:alert(1)</link>
+          <letterboxd:filmTitle>Evil</letterboxd:filmTitle>
+          <letterboxd:watchedDate>2026-12-20</letterboxd:watchedDate>
+        </item>
+        <item>
+          <link>https://letterboxd.com/moviefan/film/dune/</link>
+          <letterboxd:filmTitle>Dune</letterboxd:filmTitle>
+          <letterboxd:watchedDate>2026-12-19</letterboxd:watchedDate>
+        </item>
+      </channel>
+    </rss>"""
+    films = letterboxd.parse_feed(xml)
+    assert [(f["title"], f["url"]) for f in films] == [
+        ("Evil", ""),
+        ("Dune", "https://letterboxd.com/moviefan/film/dune/"),
+    ]
+
+
 async def test_letterboxd_behind_cloudflare(sites):
     sites.letterboxd.challenge = True
     result, _, _ = await read("letterboxd", {"chart": "popular"})

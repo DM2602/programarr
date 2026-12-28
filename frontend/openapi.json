@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Programarr",
-    "version": "0.1.2"
+    "version": "0.1.3"
   },
   "paths": {
     "/api/auth/state": {
@@ -4000,6 +4000,98 @@
         }
       }
     },
+    "/api/collections/smart/options": {
+      "get": {
+        "tags": [
+          "collections"
+        ],
+        "summary": "Smart Rule Options",
+        "description": "Enabled movie libraries, genres, sorts, units, and Plex account info for smart rule preview.",
+        "operationId": "smart_rule_options_api_collections_smart_options_get",
+        "parameters": [
+          {
+            "name": "library",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Library"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SmartRuleOptions"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/collections/smart/preview": {
+      "post": {
+        "tags": [
+          "collections"
+        ],
+        "summary": "Smart Rule Preview",
+        "description": "Evaluate a validated smart rule in Plex without creating a collection or writing membership.",
+        "operationId": "smart_rule_preview_api_collections_smart_preview_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SmartPreviewRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SmartPreviewResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/collections/{collection_id}": {
       "get": {
         "tags": [
@@ -4389,6 +4481,74 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/PlexLibraries"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/plex/values": {
+      "get": {
+        "tags": [
+          "collections"
+        ],
+        "summary": "Plex Library Values",
+        "description": "Actors, directors, studios or labels of a movie library whose name fits, for the flow editor.",
+        "operationId": "plex_library_values_api_plex_values_get",
+        "parameters": [
+          {
+            "name": "library",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Library"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "enum": [
+                "actor",
+                "director",
+                "studio",
+                "label"
+              ],
+              "type": "string",
+              "title": "Kind"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Q"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlexValues"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             }
@@ -6754,6 +6914,39 @@
           },
           "counts": {
             "$ref": "#/components/schemas/CollectionCounts"
+          },
+          "group_dimension": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group Dimension"
+          },
+          "group_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group Name"
+          },
+          "group_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group Note"
           }
         },
         "type": "object",
@@ -6780,7 +6973,10 @@
           "poster_source",
           "synced_at",
           "error",
-          "counts"
+          "counts",
+          "group_dimension",
+          "group_name",
+          "group_note"
         ],
         "title": "CollectionBrief"
       },
@@ -6961,6 +7157,39 @@
           "counts": {
             "$ref": "#/components/schemas/CollectionCounts"
           },
+          "group_dimension": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group Dimension"
+          },
+          "group_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group Name"
+          },
+          "group_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group Note"
+          },
           "titles": {
             "items": {
               "$ref": "#/components/schemas/CollectionTitle"
@@ -6994,6 +7223,9 @@
           "synced_at",
           "error",
           "counts",
+          "group_dimension",
+          "group_name",
+          "group_note",
           "titles"
         ],
         "title": "CollectionDetail"
@@ -10034,6 +10266,232 @@
         ],
         "title": "FranchisesPage"
       },
+      "GroupedConflict": {
+        "properties": {
+          "group_id": {
+            "type": "string",
+            "title": "Group Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason"
+          }
+        },
+        "type": "object",
+        "required": [
+          "group_id",
+          "name",
+          "title",
+          "reason"
+        ],
+        "title": "GroupedConflict"
+      },
+      "GroupedExcluded": {
+        "properties": {
+          "group_id": {
+            "type": "string",
+            "title": "Group Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "count": {
+            "type": "integer",
+            "title": "Count"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason"
+          }
+        },
+        "type": "object",
+        "required": [
+          "group_id",
+          "name",
+          "count",
+          "reason"
+        ],
+        "title": "GroupedExcluded"
+      },
+      "GroupedPreview": {
+        "properties": {
+          "dimension": {
+            "type": "string",
+            "title": "Dimension"
+          },
+          "frozen": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Frozen"
+          },
+          "ungrouped": {
+            "type": "integer",
+            "title": "Ungrouped",
+            "default": 0
+          },
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/GroupedPreviewItem"
+            },
+            "type": "array",
+            "title": "Groups",
+            "default": []
+          },
+          "excluded": {
+            "items": {
+              "$ref": "#/components/schemas/GroupedExcluded"
+            },
+            "type": "array",
+            "title": "Excluded",
+            "default": []
+          },
+          "conflicts": {
+            "items": {
+              "$ref": "#/components/schemas/GroupedConflict"
+            },
+            "type": "array",
+            "title": "Conflicts",
+            "default": []
+          },
+          "retained": {
+            "items": {
+              "$ref": "#/components/schemas/GroupedRetained"
+            },
+            "type": "array",
+            "title": "Retained",
+            "default": []
+          }
+        },
+        "type": "object",
+        "required": [
+          "dimension",
+          "frozen",
+          "ungrouped",
+          "groups",
+          "excluded",
+          "conflicts",
+          "retained"
+        ],
+        "title": "GroupedPreview"
+      },
+      "GroupedPreviewItem": {
+        "properties": {
+          "group_id": {
+            "type": "string",
+            "title": "Group Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "count": {
+            "type": "integer",
+            "title": "Count"
+          },
+          "capped": {
+            "type": "integer",
+            "title": "Capped"
+          },
+          "examples": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Examples"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "collection_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Collection Id"
+          },
+          "conflict": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Conflict"
+          }
+        },
+        "type": "object",
+        "required": [
+          "group_id",
+          "name",
+          "title",
+          "count",
+          "capped",
+          "examples",
+          "status",
+          "collection_id",
+          "conflict"
+        ],
+        "title": "GroupedPreviewItem"
+      },
+      "GroupedRetained": {
+        "properties": {
+          "collection_id": {
+            "type": "integer",
+            "title": "Collection Id"
+          },
+          "group_id": {
+            "type": "string",
+            "title": "Group Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason"
+          }
+        },
+        "type": "object",
+        "required": [
+          "collection_id",
+          "group_id",
+          "name",
+          "title",
+          "reason"
+        ],
+        "title": "GroupedRetained"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -12713,6 +13171,17 @@
             "type": "array",
             "title": "Fields"
           },
+          "hint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hint"
+          },
           "missing": {
             "anyOf": [
               {
@@ -12749,6 +13218,7 @@
           "inputs",
           "ports",
           "fields",
+          "hint",
           "missing",
           "rules",
           "each_default"
@@ -13877,6 +14347,57 @@
         ],
         "title": "PlexLibrary"
       },
+      "PlexValue": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "note"
+        ],
+        "title": "PlexValue"
+      },
+      "PlexValues": {
+        "properties": {
+          "values": {
+            "items": {
+              "$ref": "#/components/schemas/PlexValue"
+            },
+            "type": "array",
+            "title": "Values"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          }
+        },
+        "type": "object",
+        "required": [
+          "values",
+          "total"
+        ],
+        "title": "PlexValues"
+      },
       "PortCount": {
         "properties": {
           "key": {
@@ -14775,6 +15296,16 @@
               }
             ],
             "title": "Collection Id"
+          },
+          "grouped": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GroupedPreview"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -14791,7 +15322,8 @@
           "run",
           "error",
           "compare",
-          "collection_id"
+          "collection_id",
+          "grouped"
         ],
         "title": "RunNode"
       },
@@ -16031,6 +16563,434 @@
         ],
         "title": "SlotView"
       },
+      "SmartOption": {
+        "properties": {
+          "value": {
+            "type": "string",
+            "title": "Value"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          }
+        },
+        "type": "object",
+        "required": [
+          "value",
+          "label"
+        ],
+        "title": "SmartOption"
+      },
+      "SmartPreviewItem": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "title": "Key"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Year"
+          },
+          "added_at": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Added At"
+          },
+          "watched": {
+            "type": "boolean",
+            "title": "Watched"
+          },
+          "genres": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Genres"
+          },
+          "in_programarr": {
+            "type": "boolean",
+            "title": "In Programarr"
+          }
+        },
+        "type": "object",
+        "required": [
+          "key",
+          "title",
+          "year",
+          "added_at",
+          "watched",
+          "genres",
+          "in_programarr"
+        ],
+        "title": "SmartPreviewItem"
+      },
+      "SmartPreviewRequest": {
+        "properties": {
+          "library_key": {
+            "type": "string",
+            "title": "Library Key"
+          },
+          "rule": {
+            "$ref": "#/components/schemas/SmartRuleBody"
+          },
+          "page": {
+            "type": "integer",
+            "title": "Page",
+            "default": 1
+          },
+          "page_size": {
+            "type": "integer",
+            "title": "Page Size",
+            "default": 20
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "library_key",
+          "rule"
+        ],
+        "title": "SmartPreviewRequest"
+      },
+      "SmartPreviewResponse": {
+        "properties": {
+          "library_key": {
+            "type": "string",
+            "title": "Library Key"
+          },
+          "library": {
+            "type": "string",
+            "title": "Library"
+          },
+          "server": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Server"
+          },
+          "account": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account"
+          },
+          "query": {
+            "type": "string",
+            "title": "Query"
+          },
+          "summary": {
+            "type": "string",
+            "title": "Summary"
+          },
+          "rolling_dates": {
+            "type": "boolean",
+            "title": "Rolling Dates"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "capped_total": {
+            "type": "integer",
+            "title": "Capped Total"
+          },
+          "limit": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Limit"
+          },
+          "page": {
+            "type": "integer",
+            "title": "Page"
+          },
+          "pages": {
+            "type": "integer",
+            "title": "Pages"
+          },
+          "page_size": {
+            "type": "integer",
+            "title": "Page Size"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/SmartPreviewItem"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "unsupported": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Unsupported"
+          }
+        },
+        "type": "object",
+        "required": [
+          "library_key",
+          "library",
+          "server",
+          "account",
+          "query",
+          "summary",
+          "rolling_dates",
+          "total",
+          "capped_total",
+          "limit",
+          "page",
+          "pages",
+          "page_size",
+          "items",
+          "unsupported"
+        ],
+        "title": "SmartPreviewResponse"
+      },
+      "SmartRuleBody": {
+        "properties": {
+          "conditions": {
+            "items": {
+              "$ref": "#/components/schemas/SmartRuleCondition"
+            },
+            "type": "array",
+            "title": "Conditions"
+          },
+          "sort": {
+            "type": "string",
+            "enum": [
+              "added_desc",
+              "added_asc",
+              "release_desc",
+              "release_asc",
+              "title_asc",
+              "title_desc",
+              "rating_desc",
+              "random"
+            ],
+            "title": "Sort",
+            "default": "added_desc"
+          },
+          "limit": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Limit",
+            "default": 25
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "conditions"
+        ],
+        "title": "SmartRuleBody"
+      },
+      "SmartRuleCondition": {
+        "properties": {
+          "field": {
+            "type": "string",
+            "enum": [
+              "genre",
+              "unplayed",
+              "added_at"
+            ],
+            "title": "Field"
+          },
+          "op": {
+            "type": "string",
+            "enum": [
+              "is",
+              "is_not",
+              "in_last",
+              "not_in_last"
+            ],
+            "title": "Op"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          },
+          "amount": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amount"
+          },
+          "unit": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "d",
+                  "w",
+                  "m",
+                  "y"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "field",
+          "op"
+        ],
+        "title": "SmartRuleCondition"
+      },
+      "SmartRuleOptions": {
+        "properties": {
+          "libraries": {
+            "items": {
+              "$ref": "#/components/schemas/PlexLibrary"
+            },
+            "type": "array",
+            "title": "Libraries"
+          },
+          "selected_library": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Selected Library"
+          },
+          "genres": {
+            "items": {
+              "$ref": "#/components/schemas/SmartOption"
+            },
+            "type": "array",
+            "title": "Genres"
+          },
+          "sorts": {
+            "items": {
+              "$ref": "#/components/schemas/SmartOption"
+            },
+            "type": "array",
+            "title": "Sorts"
+          },
+          "units": {
+            "items": {
+              "$ref": "#/components/schemas/SmartOption"
+            },
+            "type": "array",
+            "title": "Units"
+          },
+          "server": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Server"
+          },
+          "account": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account"
+          },
+          "unsupported": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Unsupported"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          }
+        },
+        "type": "object",
+        "required": [
+          "libraries",
+          "selected_library",
+          "genres",
+          "sorts",
+          "units",
+          "server",
+          "account",
+          "unsupported",
+          "error"
+        ],
+        "title": "SmartRuleOptions"
+      },
       "SourceField": {
         "properties": {
           "key": {
@@ -16050,7 +17010,8 @@
               "select",
               "multi",
               "bool",
-              "tokens"
+              "tokens",
+              "lookup"
             ],
             "title": "Type"
           },

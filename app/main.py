@@ -35,6 +35,42 @@ or use the Docker image. The API is at <a style="color:#a5b4fc" href="/api/docs"
 
 SESSION_COOKIE = "programarr_session"
 MAX_BODY = 48 * 1024 * 1024  # an upload of 40 MB with room for the form around it
+APP_CSP = (
+    "default-src 'self'; "
+    "script-src 'self'; "
+    "style-src 'self' 'unsafe-inline'; "
+    "img-src 'self' data: blob:; "
+    "font-src 'self' data:; "
+    "connect-src 'self'; "
+    "object-src 'none'; "
+    "base-uri 'self'; "
+    "form-action 'self'; "
+    "frame-ancestors 'none'"
+)
+# FastAPI's /api/docs loads Swagger UI assets from jsdelivr and runs an inline bootstrap script.
+DOCS_CSP = (
+    "default-src 'self'; "
+    "script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; "
+    "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; "
+    "img-src 'self' data: https://fastapi.tiangolo.com; "
+    "font-src 'self' data: https://cdn.jsdelivr.net; "
+    "connect-src 'self'; "
+    "object-src 'none'; "
+    "base-uri 'self'; "
+    "frame-ancestors 'none'"
+)
+HSTS = "max-age=86400"
+
+
+def _add_security_headers(request: Request, response) -> None:
+    path = request.url.path
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("Referrer-Policy", "same-origin")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    csp = DOCS_CSP if path == "/api/docs" or path.startswith("/api/docs/") else APP_CSP
+    response.headers.setdefault("Content-Security-Policy", csp)
+    if request.url.scheme == "https":
+        response.headers.setdefault("Strict-Transport-Security", HSTS)
 
 
 
@@ -93,6 +129,8 @@ async def lifespan(app: FastAPI):
     db.init(config.DATA_DIR / "programarr.db")
     settings.reset_cache()
     refsign.reset()
+    auth.reset_rate_limit()
+    hooks.reset_rate_limit()
     mediux.reset()
     mediux_account.reset()
     runs.recover()
@@ -130,13 +168,16 @@ def create_app() -> FastAPI:
         # Changes need a header a foreign web page cannot set without CORS (CSRF protection).
         if request.method in CHANGING and is_api and not path.startswith("/api/hooks/") \
                 and request.headers.get("x-programarr") != "1":
-            return JSONResponse({"detail": "Missing header X-Programarr: 1"}, status_code=403)
+            response = JSONResponse({"detail": "Missing header X-Programarr: 1"}, status_code=403)
+            _add_security_headers(request, response)
+            return response
         if path.startswith(PROTECTED) and not path.startswith(OPEN_API) and not auth.signed_in(request):
             detail = auth.MISSING if config.password_missing() else "Sign in required"
-            return JSONResponse({"detail": detail}, status_code=401)
+            response = JSONResponse({"detail": detail}, status_code=401)
+            _add_security_headers(request, response)
+            return response
         response = await call_next(request)
-        response.headers.setdefault("X-Content-Type-Options", "nosniff")
-        response.headers.setdefault("Referrer-Policy", "same-origin")
+        _add_security_headers(request, response)
         if path.startswith("/assets/"):
             response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
         return response

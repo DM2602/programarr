@@ -27,8 +27,9 @@ sys.path.insert(0, str(ROOT))
 PORT = 8795
 BASE = f"http://127.0.0.1:{PORT}"
 MAIN_PAGES = ("/", "/library", "/review", "/pending", "/match", "/overlays", "/history", "/lists", "/lists/matches",
-              "/lists/exclusions", "/flows", "/flows/history", "/collections", "/collections?tab=franchises",
-              "/collections?tab=other", "/collections/queue", "/logs", "/settings/plex", "/settings/lists", "/settings/services")
+              "/lists/exclusions", "/flows", "/flows/history", "/collections", "/collections?tab=smart",
+              "/collections?tab=franchises", "/collections?tab=other", "/collections/queue", "/logs",
+              "/settings/plex", "/settings/lists", "/settings/services")
 
 
 def png(color: tuple[int, int, int]) -> bytes:
@@ -1110,7 +1111,8 @@ def run_browser(world, keep: bool, shots: Path | None) -> int:
         page.click("[data-add-menu=source]")
         page.wait_for_selector(".add-menu [data-add=letterboxd]")
         assert [node.get_attribute("data-add") for node in page.locator(".add-menu [data-add]").all()] == [
-            "flixpatrol", "imdb", "letterboxd", "mdblist", "tautulli", "tmdb", "tracearr", "trakt", "awards", "plex_library"]
+            "flixpatrol", "imdb", "letterboxd", "mdblist", "plex_watchlist", "tautulli", "tmdb", "tracearr", "trakt", "awards",
+            "plex_library"]
         steps.ok("Sources for a flow", page)
         page.click(".add-menu [data-add=tautulli]")
         panel = page.locator("[data-panel=tautulli1]")
@@ -1165,6 +1167,16 @@ def run_browser(world, keep: bool, shots: Path | None) -> int:
         page.wait_for_selector("[data-result=save][data-ok=true]")
         assert settings.get("tautulli_enabled") is True
         steps.ok("Switched on again, the service still has its address and key", page)
+        card.locator("input[name=tautulli_url]").fill("http://tautulli.test:8181/tautulli")
+        page.wait_for_selector("[data-result=tautulli][data-ok]", state="detached")
+        assert card.locator("input[name=tautulli_key]").get_attribute("placeholder") == "Saved. Leave empty to keep it."
+        assert card.locator("[data-origin-warning=tautulli_key]").count() == 0
+        card.locator("input[name=tautulli_url]").fill("http://other-tautulli.test:8181")
+        page.wait_for_selector("[data-origin-warning=tautulli_key]")
+        assert card.locator("input[name=tautulli_key]").get_attribute("placeholder") == "Cleared when you save. Enter it again."
+        card.locator("input[name=tautulli_url]").fill("http://tautulli.test:8181")
+        page.wait_for_selector("[data-origin-warning=tautulli_key]", state="detached")
+        page.wait_for_selector("text=Unsaved changes", state="detached")
 
         # 42d
         goto(page, "/lists/matches?tab=corrections")
@@ -1197,6 +1209,420 @@ def run_browser(world, keep: bool, shots: Path | None) -> int:
         assert "Cancelled" in page.inner_text("main")
         world.radarr.down = False
         steps.ok("The waiting flow can be cancelled", page)
+
+        # 42f
+        goto(page, "/flows")
+        page.click("[data-action=new-flow]")
+        page.fill("[role=dialog] input", "Tonight")
+        page.click("[role=dialog] button[type=submit]")
+        page.wait_for_url(re.compile(r".*/flows/\d+$"))
+
+        def add_node(node: str, category: str, before: str = "", port: str = "match", **values: str) -> None:
+            """A node with these settings, connected to the one before."""
+            page.click(f"[data-add-menu={category}]")
+            page.click(f".add-menu [data-add={node.rstrip('0123456789')}]")
+            panel = page.locator(f"[data-panel={node}]")
+            panel.wait_for()
+            for name, value in values.items():
+                field = panel.locator(f"[data-field={name}]")
+                if field.evaluate("el => el.tagName") == "SELECT":
+                    field.locator(f"option[value='{value}']").wait_for(state="attached")
+                    field.select_option(value)
+                else:
+                    field.fill(value)
+            page.click("[data-action=close-panel]")
+            if before:  # once checked: a card grows with its summary
+                page.locator(f"[data-node={node}] .sr-only", has_text="Connect an input").wait_for(state="attached")
+                drag(page, page.locator(f"[data-node={before}] [data-handleid={port}]"),
+                     page.locator(f"[data-node={node}] .react-flow__handle.target"))
+
+        add_node("plex_library1", "source", library="2")  # shows, which the filter does not take
+        add_node("plex_movie1", "filter", "plex_library1", "out", mode="unwatched")
+        page.click("[data-node=plex_movie1]")
+        panel = page.locator("[data-panel=plex_movie1]")
+        assert panel.locator("[data-hint]").inner_text() == (
+            "Source: one Plex movie library. Watch history: account of the Plex token under Settings › Plex.")
+        needs = "Needs exactly one Plex movie library as source, connected: Serien (shows)"
+        panel.locator(".node-problems", has_text=needs).wait_for()
+        steps.ok("Plex movie filter: names the account and what it needs as source", page)
+        page.click("[data-action=close-panel]")
+        page.click("[data-node=plex_library1]")
+        page.locator("[data-panel=plex_library1] select[data-field=library]").select_option("1")
+        page.click("[data-action=close-panel]")
+        add_node("plex_movie2", "filter", "plex_movie1", mode="added", days="30")
+        add_node("plex_movie3", "filter", "plex_movie2", mode="runtime", under="90")
+        add_node("collection1", "output", "plex_movie3", library="1", name="Tonight")
+        page.wait_for_selector("[data-checks=ok]")
+        world.router.log.clear()
+        page.click("[data-action=dry-run]")
+        page.wait_for_url(re.compile(r".*/flows/runs/\d+$"))
+        page.wait_for_selector(".output-card [data-output=collection1]")
+        assert page.inner_text(".output-card [data-outcome=added]").strip() == "1 to add"
+
+        def paths() -> dict[str, list[str]]:
+            """What each filter saw of a title."""
+            return {row.get_attribute("data-title"): [step for step in row.locator("p > span > span").all_inner_texts()
+                                                      if step.startswith("Plex movie: ")]
+                    for row in page.locator(".flow-title").all()}
+
+        seen = paths()
+        assert len(seen) == 6 and seen["Dune"] == ["Plex movie: No match (Watched 2 times)"], seen
+        assert [step.split(" 20")[0] for step in seen["The Grinch"]] == [
+            "Plex movie: Match (Never played)", "Plex movie: Match (Added", "Plex movie: Match (Runtime 85 min 12 s)"]
+        assert [step.split(" 20")[0] for step in seen["The Lord of the Rings: The Fellowship of the Ring"]] == [
+            "Plex movie: Match (Unwatched, last played", "Plex movie: No match (Added"]
+        assert seen["Oppenheimer"][-1] == "Plex movie: No match (Runtime 180 min 12 s)"
+        assert world.router.log and all(entry.startswith("GET ") for entry in world.router.log), world.router.log
+        assert world.plex.find_collection("Tonight") is None
+        steps.ok("Dry run: unwatched movies under 90 minutes, added in the last 30 days", page)
+        world.plex.cut_off["1"] = 0  # Plex fails while it lists the movies
+        page.click("[data-action=again]")
+        page.wait_for_selector(".run-node[data-node=plex_movie1] [data-unread='6']")
+        assert "Filme: 6 movies not read from Plex (Plex returned 502" in page.inner_text(".run-notes")
+        wait_for(lambda: list(paths().values()) == [["Plex movie: Not read from Plex"]] * 6, what="titles left unread")
+        world.plex.cut_off.clear()
+        steps.ok("A failed read is no No match: the run says what Plex did not answer", page)
+
+        # 42g
+        goto(page, "/flows")
+        page.click("[data-action=new-flow]")
+        page.fill("[role=dialog] input", "People")
+        page.click("[role=dialog] button[type=submit]")
+        page.wait_for_url(re.compile(r".*/flows/\d+$"))
+        people = page.url.removeprefix(BASE)
+        add_node("plex_metadata1", "filter")
+        page.click("[data-node=plex_metadata1]")
+        panel = page.locator("[data-panel=plex_metadata1]")
+        panel.get_by_text("Connect one Plex movie library").wait_for()  # nothing to search without one
+        assert panel.get_by_role("combobox", name="Actors").is_disabled()
+        page.click("[data-action=remove-node]")
+        add_node("plex_library1", "source", library="2")  # shows: nothing to search either
+        add_node("plex_metadata1", "filter", "plex_library1", "out")
+        page.click("[data-node=plex_metadata1]")
+        panel.get_by_text("Connect one Plex movie library").wait_for()
+        assert panel.get_by_role("combobox", name="Actors").is_disabled()
+        page.click("[data-action=remove-node]")
+        page.click("[data-node=plex_library1]")
+        page.click("[data-action=remove-node]")
+        add_node("plex_library1", "source", library="1")
+        add_node("plex_metadata1", "filter", "plex_library1", "out", kind="director")
+        page.click("[data-node=plex_metadata1]")
+        search = panel.get_by_role("combobox", name="Directors")
+        search.fill("novak")  # Jan Novák
+        panel.locator("[data-values='1']").wait_for()
+        search.press("Enter")
+        panel.get_by_role("button", name="Remove Jan Novák").wait_for()
+        search.fill("falk")
+        panel.get_by_role("option", name="Mia Falk").click()
+        search.press("Backspace")  # takes the last one out again
+        assert panel.locator("[data-token]").all_inner_texts() == ["Jan Novák"]
+        # The second output: one of two people of the same name.
+        page.click("[data-action=add-rule]")
+        second = panel.locator("[data-rule=r2]")
+        search = second.get_by_role("combobox", name="Actors")
+        search.click()
+        second.get_by_role("option", name="Eli Moss").wait_for()  # everyone Plex offers
+        search.fill("ana ruiz")
+        second.locator("[data-values='2']").wait_for()
+        assert second.get_by_role("listbox").get_by_role("option").all_inner_texts() == [
+            "Ana Ruíz\nDune, Dune: Part Two", "Ana Ruíz\nArrival, Der Herr der Ringe: Die Gefährten"]
+        search.press("ArrowDown")
+        search.press("ArrowUp")
+        search.press("Enter")
+        second.get_by_role("button", name="Remove Ana Ruíz (Dune, Dune: Part Two)").wait_for()
+        assert "leading cast" in second.inner_text()
+        search.press("ArrowDown")
+        second.get_by_role("option", name="Ana Ruíz Dune, Dune: Part Two", selected=True).wait_for()
+        search.press("Escape")  # closes the list, not the panel
+        second.get_by_role("listbox").wait_for(state="detached")
+        steps.ok("Plex metadata filter: finds people without accents and tells two of the same name apart", page)
+        page.click("[data-action=close-panel]")
+        add_node("plex_metadata2", "filter", "plex_metadata1", "r2", kind="label", mode="none")
+        page.click("[data-node=plex_metadata2]")
+        labels = page.locator("[data-panel=plex_metadata2]")
+        for name in ("Kids", "Favorites"):
+            labels.get_by_role("combobox", name="Labels").fill(name)
+            labels.get_by_role("option", name=name).click()
+        page.click("[data-action=close-panel]")
+        add_node("collection1", "output", "plex_metadata1", library="1", name="People")
+        page.locator("[data-node=collection1] .sr-only", has_text="Connect an input").wait_for(state="detached")
+        drag(page, page.locator("[data-node=plex_metadata2] [data-handleid=match]"),
+             page.locator("[data-node=collection1] .react-flow__handle.target"))
+        page.wait_for_selector("[data-checks=ok]")
+        page.click("[data-action=save]")
+        page.wait_for_selector("[data-action=save]:disabled")
+        goto(page, people)
+        page.click("[data-node=plex_metadata1]")
+        assert panel.locator("[data-token]").all_inner_texts() == ["Jan Novák", "Ana Ruíz (Dune, Dune: Part Two)"]
+        assert panel.get_by_role("textbox", name="Name of output 2").get_attribute("placeholder") == \
+            "Actor Ana Ruíz (Dune, Dune: Part Two)"
+        page.click("[data-action=close-panel]")
+        world.router.log.clear()
+        page.click("[data-action=dry-run]")
+        page.wait_for_url(re.compile(r".*/flows/runs/\d+$"))
+        page.wait_for_selector(".output-card [data-output=collection1]")
+        assert page.inner_text(".output-card [data-outcome=added]").strip() == "3 to add"
+        actor = "Actor Ana Ruíz (Dune, Dune: Part Two)"
+        shown = {row.get_attribute("data-title"): row.locator("p > span > span").all_inner_texts()[1:]
+                 for row in page.locator(".flow-title").all()}
+        assert shown == {
+            "Dune": [f"Plex metadata: {actor} (Not director Jan Novák, {actor})", "Plex metadata: No match (Label Favorites)"],
+            "Dune: Part Two": [f"Plex metadata: {actor} (Not director Jan Novák, {actor})",
+                               "Plex metadata: Match (Not label Kids or Favorites)"],
+            "Oppenheimer": ["Plex metadata: Director Jan Novák"],
+            "The Lord of the Rings: The Fellowship of the Ring": ["Plex metadata: Director Jan Novák"],
+            "Arrival": [f"Plex metadata: No match (Not director Jan Novák, Not {actor[0].lower()}{actor[1:]})"],
+            "The Grinch": [f"Plex metadata: No match (Not director Jan Novák, Not {actor[0].lower()}{actor[1:]})"]}, shown
+        assert world.router.log and all(entry.startswith("GET ") for entry in world.router.log), world.router.log
+        assert world.plex.find_collection("People") is None
+        steps.ok("Saved and opened again, a dry run sorts by director, actor and label", page)
+
+        # 42h
+        goto(page, "/flows")
+        page.click("[data-action=new-flow]")
+        page.fill("[role=dialog] input", "Dubbed")
+        page.click("[role=dialog] button[type=submit]")
+        page.wait_for_url(re.compile(r".*/flows/\d+$"))
+        dubbed = page.url.removeprefix(BASE)
+        add_node("plex_library1", "source", library="1")
+        add_node("plex_file1", "filter", "plex_library1", "out", audio="German")
+        page.click("[data-node=plex_file1]")
+        panel = page.locator("[data-panel=plex_file1]")
+        assert "One version of a movie has to meet all criteria." in panel.locator("[data-hint]").inner_text()
+        subtitles = panel.get_by_role("combobox", name="Subtitle language")
+        subtitles.fill("xy")
+        subtitles.press("Enter")
+        panel.locator(".node-problems", has_text="Subtitle language: unknown language xy").wait_for()
+        subtitles.press("Backspace")
+        subtitles.fill("eng")
+        subtitles.press("Enter")
+        page.click("[data-action=add-rule]")
+        second = panel.locator("[data-rule=r2]")
+        for name in ("1080p", "4K"):
+            second.get_by_role("button", name=name, exact=True).click()
+        page.click("[data-action=close-panel]")
+        add_node("collection1", "output", "plex_file1", library="1", name="Dubbed")
+        page.wait_for_selector("[data-checks=ok]")
+        page.click("[data-action=save]")
+        page.wait_for_selector("[data-action=save]:disabled")
+        goto(page, dubbed)
+        page.click("[data-node=plex_file1]")
+        assert panel.locator("[data-token]").all_inner_texts() == ["German (de)", "English (eng)"]
+        assert second.locator("[aria-pressed=true]").all_inner_texts() == ["4K", "1080p"]
+        assert [panel.get_by_role("textbox", name=f"Name of output {n}").get_attribute("placeholder") for n in (1, 2)] == [
+            "German audio, English subtitles", "4K or 1080p"]
+        steps.ok("Plex file filter: languages by name or code, saved and opened again", page)
+        page.click("[data-action=close-panel]")
+        world.router.log.clear()
+        page.click("[data-action=dry-run]")
+        page.wait_for_url(re.compile(r".*/flows/runs/\d+$"))
+        page.wait_for_selector(".output-card [data-output=collection1]")
+        assert page.inner_text(".output-card [data-outcome=added]").strip() == "2 to add"
+        shown = {row.get_attribute("data-title"): row.locator("p > span > span").all_inner_texts()[1].removeprefix("Plex file: ")
+                 for row in page.locator(".flow-title").all()}
+        both, sharp = "German audio, English subtitles", "4K or 1080p"
+        assert shown == {
+            "Dune: Part Two": f"{both} (Version 2 of 2: 1080p · German audio · English subtitles)",
+            "The Lord of the Rings: The Fellowship of the Ring": f"{both} (4K · German audio · English subtitles)",
+            "Dune": f"{sharp} (Version 1: 4K · no German audio · English subtitles, "
+                    "Version 2: 1080p · German audio · no English subtitles, Version 1 of 2: 4K)",
+            "Oppenheimer": f"{sharp} (4K · no German audio · English subtitles, 4K)",
+            "Arrival": "No match (720p · German audio · no English subtitles, 720p)",
+            "The Grinch": "No match (SD · audio language unknown · English subtitles, SD)"}, shown
+        assert ".mkv" not in page.content()
+        assert world.router.log and all(entry.startswith("GET ") for entry in world.router.log), world.router.log
+        assert world.plex.find_collection("Dubbed") is None
+        steps.ok("A dry run shows which version has German audio and English subtitles", page)
+
+        # 42i
+        goto(page, "/lists")
+        form.locator("button:has-text('Plex Watchlist')").click()
+        form.get_by_text("Newest first. Watchlist: account of the Plex token under Settings › Plex.").wait_for()
+        mixed = ["Guarding Stars", "Black Doves", "How to Make a Killing", "Lupin", "The Grinch"]
+        assert preview("plex_watchlist") == mixed
+        link = page.locator(".entry .source-link").first
+        assert (link.inner_text().strip(), link.get_attribute("href")) == ("Plex", "https://watch.plex.tv/movie/guarding-stars")
+        assert page.locator(".entry", has=page.locator("a:has-text('In Plex')")).count() == 1  # The Grinch
+        page.get_by_text("Left out: 1 entry other than movies and shows").wait_for()
+        steps.ok("Plex Watchlist: movies and shows, newest first, also those not in Plex", page)
+        goto(page, "/flows")
+        page.click("[data-action=new-flow]")
+        page.fill("[role=dialog] input", "Watchlist")
+        page.click("[role=dialog] button[type=submit]")
+        page.wait_for_url(re.compile(r".*/flows/\d+$"))
+        wanted = page.url.removeprefix(BASE)
+        add_node("plex_watchlist1", "source", limit="50")
+        add_node("type1", "filter", "plex_watchlist1", "out")
+        add_node("radarr1", "output", "type1", "movie", quality_profile="1", root_folder="/data/movies")
+        add_node("sonarr1", "output", "type1", "show", quality_profile="4", root_folder="/data/tv")
+        page.wait_for_selector("[data-checks=ok]")
+        page.click("[data-action=save]")
+        page.wait_for_selector("[data-action=save]:disabled")
+        goto(page, wanted)
+        page.click("[data-node=plex_watchlist1]")
+        assert page.locator("[data-panel=plex_watchlist1] [data-field=limit]").input_value() == "50"
+        page.click("[data-action=close-panel]")
+        for arr in (world.radarr, world.sonarr):  # as if no run before had added them
+            arr.titles[:] = [title for title in arr.titles if title["title"] not in mixed[:4]]
+        before = world.radarr.writes, world.sonarr.writes, len(world.radarr.titles), len(world.sonarr.titles)
+        world.router.log.clear()
+        page.click("[data-action=dry-run]")
+        page.wait_for_url(re.compile(r".*/flows/runs/\d+$"))
+        page.wait_for_selector(".output-card [data-output=radarr1]")
+        page.wait_for_selector(".output-card [data-output=sonarr1]")
+        shown = {row.get_attribute("data-title"): " ".join(row.locator("li[data-outcome]").inner_text().split())
+                 for row in page.locator(".flow-title").all()}
+        movie, show = "Would add Radarr HD-1080p, /data/movies", "Would add Sonarr Ultra-HD, /data/tv"
+        assert shown == dict(zip(mixed, [movie, show, movie, show, "Already exists Radarr In Plex"])), shown
+        asked = [entry for entry in world.router.log if "discover.provider.plex.tv" in entry]
+        assert asked and all(entry.startswith("GET ") for entry in world.router.log), world.router.log
+        assert before == (world.radarr.writes, world.sonarr.writes, len(world.radarr.titles), len(world.sonarr.titles))
+        steps.ok("A dry run sends the Watchlist's movies to Radarr and its shows to Sonarr", page)
+
+        # 42j — Smart rules preview: Action & Adventure round-trip, edit invalidation, delayed race, phone width
+        now_ts = int(time.time())
+        temp_keys: list[str] = []
+        for idx in range(25):
+            mk = world.plex.add_movie(f"Smart Thriller {idx:02d}", 2025, f"990{idx:02d}", section="1")
+            world.plex.set_genres(mk, "Thriller")
+            world.plex.set_movie(mk, addedAt=now_ts - idx * 60)
+            temp_keys.append(mk)
+        drama_key = world.plex.add_movie("Smart Drama Only", 2025, "99100", section="1")
+        world.plex.set_genres(drama_key, "Drama")
+        world.plex.set_movie(drama_key, addedAt=now_ts - 60)
+        temp_keys.append(drama_key)
+        amp_key = world.plex.add_movie("Smart Action Movie", 2025, "99101", section="1")
+        world.plex.set_genres(amp_key, "Action & Adventure")
+        world.plex.set_movie(amp_key, addedAt=now_ts - 60)
+        temp_keys.append(amp_key)
+
+        world.plex.add_movie_library("3", "Smart Second", "smart-second")
+        sec_key = world.plex.add_movie("Smart Second Thriller", 2025, "99200", section="3")
+        world.plex.set_genres(sec_key, "Thriller")
+        world.plex.set_movie(sec_key, addedAt=now_ts - 60)
+        temp_keys.append(sec_key)
+        db.get().execute("INSERT INTO libraries (key, title, type, enabled) VALUES ('3', 'Smart Second', 'movie', 1)")
+
+        goto(page, "/collections?tab=smart")
+        page.wait_for_selector("[data-testid=smart-rule-preview]")
+
+        # Round-trip "Action & Adventure" from the options dropdown
+        genre_select = page.get_by_label("Rule 2 genre")
+        genre_select.select_option(label="Action & Adventure")
+        page.click("[data-action=smart-preview]")
+        page.wait_for_selector("[data-testid=smart-preview-results]")
+        assert "1 match" in page.inner_text("[data-testid=smart-preview-results]")
+        assert "Smart Action Movie" in page.inner_text("[data-testid=smart-preview-results]")
+
+        # Edit-then-Next: preview 25 thrillers (2 pages), switch to Drama -> stale results & Next vanish immediately
+        genre_select.select_option(label="Thriller")
+        page.click("[data-action=smart-preview]")
+        page.wait_for_selector("[data-action=smart-next]")
+        assert "25 matches" in page.inner_text("[data-testid=smart-preview-results]")
+        genre_select.select_option(label="Drama")
+        page.locator("[data-testid=smart-preview-results]").wait_for(state="detached")
+        assert page.locator("[data-action=smart-next]").count() == 0
+        page.click("[data-action=smart-preview]")
+        page.wait_for_selector("[data-testid=smart-preview-results]")
+        results_text = page.inner_text("[data-testid=smart-preview-results]")
+        assert "1 match" in results_text and "Smart Drama Only" in results_text
+        assert "No matching titles" not in results_text
+
+        # Delayed response race: hold library 1's response, switch to library 3, then fulfill library 1 late
+        genre_select.select_option(label="Thriller")
+        delayed_routes: list = []
+
+        def delay_lib1(route):
+            body = route.request.post_data_json or {}
+            if body.get("library_key") == "1" and not delayed_routes:
+                delayed_routes.append(route)
+                return
+            route.continue_()
+
+        page.route("**/api/collections/smart/preview", delay_lib1)
+        try:
+            page.click("[data-action=smart-preview]")
+            wait_for(lambda: len(delayed_routes) == 1, timeout=5, what="delayed library 1 preview intercepted")
+            page.select_option("#smart-library", "3")
+            page.wait_for_load_state("networkidle")
+            try:
+                delayed_routes[0].continue_()
+            except Exception:
+                pass
+            page.wait_for_timeout(400)
+            assert page.locator("[data-testid=smart-preview-results]").count() == 0
+            assert page.locator("text=Smart Thriller 00").count() == 0
+            page.click("[data-action=smart-preview]")
+            page.wait_for_selector("[data-testid=smart-preview-results]")
+            race_text = page.inner_text("[data-testid=smart-preview-results]")
+            assert "1 match" in race_text and "Smart Second Thriller" in race_text
+        finally:
+            for pending in delayed_routes:
+                try:
+                    pending.abort()
+                except Exception:
+                    pass
+            page.unroute("**/api/collections/smart/preview", delay_lib1)
+
+        # Phone width check
+        page.set_viewport_size({"width": 390, "height": 844})
+        overflow = page.evaluate("() => document.documentElement.scrollWidth > window.innerWidth + 1")
+        assert not overflow, "Smart rules tab overflows horizontally at phone width"
+        page.set_viewport_size({"width": 1360, "height": 900})
+
+        # Clean up temporary smart-rule movies & library before link crawl
+        for mk in temp_keys:
+            world.plex.items.pop(mk, None)
+        world.plex.sections.pop("3", None)
+        world.plex.hub_order.pop("3", None)
+        db.get().execute("DELETE FROM libraries WHERE key='3'")
+        steps.ok("Smart rules: genre round-trip, invalidation, delayed race and phone layout", page)
+
+        # 42k — Grouped collections: dry-run preview, phone layout
+        g_resp = page.request.post(
+            BASE + "/api/flows",
+            headers={"X-Programarr": "1", "Content-Type": "application/json"},
+            data={
+                "name": "Grouped Decades E2E",
+                "graph": {
+                    "nodes": [
+                        {"id": "src1", "type": "plex_library", "config": {"library": "1"}, "position": {"x": 0, "y": 0}},
+                        {"id": "grp1", "type": "grouped_collections", "config": {
+                            "dimension": "decade",
+                            "name": "E2E {group}",
+                            "min_titles": 2,
+                            "max_groups": 10,
+                            "max_items": None,
+                            "sync": "mirror",
+                            "order": "alpha",
+                            "sort_title": "",
+                        }, "position": {"x": 320, "y": 0}},
+                    ],
+                    "edges": [{"source": "src1", "port": "out", "target": "grp1"}],
+                },
+            },
+        )
+        assert g_resp.ok, g_resp.text()
+        g_flow_id = g_resp.json()["id"]
+        goto(page, f"/flows/{g_flow_id}")
+        page.wait_for_selector("[data-node=grp1]")
+        page.click("[data-action=dry-run]")
+        page.wait_for_url(re.compile(r".*/flows/runs/\d+$"))
+        page.wait_for_selector("[data-grouped=grp1]")
+        grouped_text = page.inner_text("[data-grouped=grp1]")
+        assert "eligible group" in grouped_text
+        assert "E2E 2020s" in grouped_text
+        assert world.plex.find_collection("E2E 2020s") is None
+
+        # Phone width check on run page with grouped summary
+        page.set_viewport_size({"width": 390, "height": 844})
+        overflow = page.evaluate("() => document.documentElement.scrollWidth > window.innerWidth + 1")
+        assert not overflow, "Grouped collections run page overflows horizontally at phone width"
+        page.set_viewport_size({"width": 1360, "height": 900})
+
+        # Clean up temporary grouped flow
+        page.request.delete(BASE + f"/api/flows/{g_flow_id}", headers={"X-Programarr": "1"})
+        steps.ok("Grouped collections: dry-run preview card and phone layout", page)
 
         # 43
         visited: set[str] = set()

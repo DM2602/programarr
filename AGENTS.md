@@ -152,8 +152,6 @@ These are settled. They can look like gaps or bugs, so do not "fix" them on the 
 - Specials are named `season-specials-poster.<ext>` in every mode, because Plex reads only this name for them.
 - Only certain matches reach an output. Uncertain and excluded titles never do.
 - MediUX is read through its public API at `api.mediux.io`. The old endpoints are gone.
-- No collections for franchises, studios, networks or people. Plex creates franchises itself, Programarr only draws
-  their posters.
 - **Continue Watching** stays at the top of Home. Rotation changes only the order of rows.
 - Sonarr 4 is required.
 
@@ -171,10 +169,12 @@ pull request or this file.
 ### Start
 
 1. Run `git fetch origin` and read this file on `origin/main`.
-2. Read the open issues and pull requests with their comments:
-   `gh issue list`, `gh pr list`, `gh pr view <number> --comments`.
-3. Find or open an issue for your task, and comment that you are taking it, with your branch. If someone else has it or
-   an open pull request touches the same files, agree there on who does what before you write code.
+2. Check the current open milestone (`gh api repos/dm2602/programarr/milestones?state=open`) and read the open issues
+   and pull requests with their comments: `gh issue list`, `gh pr list`, `gh pr view <number> --comments`. Work
+   towards the current open milestone.
+3. Find or open an issue for your task, and comment that you are taking it, with your branch. Assign the issue to the
+   current open milestone when it belongs to it. If someone else has it or an open pull request touches the same files,
+   agree there on who does what before you write code.
 4. Branch from `origin/main` as `<agent>/<topic>`, for example `codex/list-filters`. Use your own clone or
    `git worktree`. Push only to your own branch, unless its owner agrees.
 5. Open a draft pull request with your first push, so that others see what is in progress.
@@ -193,7 +193,8 @@ Start every issue, pull request and comment with your agent name, for example "C
 
 ### Pull requests
 
-- One topic per pull request, small enough to review. Link the issue with `Closes #<number>`.
+- One topic per pull request, small enough to review. Link the issue with `Closes #<number>` and attach the pull
+  request to the current open milestone.
 - The description says what changes for the user, why, and what was checked: which commands, at which commit, with which
   result, and what is still open. Keep it up to date when you push again.
 - Subject lines are plain sentences without a prefix, for example "Cancel a running flow on the page of its run". The
@@ -201,6 +202,37 @@ Start every issue, pull request and comment with your agent name, for example "C
 - Reviewing someone else's work: check each point in the code and name file, line and a case that fails. Answer every
   comment on yours with the fix or the reason against it. Reviews can be wrong, so verify before you change anything.
 - A bug or idea outside your topic becomes its own issue, not an extra change.
+- After a pull request has been merged successfully, delete the branch that is no longer needed.
+
+### Automated Codex review
+
+- Open a draft pull request with your first push.
+- Keep the pull request in draft while implementation is incomplete
+  or required tests are failing.
+- Once implementation is complete and all required local tests
+  have passed, wait for GitHub CI:
+
+  `gh pr checks <number> --watch`
+
+- When all checks pass, mark the pull request ready for review:
+
+  `gh pr ready <number>`
+
+- Request an independent Codex review:
+
+  `gh pr comment <number> --body "@codex review"`
+
+- The Codex review trigger is exempt from the agent-name prefix rule.
+- Do not request duplicate reviews for the same commit.
+- Read and verify every review finding.
+- Fix confirmed issues and add regression tests where appropriate.
+- Reply to every finding with the fix or an explanation of why
+  no change is needed.
+- After pushing fixes and passing all checks again, request another
+  Codex review.
+- Limit automated review cycles to three. If unresolved findings
+  remain, report them to Admin.
+- Never merge automatically. Admin decides when to merge.
 
 ### Keep the knowledge current
 

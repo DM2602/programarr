@@ -1693,6 +1693,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/collections/smart/options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Smart Rule Options
+         * @description Enabled movie libraries, genres, sorts, units, and Plex account info for smart rule preview.
+         */
+        get: operations["smart_rule_options_api_collections_smart_options_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/collections/smart/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Smart Rule Preview
+         * @description Evaluate a validated smart rule in Plex without creating a collection or writing membership.
+         */
+        post: operations["smart_rule_preview_api_collections_smart_preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/collections/{collection_id}": {
         parameters: {
             query?: never;
@@ -1824,6 +1864,26 @@ export interface paths {
          * @description The libraries under Settings › Plex, for the flow editor.
          */
         get: operations["plex_libraries_api_plex_libraries_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/plex/values": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Plex Library Values
+         * @description Actors, directors, studios or labels of a movie library whose name fits, for the flow editor.
+         */
+        get: operations["plex_library_values_api_plex_values_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2706,6 +2766,12 @@ export interface components {
             /** Error */
             error: string | null;
             counts: components["schemas"]["CollectionCounts"];
+            /** Group Dimension */
+            group_dimension: string | null;
+            /** Group Name */
+            group_name: string | null;
+            /** Group Note */
+            group_note: string | null;
         };
         /** CollectionCounts */
         CollectionCounts: {
@@ -2771,6 +2837,12 @@ export interface components {
             /** Error */
             error: string | null;
             counts: components["schemas"]["CollectionCounts"];
+            /** Group Dimension */
+            group_dimension: string | null;
+            /** Group Name */
+            group_name: string | null;
+            /** Group Note */
+            group_note: string | null;
             /** Titles */
             titles: components["schemas"]["CollectionTitle"][];
         };
@@ -3758,6 +3830,94 @@ export interface components {
             /** Error */
             error: string | null;
         };
+        /** GroupedConflict */
+        GroupedConflict: {
+            /** Group Id */
+            group_id: string;
+            /** Name */
+            name: string;
+            /** Title */
+            title: string;
+            /** Reason */
+            reason: string;
+        };
+        /** GroupedExcluded */
+        GroupedExcluded: {
+            /** Group Id */
+            group_id: string;
+            /** Name */
+            name: string;
+            /** Count */
+            count: number;
+            /** Reason */
+            reason: string;
+        };
+        /** GroupedPreview */
+        GroupedPreview: {
+            /** Dimension */
+            dimension: string;
+            /** Frozen */
+            frozen: string | null;
+            /**
+             * Ungrouped
+             * @default 0
+             */
+            ungrouped: number;
+            /**
+             * Groups
+             * @default []
+             */
+            groups: components["schemas"]["GroupedPreviewItem"][];
+            /**
+             * Excluded
+             * @default []
+             */
+            excluded: components["schemas"]["GroupedExcluded"][];
+            /**
+             * Conflicts
+             * @default []
+             */
+            conflicts: components["schemas"]["GroupedConflict"][];
+            /**
+             * Retained
+             * @default []
+             */
+            retained: components["schemas"]["GroupedRetained"][];
+        };
+        /** GroupedPreviewItem */
+        GroupedPreviewItem: {
+            /** Group Id */
+            group_id: string;
+            /** Name */
+            name: string;
+            /** Title */
+            title: string;
+            /** Count */
+            count: number;
+            /** Capped */
+            capped: number;
+            /** Examples */
+            examples: string[];
+            /** Status */
+            status: string;
+            /** Collection Id */
+            collection_id: number | null;
+            /** Conflict */
+            conflict: string | null;
+        };
+        /** GroupedRetained */
+        GroupedRetained: {
+            /** Collection Id */
+            collection_id: number;
+            /** Group Id */
+            group_id: string;
+            /** Name */
+            name: string;
+            /** Title */
+            title: string;
+            /** Reason */
+            reason: string;
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -4514,6 +4674,8 @@ export interface components {
             ports: components["schemas"]["NodeTypePort"][];
             /** Fields */
             fields: components["schemas"]["SourceField"][];
+            /** Hint */
+            hint: string | null;
             /** Missing */
             missing: string | null;
             /**
@@ -4903,6 +5065,22 @@ export interface components {
             /** Type */
             type: string;
         };
+        /** PlexValue */
+        PlexValue: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Note */
+            note: string | null;
+        };
+        /** PlexValues */
+        PlexValues: {
+            /** Values */
+            values: components["schemas"]["PlexValue"][];
+            /** Total */
+            total: number;
+        };
         /** PortCount */
         PortCount: {
             /** Key */
@@ -5193,6 +5371,7 @@ export interface components {
             compare: components["schemas"]["CompareView"] | null;
             /** Collection Id */
             collection_id: number | null;
+            grouped: components["schemas"]["GroupedPreview"] | null;
         };
         /** RunsPage */
         RunsPage: {
@@ -5654,6 +5833,135 @@ export interface components {
             /** Gone */
             gone: boolean;
         };
+        /** SmartOption */
+        SmartOption: {
+            /** Value */
+            value: string;
+            /** Label */
+            label: string;
+        };
+        /** SmartPreviewItem */
+        SmartPreviewItem: {
+            /** Key */
+            key: string;
+            /** Title */
+            title: string;
+            /** Year */
+            year: number | null;
+            /** Added At */
+            added_at: number | null;
+            /** Watched */
+            watched: boolean;
+            /** Genres */
+            genres: string[];
+            /** In Programarr */
+            in_programarr: boolean;
+        };
+        /** SmartPreviewRequest */
+        SmartPreviewRequest: {
+            /** Library Key */
+            library_key: string;
+            rule: components["schemas"]["SmartRuleBody"];
+            /**
+             * Page
+             * @default 1
+             */
+            page?: number;
+            /**
+             * Page Size
+             * @default 20
+             */
+            page_size?: number;
+        };
+        /** SmartPreviewResponse */
+        SmartPreviewResponse: {
+            /** Library Key */
+            library_key: string;
+            /** Library */
+            library: string;
+            /** Server */
+            server: string | null;
+            /** Account */
+            account: string | null;
+            /** Query */
+            query: string;
+            /** Summary */
+            summary: string;
+            /** Rolling Dates */
+            rolling_dates: boolean;
+            /** Total */
+            total: number;
+            /** Capped Total */
+            capped_total: number;
+            /** Limit */
+            limit: number | null;
+            /** Page */
+            page: number;
+            /** Pages */
+            pages: number;
+            /** Page Size */
+            page_size: number;
+            /** Items */
+            items: components["schemas"]["SmartPreviewItem"][];
+            /** Unsupported */
+            unsupported: string[];
+        };
+        /** SmartRuleBody */
+        SmartRuleBody: {
+            /** Conditions */
+            conditions: components["schemas"]["SmartRuleCondition"][];
+            /**
+             * Sort
+             * @default added_desc
+             * @enum {string}
+             */
+            sort?: "added_desc" | "added_asc" | "release_desc" | "release_asc" | "title_asc" | "title_desc" | "rating_desc" | "random";
+            /**
+             * Limit
+             * @default 25
+             */
+            limit?: number | null;
+        };
+        /** SmartRuleCondition */
+        SmartRuleCondition: {
+            /**
+             * Field
+             * @enum {string}
+             */
+            field: "genre" | "unplayed" | "added_at";
+            /**
+             * Op
+             * @enum {string}
+             */
+            op: "is" | "is_not" | "in_last" | "not_in_last";
+            /** Value */
+            value?: string | boolean | null;
+            /** Amount */
+            amount?: number | null;
+            /** Unit */
+            unit?: ("d" | "w" | "m" | "y") | null;
+        };
+        /** SmartRuleOptions */
+        SmartRuleOptions: {
+            /** Libraries */
+            libraries: components["schemas"]["PlexLibrary"][];
+            /** Selected Library */
+            selected_library: string | null;
+            /** Genres */
+            genres: components["schemas"]["SmartOption"][];
+            /** Sorts */
+            sorts: components["schemas"]["SmartOption"][];
+            /** Units */
+            units: components["schemas"]["SmartOption"][];
+            /** Server */
+            server: string | null;
+            /** Account */
+            account: string | null;
+            /** Unsupported */
+            unsupported: string[];
+            /** Error */
+            error: string | null;
+        };
         /** SourceField */
         SourceField: {
             /** Key */
@@ -5664,7 +5972,7 @@ export interface components {
              * Type
              * @enum {string}
              */
-            type: "text" | "number" | "decimal" | "select" | "multi" | "bool" | "tokens";
+            type: "text" | "number" | "decimal" | "select" | "multi" | "bool" | "tokens" | "lookup";
             /** Options */
             options: components["schemas"]["FieldOption"][];
             /** Default */
@@ -8793,6 +9101,70 @@ export interface operations {
             };
         };
     };
+    smart_rule_options_api_collections_smart_options_get: {
+        parameters: {
+            query?: {
+                library?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SmartRuleOptions"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    smart_rule_preview_api_collections_smart_preview_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SmartPreviewRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SmartPreviewResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     collection_api_collections__collection_id__get: {
         parameters: {
             query?: never;
@@ -9061,6 +9433,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PlexLibraries"];
+                };
+            };
+        };
+    };
+    plex_library_values_api_plex_values_get: {
+        parameters: {
+            query: {
+                library: string;
+                kind: "actor" | "director" | "studio" | "label";
+                q?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlexValues"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

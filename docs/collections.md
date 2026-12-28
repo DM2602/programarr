@@ -4,7 +4,7 @@
 
 Keep Plex collections in step with your lists, and arrange where Plex shows them.
 
-[Collections from a flow](#collections-from-a-flow) · [Queue](#queue) · [One collection](#one-collection) · [Other collections](#other-collections) · [Franchise posters](#franchise-posters) · [Home screen](#home-screen) · [Dates and weekdays](#dates-and-weekdays)
+[Collections from a flow](#collections-from-a-flow) · [Smart rule preview](#smart-rule-preview) · [Queue](#queue) · [One collection](#one-collection) · [Other collections](#other-collections) · [Franchise posters](#franchise-posters) · [Home screen](#home-screen) · [Dates and weekdays](#dates-and-weekdays)
 
 ## Collections from a flow
 
@@ -13,12 +13,15 @@ library.
 
 | Option | What it does |
 | --- | --- |
-| **Mirror** | Removes titles that are no longer in the result. If a source was incomplete, all members stay. |
+| **Mirror** | Removes titles that are no longer in the result. If a source or filter was incomplete, all members stay. |
 | **Append** | Adds new titles and keeps the others. |
 | Order | By list, release date, or title. |
 | Maximum size | Keeps the collection short. |
 | Name | Can contain `{list}`, `{month}`, and `{year}`. For awards, the year is that of the ceremony. |
 | **Sort title** | Places the collection in the library without changing its name, for example `01 - {list}`. It goes before the order under **Collections tab**. To get that order or Plex's own back, clear it and run the flow live. |
+
+If the library has a movie twice and a **Plex file** or **Plex metadata** filter tells the copies apart, the
+collection gets the copy that met the filter. **Append** keeps the copy it already has.
 
 Two shortcuts:
 
@@ -28,6 +31,28 @@ Two shortcuts:
   last five ceremonies. They start in dry run, and once scheduled they run every day.
 
 Two live flows cannot keep a collection of the same name in the same library.
+
+For dynamic sets of ordinary collections (one per **director**, **studio**, or **decade**), use the **Grouped
+collections** output described in [Flows](lists-and-flows.md#grouped-collections). Each child keeps its own Plex key,
+poster, visibility, and Home placement, and groups that lose eligibility stay in Plex with a note explaining why.
+
+## Smart rule preview
+
+The **Smart rules** tab (`/collections?tab=smart`) lets you preview native Plex smart-collection filters on one
+enabled movie library without creating a collection or writing membership.
+
+- Build a single `AND` rule with **genre** (`is` / `is not`), **watch status** (`unwatched` / `watched`), and
+  rolling relative **date added** (`in the last` / `not in the last` N days, weeks, months, or years). Months are
+  sent to Plex using its `mon` suffix (not `m`, which Plex treats as minutes).
+- Library genres are submitted using Plex's filter keys, so labels such as `Action & Adventure` work cleanly.
+- Choose a sort order and an optional cap (1–500). Changing the library, rules, sort, or cap clears the current
+  preview until you run **Preview** again. Random sort returns one sample page per preview; run **Preview** again to
+  reshuffle.
+- Plex evaluates the query directly for the connected account (for example
+  `type=1&unwatched=1&genre=Thriller&addedAt>>=-30d&sort=addedAt:desc`).
+- Programarr shows the connected server and account, the total and capped counts, rolling-date status, matching
+  titles with paging, and the list of features not supported yet (OR/nested groups, saving smart collections,
+  per-viewer personalization, and show/season/episode rules).
 
 ## Queue
 

@@ -495,3 +495,293 @@ def test_openapi_file_is_current(client):
     """The web app's TypeScript types come from frontend/openapi.json; regenerate it after API changes."""
     committed = json.loads((ROOT / "frontend" / "openapi.json").read_text())
     assert committed == client.app.openapi(), "Run: python -m app.openapi > frontend/openapi.json"
+
+
+def test_settings_and_connection_tests_protect_secrets_and_urls(world, client):
+    from app import arr
+    from app.posters import views
+
+    fixed = ("mediux_api", "mediux_site", "tpdb_base", "tmdb_api", "tmdb_image",
+             "fanart_api", "tvmaze_api", "mdblist_api", "trakt_api", "flixpatrol_base")
+    before = {key: settings.get(key) for key in fixed}
+    saved = client.post("/api/settings", json={key: "https://evil.test" for key in fixed})
+    assert saved.status_code == 200 and saved.json()["saved"] == []
+    assert {key: settings.get(key) for key in fixed} == before
+
+    for key in ("plex_url", "radarr_external_url", "base_url", "discord_webhook"):
+        for bad_url in ("javascript:alert(1)", "data:text/html,x", "ftp://example.com"):
+            assert client.post("/api/settings", json={key: bad_url}).status_code == 400, (key, bad_url)
+
+    # Changing a service URL to another origin without a new secret clears the stored secret.
+    world.fill_lists()
+    assert settings.get("plex_token") and settings.get("radarr_key") and settings.get("sonarr_key")
+    assert settings.get("tautulli_key") and settings.get("tracearr_key")
+    res = client.post("/api/settings", json={"plex_url": "https://other.test:32400"}).json()
+    assert set(res["saved"]) == {"plex_url", "plex_token"} and settings.get("plex_token") == ""
+    res = client.post("/api/settings", json={"radarr_url": ""}).json()
+    assert set(res["saved"]) == {"radarr_url", "radarr_key"} and settings.get("radarr_key") == ""
+    res = client.post("/api/settings", json={"sonarr_url": "http://sonarr.test:8989/sonarr"}).json()
+    assert res["saved"] == ["sonarr_url"] and settings.get("sonarr_key")
+    res = client.post("/api/settings", json={"tautulli_url": "https://tautulli2.test", "tautulli_key": "new-key"}).json()
+    assert set(res["saved"]) == {"tautulli_url", "tautulli_key"} and settings.get("tautulli_key") == "new-key"
+
+    # Connection tests refuse cross-origin secret fallback and non-http(s) addresses.
+    settings.set("plex_url", "https://plex.test")
+    settings.set("plex_token", world.plex.token)
+    world.router.log.clear()
+    for what, secret_label in (("plex", "token"), ("sonarr", "API key"),
+                               ("tautulli", "API key"), ("tracearr", "API key")):
+        out = client.post(f"/api/test/{what}", json={"extra": "https://evil.test"}).json()
+        assert out == {"ok": False, "message": f"Enter the {secret_label} again to test a different address"}
+    assert not any("evil.test" in line for line in world.router.log)
+    for what, payload in (
+        ("plex", {"extra": "javascript:alert(1)", "value": "tok"}),
+        ("flaresolverr", {"value": "javascript:alert(1)"}),
+        ("discord", {"value": "ftp://evil.test/hook"}),
+    ):
+        assert client.post(f"/api/test/{what}", json=payload).json() == {
+            "ok": False, "message": "Address must start with http:// or https://"}
+
+    # Link builders drop unsafe URLs.
+    settings.set("mediux_site", "javascript:alert(1)")
+    links = views.external_links({"type": "movie", "tmdb_id": "1", "tpdb_url": "javascript:alert(2)"})
+    assert [link["label"] for link in links] == ["TMDB"]
+    settings.set("radarr_external_url", "javascript:alert(3)")
+    settings.set("radarr_url", "http://radarr.test:7878")
+    assert arr.link_base("radarr") == "http://radarr.test:7878"
+    settings.set("radarr_url", "javascript:alert(4)")
+    assert arr.link_base("radarr") == ""
+
+    # Equivalent Unicode/Punycode hostnames keep the stored secret; genuine host changes clear it.
+    from app import util
+
+    assert util.same_origin("https://bücher.test", "https://xn--bcher-kva.test") is True
+    assert util.same_origin("https://bücher.test", "https://other.test") is False
+    assert util.safe_http_url("http://trusted.test\\@evil.test") is None
+    assert client.post("/api/settings", json={"plex_url": "http://trusted.test\\@evil.test"}).status_code == 400
+    settings.set("plex_url", "https://bücher.test")
+    settings.set("plex_token", world.plex.token)
+    res = client.post("/api/settings", json={"plex_url": "https://xn--bcher-kva.test"}).json()
+    assert res["saved"] == ["plex_url"] and settings.get("plex_token") == world.plex.token
+    res = client.post("/api/settings", json={"plex_url": "https://other.test"}).json()
+    assert set(res["saved"]) == {"plex_url", "plex_token"} and settings.get("plex_token") == ""
+
+
+def test_login_rate_limits_per_ip_and_globally(world, client, monkeypatch, caplog):
+    import asyncio
+    import logging
+    from types import SimpleNamespace
+
+    from fastapi import HTTPException
+
+    from app.web import auth
+    from app.web.schemas import LoginBody
+
+    clock = [1000.0]
+    real_sleep = asyncio.sleep
+
+    async def no_sleep(_seconds):
+        return None
+
+    config.APP_PASSWORD = "secret"
+    auth.reset_rate_limit()
+    monkeypatch.setattr(auth, "_now", lambda: clock[0])
+    monkeypatch.setattr(auth.asyncio, "sleep", no_sleep)
+    try:
+        with caplog.at_level(logging.WARNING, logger="programarr"):
+            for _ in range(auth.LOGIN_IP_LIMIT):
+                res = client.post("/api/auth/login", json={"password": "wrong"})
+                assert res.status_code == 401
+        assert any("Sign-in rate limit reached for" in rec.message for rec in caplog.records)
+        blocked = client.post("/api/auth/login", json={"password": "secret"})
+        assert blocked.status_code == 429
+        assert blocked.headers["retry-after"] == str(int(auth.LOGIN_WINDOW))
+        assert "Too many failed sign-in attempts" in blocked.json()["detail"]
+
+        # Window expiry allows login again without resetting state.
+        clock[0] += auth.LOGIN_WINDOW + 1
+        assert client.post("/api/auth/login", json={"password": "secret"}).status_code == 200
+
+        # A successful login clears that IP's failure count.
+        for _ in range(auth.LOGIN_IP_LIMIT - 1):
+            assert client.post("/api/auth/login", json={"password": "wrong"}).status_code == 401
+        ok = client.post("/api/auth/login", json={"password": "secret"})
+        assert ok.status_code == 200 and ok.json()["signed_in"] is True
+        for _ in range(auth.LOGIN_IP_LIMIT):
+            assert client.post("/api/auth/login", json={"password": "wrong"}).status_code == 401
+        assert client.post("/api/auth/login", json={"password": "secret"}).status_code == 429
+
+        # Concurrent requests cannot bypass the limit because failures are recorded before sleeping.
+        auth.reset_rate_limit()
+
+        async def slow_sleep(_seconds):
+            await real_sleep(0.05)
+
+        monkeypatch.setattr(auth.asyncio, "sleep", slow_sleep)
+
+        async def burst():
+            req = SimpleNamespace(client=SimpleNamespace(host="203.0.113.10"), session={}, cookies={},
+                                  url=SimpleNamespace(scheme="http"))
+            resp = SimpleNamespace(set_cookie=lambda *a, **kw: None)
+            body = LoginBody(password="wrong")
+            return await asyncio.gather(*(auth.login(req, resp, body) for _ in range(auth.LOGIN_IP_LIMIT + 5)),
+                                        return_exceptions=True)
+
+        outcomes = asyncio.run(burst())
+        assert all(isinstance(exc, HTTPException) for exc in outcomes)
+        statuses = sorted(exc.status_code for exc in outcomes)
+        assert statuses == [401] * auth.LOGIN_IP_LIMIT + [429] * 5
+
+        # IPv6 addresses are grouped by /64 so rotating host bits cannot multiply guesses.
+        monkeypatch.setattr(auth.asyncio, "sleep", no_sleep)
+        auth.reset_rate_limit()
+        for host_part in range(1, auth.LOGIN_IP_LIMIT + 1):
+            auth._record_failure(auth._client_key(f"2001:db8:1:2::{host_part}"), clock[0])
+        assert auth._retry_after(auth._client_key("2001:db8:1:2::99"), clock[0]) is not None
+        assert auth._retry_after(auth._client_key("2001:db8:1:3::1"), clock[0]) is None
+
+        # Known-browser cookie lets a previously signed-in browser skip the global cap (not its own IP cap).
+        auth.reset_rate_limit()
+        caplog.clear()
+        assert client.post("/api/auth/login", json={"password": "secret"}).status_code == 200
+        assert auth.KNOWN_COOKIE in client.cookies
+        assert client.post("/api/auth/logout").status_code == 200
+        assert auth.KNOWN_COOKIE in client.cookies
+        with caplog.at_level(logging.WARNING, logger="programarr"):
+            for i in range(auth.LOGIN_GLOBAL_LIMIT):
+                auth._record_failure(f"198.51.100.{i}", clock[0])
+        assert any("Global sign-in rate limit reached" in rec.message for rec in caplog.records)
+        fresh = TestClient(client.app, headers={"X-Programarr": "1"})
+        global_blocked = fresh.post("/api/auth/login", json={"password": "secret"})
+        assert global_blocked.status_code == 429 and int(global_blocked.headers["retry-after"]) >= 1
+        assert client.post("/api/auth/login", json={"password": "secret"}).status_code == 200
+        # Even a known browser is still limited by its own per-IP cap.
+        for _ in range(auth.LOGIN_IP_LIMIT):
+            assert client.post("/api/auth/login", json={"password": "wrong"}).status_code == 401
+        assert client.post("/api/auth/login", json={"password": "secret"}).status_code == 429
+        clock[0] += auth.LOGIN_WINDOW + 1
+        assert fresh.post("/api/auth/login", json={"password": "secret"}).status_code == 200
+
+        # Over HTTPS the known-browser cookie also gets the Secure flag.
+        https = TestClient(client.app, base_url="https://testserver", headers={"X-Programarr": "1"})
+        secure_login = https.post("/api/auth/login", json={"password": "secret"})
+        assert secure_login.status_code == 200
+        set_cookies = [v.lower() for k, v in secure_login.headers.multi_items() if k.lower() == "set-cookie"]
+        known_cookies = [v for v in set_cookies if v.startswith(f"{auth.KNOWN_COOKIE}=")]
+        assert known_cookies and "secure" in known_cookies[0] and "httponly" in known_cookies[0]
+    finally:
+        auth.reset_rate_limit()
+
+
+def test_security_headers_and_hsts(world, client):
+    config.APP_PASSWORD = ""
+    responses = [
+        client.get("/api/auth/state"),
+        client.get("/health"),
+        client.get("/"),
+        client.post("/api/sync", headers={"X-Programarr": ""}),
+    ]
+    config.APP_PASSWORD = "secret"
+    responses.append(client.get("/api/status"))
+    for response in responses:
+        assert response.headers["x-content-type-options"] == "nosniff"
+        assert response.headers["referrer-policy"] == "same-origin"
+        assert response.headers["x-frame-options"] == "DENY"
+        csp = response.headers["content-security-policy"]
+        for directive in ("default-src 'self'", "script-src 'self'", "object-src 'none'",
+                          "base-uri 'self'", "form-action 'self'", "frame-ancestors 'none'"):
+            assert directive in csp
+        script_src = next(part.strip() for part in csp.split(";") if part.strip().startswith("script-src"))
+        assert "'unsafe-inline'" not in script_src
+        assert "strict-transport-security" not in response.headers
+
+    config.APP_PASSWORD = ""
+    docs = client.get("/api/docs")
+    assert docs.status_code == 200
+    assert docs.headers["x-frame-options"] == "DENY"
+    assert "https://cdn.jsdelivr.net" in docs.headers["content-security-policy"]
+    assert "frame-ancestors 'none'" in docs.headers["content-security-policy"]
+    assert "strict-transport-security" not in docs.headers
+
+    https = TestClient(client.app, base_url="https://testserver", headers={"X-Programarr": "1"})
+    for path in ("/api/auth/state", "/"):
+        response = https.get(path)
+        assert response.headers["strict-transport-security"] == "max-age=86400"
+        assert response.headers["x-frame-options"] == "DENY"
+        assert "content-security-policy" in response.headers
+
+
+def test_webhooks_accept_header_tokens_and_rate_limit_failures(world, client, monkeypatch, caplog):
+    import logging
+
+    from app.web import auth, hooks
+
+    token = settings.get("hook_token")
+    clock = [2000.0]
+    hooks.reset_rate_limit()
+    monkeypatch.setattr(hooks, "_now", lambda: clock[0])
+    try:
+        # Header-based tokens work without exposing ?token= in the query string.
+        assert client.post("/api/hooks/sonarr", headers={"X-Programarr-Token": token},
+                           json={"eventType": "Test"}).status_code == 200
+        assert client.post("/api/hooks/radarr", headers={"Authorization": f"Bearer {token}"},
+                           json={"eventType": "Test"}).status_code == 200
+
+        # Empty stored hook_token never accepts requests.
+        settings.set("hook_token", "")
+        assert client.post("/api/hooks/sonarr", headers={"X-Programarr-Token": "anything"},
+                           json={"eventType": "Test"}).status_code == 403
+        settings.set("hook_token", token)
+        hooks.reset_rate_limit()
+
+        # Credential precedence: X-Programarr-Token > Authorization: Bearer > ?token=.
+        hooks.reset_rate_limit()
+        assert client.post(f"/api/hooks/sonarr?token={token}",
+                           headers={"Authorization": "Bearer unrelated"},
+                           json={"eventType": "Test"}).status_code == 403
+        assert client.post("/api/hooks/sonarr",
+                           headers={"X-Programarr-Token": token, "Authorization": "Bearer unrelated"},
+                           json={"eventType": "Test"}).status_code == 200
+        assert client.post(f"/api/hooks/sonarr?token={token}",
+                           headers={"X-Programarr-Token": "wrong"},
+                           json={"eventType": "Test"}).status_code == 403
+
+        # Non-ASCII token is treated as a normal 403 and counts as one failure.
+        hooks.reset_rate_limit()
+        res = client.post("/api/hooks/sonarr", params={"token": "töken"}, json={"eventType": "Test"})
+        assert res.status_code == 403
+        assert sum(len(bucket) for bucket in hooks._failures_by_ip.values()) == 1
+
+        # Valid calls do not clear earlier failures inside the rolling window.
+        hooks.reset_rate_limit()
+        for _ in range(hooks.HOOK_IP_LIMIT - 1):
+            assert client.post("/api/hooks/sonarr?token=wrong", json={"eventType": "Test"}).status_code == 403
+        assert client.post(f"/api/hooks/sonarr?token={token}", json={"eventType": "Test"}).status_code == 200
+        assert client.post("/api/hooks/sonarr?token=wrong", json={"eventType": "Test"}).status_code == 403
+        assert client.post(f"/api/hooks/sonarr?token={token}", json={"eventType": "Test"}).status_code == 429
+
+        # Repeated invalid tokens trigger 429 with Retry-After and log a warning.
+        hooks.reset_rate_limit()
+        with caplog.at_level(logging.WARNING, logger="programarr"):
+            for _ in range(hooks.HOOK_IP_LIMIT):
+                res = client.post("/api/hooks/sonarr?token=wrong", json={"eventType": "Test"})
+                assert res.status_code == 403
+        assert any("Webhook rate limit reached for" in rec.message for rec in caplog.records)
+        blocked = client.post("/api/hooks/sonarr", headers={"X-Programarr-Token": token},
+                              json={"eventType": "Test"})
+        assert blocked.status_code == 429
+        assert blocked.headers["retry-after"] == str(int(hooks.HOOK_WINDOW))
+
+        # Window expiry clears the block and allows valid header authentication again.
+        clock[0] += hooks.HOOK_WINDOW + 1
+        assert client.post("/api/hooks/sonarr", headers={"X-Programarr-Token": token},
+                           json={"eventType": "Test"}).status_code == 200
+
+        # IPv6 addresses are grouped by /64 prefix.
+        hooks.reset_rate_limit()
+        for host_part in range(1, hooks.HOOK_IP_LIMIT + 1):
+            hooks._record_failure(auth._client_key(f"2001:db8:a:b::{host_part}"), clock[0])
+        assert hooks._retry_after(auth._client_key("2001:db8:a:b::99"), clock[0]) is not None
+        assert hooks._retry_after(auth._client_key("2001:db8:a:c::1"), clock[0]) is None
+    finally:
+        hooks.reset_rate_limit()

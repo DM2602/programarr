@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, StrictBool, StrictInt, StrictStr
 
 
 class Model(BaseModel):
@@ -767,7 +767,7 @@ class FieldOption(Model):
 class SourceField(Model):
     key: str
     label: str
-    type: Literal["text", "number", "decimal", "select", "multi", "bool", "tokens"]
+    type: Literal["text", "number", "decimal", "select", "multi", "bool", "tokens", "lookup"]
     options: list[FieldOption]
     default: Any = None
     required: bool
@@ -1177,6 +1177,50 @@ class CompareView(Model):
     list_only: list[MediaView]
 
 
+class GroupedPreviewItem(Model):
+    group_id: str
+    name: str
+    title: str
+    count: int
+    capped: int
+    examples: list[str]
+    status: str
+    collection_id: int | None = None
+    conflict: str | None = None
+
+
+class GroupedExcluded(Model):
+    group_id: str
+    name: str
+    count: int
+    reason: str
+
+
+class GroupedConflict(Model):
+    group_id: str
+    name: str
+    title: str
+    reason: str
+
+
+class GroupedRetained(Model):
+    collection_id: int
+    group_id: str
+    name: str
+    title: str
+    reason: str
+
+
+class GroupedPreview(Model):
+    dimension: str
+    frozen: str | None = None
+    ungrouped: int = 0
+    groups: list[GroupedPreviewItem] = []
+    excluded: list[GroupedExcluded] = []
+    conflicts: list[GroupedConflict] = []
+    retained: list[GroupedRetained] = []
+
+
 class RunNode(Model):
     id: str
     type: str
@@ -1191,6 +1235,7 @@ class RunNode(Model):
     error: str | None = None
     compare: CompareView | None = None
     collection_id: int | None = None  # a collection output: its collection
+    grouped: GroupedPreview | None = None  # a grouped collections output: its preview and sync result
 
 
 class FlowRunDetail(FlowRunBrief):
@@ -1240,6 +1285,7 @@ class NodeTypeView(Model):
     inputs: bool
     ports: list[NodeTypePort]
     fields: list[SourceField]  # for a filter with rules: the fields of one rule
+    hint: str | None = None  # what it needs and whose data it uses, above the fields
     missing: str | None = None
     rules: bool = False  # one output per rule, plus No match
     each_default: bool | None = None  # a title fitting several rules goes to each of them
@@ -1355,6 +1401,9 @@ class CollectionBrief(Model):
     synced_at: int | None = None
     error: str | None = None
     counts: CollectionCounts
+    group_dimension: str | None = None
+    group_name: str | None = None
+    group_note: str | None = None
 
 
 class CollectionsPage(Model):
@@ -1526,6 +1575,102 @@ class PlexLibrary(Model):
 
 class PlexLibraries(Model):
     libraries: list[PlexLibrary]
+
+
+class PlexValue(Model):
+    id: str
+    name: str
+    note: str | None = None  # some of their movies, where others have the same name
+
+
+class PlexValues(Model):
+    values: list[PlexValue]  # the first matches
+    total: int
+
+
+# -- smart rule preview (T06) ----------------------------------------------------------------------
+SmartRuleField = Literal["genre", "unplayed", "added_at"]
+SmartRuleOperator = Literal["is", "is_not", "in_last", "not_in_last"]
+SmartTimeUnit = Literal["d", "w", "m", "y"]
+SmartSortKey = Literal[
+    "added_desc",
+    "added_asc",
+    "release_desc",
+    "release_asc",
+    "title_asc",
+    "title_desc",
+    "rating_desc",
+    "random",
+]
+
+
+class SmartRuleCondition(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    field: SmartRuleField
+    op: SmartRuleOperator
+    value: StrictStr | StrictBool | None = None
+    amount: StrictInt | None = None
+    unit: SmartTimeUnit | None = None
+
+
+class SmartRuleBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    conditions: list[SmartRuleCondition]
+    sort: SmartSortKey = "added_desc"
+    limit: StrictInt | None = 25
+
+
+class SmartPreviewRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    library_key: StrictStr
+    rule: SmartRuleBody
+    page: StrictInt = 1
+    page_size: StrictInt = 20
+
+
+class SmartOption(Model):
+    value: str
+    label: str
+
+
+class SmartRuleOptions(Model):
+    libraries: list[PlexLibrary]
+    selected_library: str | None = None
+    genres: list[SmartOption]
+    sorts: list[SmartOption]
+    units: list[SmartOption]
+    server: str | None = None
+    account: str | None = None
+    unsupported: list[str]
+    error: str | None = None
+
+
+class SmartPreviewItem(Model):
+    key: str
+    title: str
+    year: int | None = None
+    added_at: int | None = None
+    watched: bool
+    genres: list[str]
+    in_programarr: bool
+
+
+class SmartPreviewResponse(Model):
+    library_key: str
+    library: str
+    server: str | None = None
+    account: str | None = None
+    query: str
+    summary: str
+    rolling_dates: bool
+    total: int
+    capped_total: int
+    limit: int | None = None
+    page: int
+    pages: int
+    page_size: int
+    items: list[SmartPreviewItem]
+    unsupported: list[str]
 
 
 # -- franchises ------------------------------------------------------------------

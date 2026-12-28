@@ -55,12 +55,16 @@ async def build(world) -> None:
     mediux.add_show_set("655", "Star Trek: The Next Generation", 1987, "bobaflett", [1, 2, 3, 4], popularity=9)
     mediux.add_show_set("655", "Star Trek: The Next Generation", 1987, "mikenobbs", [1, 2, 3, 4, 5, 6, 7], popularity=4)
 
-    plex.add_movie("The Grinch", 2018, "360920")  # also in the FlixPatrol TOP 10
-    dune = plex.add_movie("Dune", 2021, "438631")
+    grinch = plex.add_movie("The Grinch", 2018, "360920")  # also in the FlixPatrol TOP 10
+    plex.set_versions(grinch, {"resolution": "576", "audio": [None], "subtitles": ["eng"]})
+    dune = plex.add_movie("Dune", 2021, "438631")  # German audio and English subtitles, but on different versions
+    plex.set_versions(dune, {"resolution": "4k", "subtitles": ["eng", "ger"]}, {"audio": ["ger"], "subtitles": ["ger"]})
     mediux.add_movie_set("438631", "Dune", 2021, "willtong93", popularity=50)
     arrival = plex.add_movie("Arrival", 2016, "329865")
+    plex.set_versions(arrival, {"resolution": "720", "audio": ["ger", "eng"], "subtitles": ["ger"]})
     (world.media / "movies" / "Arrival (2016)" / "poster.jpg").write_bytes(poster_for("arrival-own", "OWN"))
     lotr = plex.add_movie("Der Herr der Ringe: Die Gefährten", 2001, "120")
+    plex.set_versions(lotr, {"resolution": "4k", "audio": [{"languageTag": "de-DE"}, "eng"], "subtitles": ["eng"]})
     mediux.add_collection_set("119", "Der Herr der Ringe", "bobaflett",
                               [("120", "The Fellowship of the Ring", 2001), ("121", "The Two Towers", 2002)])
     lotr_item = tpdb.add_item("The Lord of the Rings: The Fellowship of the Ring", 2001, "movie")
@@ -78,9 +82,12 @@ async def build(world) -> None:
     _ = bear_set, arrival
 
     # New titles after the first sync
-    plex.add_movie("Dune: Part Two", 2024, "693134")
+    part_two = plex.add_movie("Dune: Part Two", 2024, "693134")
+    plex.set_versions(part_two, {"resolution": "4k", "subtitles": ["eng"]},
+                      {"audio": ["ger", "eng"], "subtitles": ["ger", "eng"]})
     mediux.add_movie_set("693134", "Dune: Part Two", 2024, "willtong93", popularity=60)
-    plex.add_movie("Oppenheimer", 2023, "872585")  # several designers, none preferred: under Review
+    oppenheimer = plex.add_movie("Oppenheimer", 2023, "872585")  # several designers, none preferred: under Review
+    plex.set_versions(oppenheimer, {"resolution": "4k", "audio": ["eng", "fre"], "subtitles": ["eng"]})
     for designer, likes in (("olivier_pons", 40), ("mikenobbs", 22), ("bobaflett", 18), ("chrisdc", 12),
                             ("zarox", 9), ("fwlolx", 6), ("rami_designs", 3)):
         mediux.add_movie_set("872585", "Oppenheimer", 2023, designer, popularity=likes)
@@ -111,6 +118,43 @@ async def build(world) -> None:
     await build_home(world)
     build_history(world)
     await build_overlays(world)
+    build_plays(world)
+    build_people(world)
+
+
+def build_plays(world) -> None:
+    """Runtime, date added and plays of the movies in Plex, for its own account only: The Grinch, watched by
+    others in Tautulli, is the one unwatched movie under 90 minutes from the last 30 days. Set last, so that
+    nothing before sees other dates."""
+    import time
+
+    now, minute, day = int(time.time()), 60_000, 86400
+    keys = {item["title"]: key for key, item in world.plex.items.items()}
+    for title, runtime, added, plays, played in (
+        ("The Grinch", 85, None, None, None), ("Dune: Part Two", 166, None, 1, 3),
+        ("Oppenheimer", 180, None, None, None), ("Dune", 155, 400, 2, 90), ("Arrival", 116, 700, 1, 500),
+        ("Der Herr der Ringe: Die Gefährten", 179, 900, None, 12)):  # started, but not finished
+        world.plex.set_movie(keys[title], duration=runtime * minute + 12_000, viewCount=plays,
+                             lastViewedAt=played and now - played * day)
+        if added:
+            world.plex.set_movie(keys[title], addedAt=now - added * day)
+
+
+def build_people(world) -> None:
+    """Directors, cast, studios and labels of the movies in Plex, all made up: two people are called Ana Ruíz, and
+    Oppenheimer has no cast at all."""
+    plex = world.plex
+    keys = {item["title"]: key for key, item in plex.items.items()}
+    one, other = plex.add_tag("actor", "Ana Ruíz"), plex.add_tag("actor", "Ana Ruíz")
+    for title, director, cast, studio, labels in (
+        ("Dune", "Mia Falk", [one, "Bo Lind", "Søren Bøg", "Eli Moss"], "Nordlicht Film", ["Favorites"]),
+        ("Dune: Part Two", "Mia Falk", [one, "Bo Lind", "Eli Moss"], "Nordlicht Film", []),
+        ("Arrival", "Mia Falk", ["Eli Moss", other], "Ähre Pictures", ["Favorites", "Movie night"]),
+        ("Oppenheimer", "Jan Novák", [], "Nordlicht Film", []),
+        ("The Grinch", "Eva Sand", ["Bo Lind", "Zoë Ott", "Ada Berg", "Eli Moss"], "Ähre Pictures", ["Christmas", "Kids"]),
+        ("Der Herr der Ringe: Die Gefährten", "Jan Novák", [other, "Ada Berg"], "Drei Quellen", ["Favorites"])):
+        plex.set_movie(keys[title], studio=studio)
+        plex.set_tags(keys[title], director=[director], actor=cast, label=labels)
 
 
 async def build_overlays(world) -> None:

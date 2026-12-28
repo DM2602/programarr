@@ -11,7 +11,7 @@ import { Button } from "../../components/Button";
 import { useDialogs } from "../../components/Dialogs";
 import { Popover } from "../../components/Popover";
 import { Badge } from "../../components/ui";
-import { hostOf } from "../../lib/format";
+import { hostOf, safeHttpUrl } from "../../lib/format";
 
 export type Entry = Schemas["EntryView"];
 export type Media = Schemas["MediaView"];
@@ -23,6 +23,7 @@ export const SOURCE_LABELS: Record<string, string> = {
   imdb: "IMDb",
   letterboxd: "Letterboxd",
   mdblist: "MDBList",
+  plex_watchlist: "Plex",
   tautulli: "Tautulli",
   tmdb: "TMDB",
   tracearr: "Tracearr",
@@ -123,6 +124,7 @@ const LINK_LABELS: [string, string][] = [
   ["trakt.tv", "Trakt"],
   ["themoviedb.org", "TMDB"],
   ["mdblist", "MDBList"],
+  ["plex.tv", "Plex"],
 ];
 
 export function linkLabel(url: string): string {
@@ -223,15 +225,17 @@ export function Rank({ value, change }: { value: number | null | undefined; chan
 }
 
 export function SourceLink({ url }: { url: string }) {
+  const safe = safeHttpUrl(url);
+  if (!safe) return null;
   return (
     <a
-      href={url}
+      href={safe}
       target="_blank"
       rel="noopener noreferrer"
       className="source-link inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-gray-400 ring-1 ring-gray-700 transition hover:text-white hover:ring-gray-500"
-      title={`Open on ${linkLabel(url)}`}
+      title={`Open on ${linkLabel(safe)}`}
     >
-      {linkLabel(url)}
+      {linkLabel(safe)}
       <ArrowTopRightOnSquareIcon className="h-3.5 w-3.5" aria-hidden="true" />
     </a>
   );

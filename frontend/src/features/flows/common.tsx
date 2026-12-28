@@ -17,11 +17,12 @@ export type Outcome = "added" | "tagged" | "present" | "skipped" | "failed";
 /** "tagged" only appears in runs from before 26 Nov 2026, when existing titles still got missing tags. */
 export const OUTCOMES: Outcome[] = ["added", "tagged", "present", "skipped", "failed"];
 export const COLLECTION_TYPE = "collection";
+export const GROUPED_TYPE = "grouped_collections";
 
 /** An output's outcome; a collection output also removes, queues and lists titles Plex lacks. */
 export function outcomeLabel(outcome: string, dry: boolean, type?: string): string {
   if (type === "mdblist_output" && outcome === "present") return "In the list";
-  if (type === COLLECTION_TYPE && outcome === "present") return "In the collection";
+  if ((type === COLLECTION_TYPE || type === GROUPED_TYPE) && outcome === "present") return "In the collection";
   switch (outcome) {
     case "added":
       return dry ? "Would add" : "Added";
@@ -46,7 +47,7 @@ export function outcomeLabel(outcome: string, dry: boolean, type?: string): stri
 
 /** The outcome after a count: "3 to add", "3 added", "25 existing". */
 export function outcomeCount(outcome: string, dry: boolean, type?: string): string {
-  if (type === COLLECTION_TYPE && outcome === "present") return "in the collection";
+  if ((type === COLLECTION_TYPE || type === GROUPED_TYPE) && outcome === "present") return "in the collection";
   switch (outcome) {
     case "removed":
       return dry ? "to remove" : "removed";
@@ -79,9 +80,9 @@ export const OUTCOME_TONES: Record<string, Tone> = {
 export function NodeIcon({ type, category, className = "h-4 w-4" }: { type: string; category: string; className?: string }) {
   if (type === "radarr") return <BrandIcon icon={siRadarr} className={className} />;
   if (type === "sonarr") return <BrandIcon icon={siSonarr} className={className} />;
-  if (type === "plex_library") return <BrandIcon icon={siPlex} className={className} />;
+  if (type === "plex_library" || type === "plex_watchlist") return <BrandIcon icon={siPlex} className={className} />;
   if (type === "awards") return <TrophyIcon className={`${className} shrink-0 text-amber-300`} aria-hidden="true" />;
-  if (type === COLLECTION_TYPE) return <RectangleStackIcon className={`${className} shrink-0 text-amber-400`} aria-hidden="true" />;
+  if (type === COLLECTION_TYPE || type === GROUPED_TYPE) return <RectangleStackIcon className={`${className} shrink-0 text-amber-400`} aria-hidden="true" />;
   if (type === "type") return <ArrowsRightLeftIcon className={`${className} shrink-0 text-gray-400`} aria-hidden="true" />;
   if (type === "mdblist_output") return <QueueListIcon className={`${className} shrink-0 text-teal-300`} aria-hidden="true" />;
   if (category === "source") return <QueueListIcon className={`${className} shrink-0 text-indigo-300`} aria-hidden="true" />;

@@ -18,6 +18,7 @@ type Values = Record<string, unknown>;
 const LAST_SOURCE = "programarr.lists.source";
 
 function settingsLink(message: string): string {
+  if (message.includes("Settings › Plex")) return "/settings/plex";
   if (message.includes("Settings › Services")) return "/settings/services";
   return message.includes("Settings › Sources") ? "/settings/sources" : "/settings/lists";
 }

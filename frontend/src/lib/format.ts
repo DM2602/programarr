@@ -86,3 +86,27 @@ export function hostOf(url: string): string {
     return url;
   }
 }
+
+/** Returns the trimmed URL only when it parses as http: or https:, else null. */
+export function safeHttpUrl(url: string | null | undefined): string | null {
+  const text = (url ?? "").trim();
+  if (!text) return null;
+  try {
+    const parsed = new URL(text);
+    return parsed.protocol === "http:" || parsed.protocol === "https:" ? text : null;
+  } catch {
+    return null;
+  }
+}
+
+/** True when both are valid http(s) URLs with the same origin (scheme, host, port). */
+export function sameOrigin(first: string | null | undefined, second: string | null | undefined): boolean {
+  const a = safeHttpUrl(first);
+  const b = safeHttpUrl(second);
+  if (!a || !b) return false;
+  try {
+    return new URL(a).origin === new URL(b).origin;
+  } catch {
+    return false;
+  }
+}

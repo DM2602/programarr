@@ -18,6 +18,7 @@ from .lists import FakeFlixPatrol, FakeMdblist, FakeTrakt, fill_tmdb
 from .mediux import FakeMediux
 from .others import FakeDiscord, FakeFanart, FakeFlareSolverr, FakeTmdb, FakeTvmaze, Router
 from .plex import FakePlex
+from .plex_watchlist import FakeWatchlist
 from .tautulli import FakeTautulli
 from .tpdb import FakeTpdb
 from .tracearr import FakeTracearr
@@ -40,6 +41,7 @@ class World:
         self.root = Path(root)
         self.media = self.root / "media"
         self.plex = FakePlex(self.media)
+        self.watchlist = FakeWatchlist(self.plex.token)
         self.mediux = FakeMediux()
         self.tpdb = FakeTpdb()
         self.tmdb = FakeTmdb()
@@ -61,6 +63,7 @@ class World:
                                        "letterboxd.test": self.letterboxd.app})
         self.apps = {
             "plex.test": self.plex.app,
+            "discover.provider.plex.tv": self.watchlist.app,
             "mediux.test": self.mediux.app,
             "mediux-img.test": self.mediux.images_app,
             "tpdb.test": self.tpdb.app,
@@ -174,8 +177,19 @@ class World:
         self.tmdb.charts["/trending/movie/week"] = ["movie:1001", "movie:1002", "movie:360920"]
         self.tmdb.charts["/tv/popular"] = ["tv:2003", "tv:96677"]
         self.tmdb.lists["8001"] = ["movie:360920", "tv:2005"]
+        self._fill_watchlist()
         self._fill_imdb()
         self._fill_letterboxd()
+
+    def _fill_watchlist(self) -> None:
+        """Movies and shows, newest first. The list names no IDs, only Plex' details of a title do."""
+        mine = self.watchlist
+        mine.add("movie", "Guarding Stars", 2026, "imdb://tt9000001", "tmdb://1001")
+        mine.add("show", "Black Doves", 2024, "tmdb://2003", "tvdb://450003")
+        mine.add("movie", "How to Make a Killing", 2026, "tmdb://1010")  # two on TMDB
+        mine.add("season", "Season 2", 2026)
+        mine.add("show", "Lupin", 2021, "imdb://tt2531336", "tmdb://96677", "tvdb://383365")
+        mine.add("movie", "The Grinch", 2018, "imdb://tt2709692", "tmdb://360920")
 
     def _fill_imdb(self) -> None:
         imdb = self.imdb

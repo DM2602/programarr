@@ -123,18 +123,26 @@ async def by_external(source: str, value: str | int, kind: str | None) -> int | 
 def in_plex(media_ids: list[int], library_key: str | None = None) -> dict[int, str]:
     """Which of these titles Plex already has: media id -> Plex item key (matched by TMDB, TVDB or IMDb id),
     in any library or in the one given."""
+    return {media_id: keys[0] for media_id, keys in copies_in_plex(media_ids, library_key).items()}
+
+
+def copies_in_plex(media_ids: list[int], library_key: str | None = None) -> dict[int, list[str]]:
+    """The item keys of every copy that Plex has of these titles, sorted."""
     if not media_ids:
         return {}
     library = "AND i.library_key=? " if library_key else ""
     rows = db.get().query_in(
-        f"""SELECT m.id, MIN(i.key) AS item_key FROM media_cache m JOIN items i ON i.gone=0 {library}AND i.type=m.kind
+        f"""SELECT m.id, i.key AS item_key FROM media_cache m JOIN items i ON i.gone=0 {library}AND i.type=m.kind
            AND ((m.tmdb_id IS NOT NULL AND i.tmdb_id=CAST(m.tmdb_id AS TEXT))
              OR (m.tvdb_id IS NOT NULL AND i.tvdb_id=CAST(m.tvdb_id AS TEXT))
              OR (m.imdb_id IS NOT NULL AND i.imdb_id=m.imdb_id))
-           WHERE m.id IN ({{marks}}) GROUP BY m.id""",
+           WHERE m.id IN ({{marks}}) ORDER BY i.key""",
         media_ids, before=[library_key] if library_key else [],
     )
-    return {row["id"]: row["item_key"] for row in rows}
+    found: dict[int, list[str]] = {}
+    for row in rows:
+        found.setdefault(row["id"], []).append(row["item_key"])
+    return found
 
 
 def other_libraries(media_ids: list[int], library_key: str) -> dict[int, str]:

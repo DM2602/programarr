@@ -47,11 +47,14 @@ async def get(path: str, params: dict | None = None) -> dict | None:
     query = {**auth, **{k: v for k, v in (params or {}).items() if v not in (None, "")}}
     async with _limit:
         for attempt in range(3):
-            async with http.client(timeout=30.0, headers={**headers, "Accept": "application/json"}) as client:
+            async with http.client(timeout=30.0, headers={**headers, "Accept": "application/json"},
+                                   origin=base) as client:
                 try:
                     response = await client.get(f"{base}{path}", params=query)
                 except httpx.HTTPError as exc:
                     raise TmdbError(f"Cannot reach TMDB: {exc.__class__.__name__}") from exc
+                except http.RedirectRefused as exc:
+                    raise TmdbError(f"TMDB {exc}") from exc
             if response.status_code == 429 and attempt < 2:
                 await asyncio.sleep(min(10.0, float(response.headers.get("retry-after") or 2)))
                 continue

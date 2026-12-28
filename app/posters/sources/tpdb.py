@@ -124,18 +124,21 @@ async def _flaresolverr(url: str, method: str = "get", post_data: str | None = N
     body = {"cmd": f"request.{method}", "url": url, "maxTimeout": 60000, "cookies": cookies}
     if post_data is not None:
         body["postData"] = post_data
-    async with http.client(timeout=90.0) as client:
+    async with http.client(timeout=90.0, origin=endpoint) as client:
         try:
             response = await client.post(f"{endpoint}/v1", json=body)
             data = response.json()
         except (httpx.HTTPError, ValueError) as exc:
             raise SourceError(f"Cannot reach FlareSolverr ({endpoint})") from exc
+        except http.RedirectRefused as exc:
+            raise SourceError(f"FlareSolverr {exc}") from exc
     if data.get("status") != "ok":
         raise SourceError(f"FlareSolverr: {data.get('message', 'error')}")
     solution = data.get("solution") or {}
     jar = _cookies()
+    default_domain = urlsplit(_base()).hostname or "theposterdb.com"
     for cookie in solution.get("cookies") or []:
-        jar.set(cookie["name"], cookie["value"], domain=cookie.get("domain") or "", path=cookie.get("path") or "/")
+        jar.set(cookie["name"], cookie["value"], domain=cookie.get("domain") or default_domain, path=cookie.get("path") or "/")
     _save_cookies(jar, solution.get("userAgent"))
     return int(solution.get("status") or 200), solution.get("response") or "", solution.get("url") or url
 
@@ -147,11 +150,13 @@ async def get_page(url: str) -> tuple[str, str]:
     async with _lock:
         await _polite()
         async with http.client(timeout=45.0, headers={"User-Agent": _ua(), "Accept": "text/html"},
-                               cookies=_cookies()) as client:
+                               cookies=_cookies(), origin=_base()) as client:
             try:
                 response = await client.get(url)
             except httpx.HTTPError as exc:
                 raise SourceError(f"Cannot reach ThePosterDB: {exc.__class__.__name__}") from exc
+            except http.RedirectRefused as exc:
+                raise SourceError(f"ThePosterDB {exc}") from exc
             text = response.text
             if is_challenge(response.status_code, text):
                 status, text, final = await _flaresolverr(url)
@@ -458,7 +463,8 @@ async def login() -> str:
         raise LoginRequired("Downloads from ThePosterDB need an account (Settings › Sources)")
     async with _lock:
         await _polite()
-        async with http.client(timeout=45.0, headers={"User-Agent": _ua()}, cookies=_cookies()) as client:
+        async with http.client(timeout=45.0, headers={"User-Agent": _ua()}, cookies=_cookies(),
+                               origin=_base()) as client:
             try:
                 page = await client.get(f"{_base()}/login")
                 if is_challenge(page.status_code, page.text):
@@ -476,6 +482,8 @@ async def login() -> str:
                 )
             except httpx.HTTPError as exc:
                 raise SourceError(f"Cannot reach ThePosterDB: {exc.__class__.__name__}") from exc
+            except http.RedirectRefused as exc:
+                raise SourceError(f"ThePosterDB {exc}") from exc
             final_path = urlsplit(str(response.url)).path
             if response.status_code >= 400 or final_path.rstrip("/").endswith("/login"):
                 raise LoginRequired("Sign-in to ThePosterDB failed (check email/username and password)")
@@ -487,15 +495,15 @@ async def login() -> str:
 
 async def fetch(ref: ImageRef, thumb: bool = False) -> tuple[bytes, str]:
     if thumb and ref.thumb_url:
-        async with http.client(timeout=40.0, headers={"User-Agent": _ua(), "Referer": _base() + "/"}) as client:
-            try:
-                status, headers, data = await http.download(client, ref.thumb_url)
-            except httpx.HTTPError as exc:
-                raise SourceError(f"Cannot load ThePosterDB preview: {exc.__class__.__name__}") from exc
-            except http.FetchError as exc:
+        try:
+            data, content_type = await http.fetch_public(
+                ref.thumb_url, headers={"User-Agent": _ua(), "Referer": _base() + "/"})
+        except http.FetchError as exc:
+            if exc.status not in (404, 410):
                 raise SourceError(f"ThePosterDB preview: {exc}") from exc
-            if status < 400 and _looks_like_image(headers, data):
-                return data, headers.get("content-type", "")
+        else:
+            if _looks_like_image(httpx.Headers({"content-type": content_type}), data):
+                return data, content_type
     urls = [f"{_base()}/api/assets/{ref.image_id}", f"{_base()}/api/assets/{ref.image_id}/download"]
     logged_in = False
     for attempt in range(2):
@@ -504,11 +512,13 @@ async def fetch(ref: ImageRef, thumb: bool = False) -> tuple[bytes, str]:
                 await _polite()
                 async with http.client(timeout=90.0, headers={"User-Agent": _ua(), "Referer": _base() + "/",
                                                               "Accept": "image/jpeg,image/png,image/*;q=0.8"},
-                                       cookies=_cookies()) as client:
+                                       cookies=_cookies(), origin=_base()) as client:
                     try:
                         status, headers, data = await http.download(client, url)
                     except httpx.HTTPError as exc:
                         raise SourceError(f"Cannot load ThePosterDB image: {exc.__class__.__name__}") from exc
+                    except http.RedirectRefused as exc:
+                        raise SourceError(f"ThePosterDB {exc}") from exc
                     except http.FetchError as exc:
                         raise SourceError(f"ThePosterDB image: {exc}") from exc
                     if status < 400 and _looks_like_image(headers, data):

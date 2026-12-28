@@ -7,20 +7,22 @@ from __future__ import annotations
 
 from .. import db, jobs, settings
 from ..media import mdblist, normalize, store, tmdb
-from ..util import event
+from ..util import event, safe_http_url
 from .awards import Awards
 from .base import Adapter, RawEntry, SourceError
 from .flixpatrol import FlixPatrol
 from .imdb import Imdb
 from .letterboxd import Letterboxd
 from .mdblist import Mdblist
+from .plex_watchlist import PlexWatchlist
 from .tautulli import Tautulli
 from .tmdb import Tmdb
 from .tracearr import Tracearr
 from .trakt import Trakt
 
 ADAPTERS: dict[str, Adapter] = {adapter.key: adapter for adapter in (
-    FlixPatrol(), Imdb(), Letterboxd(), Mdblist(), Tautulli(), Tmdb(), Tracearr(), Trakt(), Awards())}
+    FlixPatrol(), Imdb(), Letterboxd(), Mdblist(), PlexWatchlist(), Tautulli(), Tmdb(), Tracearr(), Trakt(),
+    Awards())}
 STATUSES = ("matched", "uncertain", "failed", "excluded")
 OPEN = ("uncertain", "failed")
 PAGE = 50
@@ -74,7 +76,7 @@ async def preview(source: str, params: dict, flow_run_id: int | None = None) -> 
                     unanswered = str(exc)
                     notes.append(unanswered)
             rows.append((run_id, entry.position, entry.title, entry.year, entry.kind, db.dumps(entry.ids),
-                         entry.url, db.dumps(entry.extra), fp, match.method, match.media_id, match.status,
+                         safe_http_url(entry.url), db.dumps(entry.extra), fp, match.method, match.media_id, match.status,
                          match.score, db.dumps(match.candidates), match.error))
     except SourceError as exc:
         _finish(run_id, "error", error=str(exc))
@@ -225,7 +227,7 @@ def entry_views(rows: list[dict]) -> list[dict]:
             "year": row["raw_year"],
             "kind": row["raw_kind"],
             "ids": db.loads(row["raw_ids"], {}) or {},
-            "url": row["raw_url"],
+            "url": safe_http_url(row["raw_url"]),
             "extra": db.loads(row["extra"], {}) or {},
             "fingerprint": row["fingerprint"],
             "status": row["status"],

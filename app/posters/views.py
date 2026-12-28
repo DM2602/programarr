@@ -7,7 +7,7 @@ from pathlib import Path
 from . import binding, catalog, library, refsign, reviews, status
 from .. import db, services, settings
 from .sources.base import SOURCE_NAMES, ImageRef, PosterSet, parse_slot_id, slot_id
-from ..util import season_label
+from ..util import safe_http_url, season_label
 
 PLEX_STATES = {
     "ok": ("ok", "Plex shows the file"),
@@ -201,10 +201,10 @@ def external_links(item: dict) -> list[dict]:
     kind = "movie" if item["type"] == "movie" else "tv"
     if item.get("tmdb_id"):
         links.append({"label": "TMDB", "url": f"https://www.themoviedb.org/{kind}/{item['tmdb_id']}"})
-        site = settings.get("mediux_site").rstrip("/")
-        links.append({"label": "MediUX", "url": f"{site}/{'movies' if kind == 'movie' else 'shows'}/{item['tmdb_id']}"})
-    if item.get("tpdb_url"):
-        links.append({"label": "ThePosterDB", "url": item["tpdb_url"]})
+        if site := safe_http_url(settings.get("mediux_site")):
+            links.append({"label": "MediUX", "url": f"{site.rstrip('/')}/{'movies' if kind == 'movie' else 'shows'}/{item['tmdb_id']}"})
+    if tpdb_url := safe_http_url(item.get("tpdb_url")):
+        links.append({"label": "ThePosterDB", "url": tpdb_url})
     if item.get("imdb_id"):
         links.append({"label": "IMDb", "url": f"https://www.imdb.com/title/{item['imdb_id']}/"})
     if item.get("tvdb_id") and item["type"] == "show":
@@ -270,7 +270,7 @@ def binding_view(item_key: str) -> dict | None:
         "set_key": bound["set_key"],
         "set_title": bound.get("set_title") or "",
         "designer": bound.get("designer") or "",
-        "set_url": bound.get("set_url"),
+        "set_url": safe_http_url(bound.get("set_url")),
         "bound_at": bound.get("bound_at"),
         "checked_at": bound.get("checked_at"),
         "state": bound.get("state") or "ok",
@@ -355,7 +355,7 @@ def _set_view(poster_set: PosterSet, **extra) -> dict:
         "set_key": poster_set.set_key,
         "title": poster_set.title,
         "designer": poster_set.designer,
-        "url": poster_set.url or None,
+        "url": safe_http_url(poster_set.url),
         "loaded": poster_set.complete,
         "images": [refsign.image_dict(img) for img in poster_set.images],
         **extra,
@@ -456,7 +456,7 @@ def review_view(review: dict) -> dict:
     elif kind == "detect":
         poster_set = PosterSet.from_dict(data["set"])
         view["set"] = {"title": poster_set.title, "designer": poster_set.designer,
-                       "source_label": source_name(poster_set.source), "url": poster_set.url or None}
+                       "source_label": source_name(poster_set.source), "url": safe_http_url(poster_set.url)}
         for slot, image in sorted(data.get("matched", {}).items(), key=lambda kv: _pair_order(kv[0])):
             ref = ImageRef.from_dict(image)
             view["pairs"].append({"slot": slot, "label": image_caption(image),

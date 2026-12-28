@@ -19,7 +19,7 @@ from ..lists import tautulli, tracearr, trakt
 from ..media import mdblist
 from ..posters.sources import fanart, mediux, mediux_account, tmdb, tpdb
 from ..posters.sources.base import SourceError
-from ..util import event
+from ..util import event, safe_http_url, same_origin
 from .common import job_row, start_job
 from .schemas import (Follows, Job, JobStarted, Libraries, LogPage, MediuxAccount, Ok, Overview, PathCheck, Saved, SettingsView,
                       Status, TestBody, TestResult, EnabledBody)
@@ -145,11 +145,16 @@ async def log(level: str = ""):
 
 
 # -- settings -----------------------------------------------------------------------------
-EDITABLE = {key for key in settings.DEFAULTS if key not in settings.INTERNAL} - {"hook_token", "setup_done"}
-URL_KEYS = ("plex_url", "mediux_api", "mediux_site", "tpdb_base", "flaresolverr_url", "base_url", "tmdb_api",
-            "tmdb_image", "fanart_api", "tvmaze_api", "mdblist_api", "trakt_api", "flixpatrol_base",
-            "radarr_url", "radarr_external_url", "sonarr_url", "sonarr_external_url", "tautulli_url",
-            "tracearr_url")
+EDITABLE = {key for key in settings.DEFAULTS if key not in settings.INTERNAL} - {"hook_token", "setup_done"} - settings.FIXED_URLS
+URL_KEYS = ("plex_url", "flaresolverr_url", "base_url", "radarr_url", "radarr_external_url",
+            "sonarr_url", "sonarr_external_url", "tautulli_url", "tracearr_url")
+ORIGIN_SECRETS = {
+    "plex_url": "plex_token",
+    "radarr_url": "radarr_key",
+    "sonarr_url": "sonarr_key",
+    "tautulli_url": "tautulli_key",
+    "tracearr_url": "tracearr_key",
+}
 CHOICES = {
     "naming_movie": ("auto", "poster", "file"),
     "naming_show": ("auto", "poster", "show", "folder"),
@@ -285,9 +290,22 @@ async def save_settings(body: dict):
             value = {k: bool(v) for k, v in (value or {}).items() if k in settings.DISCORD_EVENTS}
         elif key in URL_KEYS:
             value = str(value or "").strip().rstrip("/")
+            if value and not safe_http_url(value):
+                raise HTTPException(400, f"{key} must start with http:// or https://")
+        elif key == "discord_webhook":
+            value = value.strip()
+            if value and not safe_http_url(value):
+                raise HTTPException(400, "discord_webhook must start with http:// or https://")
+            if value and not notify.is_discord_webhook(value):
+                raise HTTPException(400, "discord_webhook must be a Discord webhook URL (https://discord.com/api/webhooks/...)")
         elif key == "franchise_label":
             value = " ".join(value.split())[:40]
         changes[key] = value
+    for url_key, secret_key in ORIGIN_SECRETS.items():
+        if url_key in changes and secret_key not in changes and settings.get(secret_key):
+            old_url = str(settings.get(url_key) or "")
+            if old_url != changes[url_key] and not same_origin(old_url, changes[url_key]):
+                changes[secret_key] = ""
     switched = [name for key, name in services.SWITCHES.items() if key in changes and changes[key] != services.enabled(name)]
     settings.update(changes)
     for name in switched:
@@ -369,6 +387,10 @@ async def sign_out_of_mediux():
     return mediux_account.status()
 
 
+class _TestRefused(Exception):
+    """A connection test was refused before sending any request."""
+
+
 @router.post("/test/{what}", response_model=TestResult)
 async def test_connection(what: str, body: TestBody):
     """Tries what is typed in, else what is stored, also before the service is switched on."""
@@ -378,11 +400,24 @@ async def test_connection(what: str, body: TestBody):
     def address(name: str) -> str:
         return body.extra or settings.get(name)
 
+    def checked_pair(url_key: str, secret_key: str, secret_label: str) -> tuple[str, str]:
+        raw_extra = (body.extra or "").strip()
+        target = raw_extra or str(settings.get(url_key) or "").strip()
+        if target:
+            cleaned = safe_http_url(target)
+            if not cleaned:
+                raise _TestRefused("Address must start with http:// or https://")
+            target = cleaned.rstrip("/")
+        if raw_extra and not body.value and settings.get(secret_key) and not same_origin(settings.get(url_key), target):
+            raise _TestRefused(f"Enter the {secret_label} again to test a different address")
+        return target, value(secret_key)
+
     try:
         if what in ONE_VALUE and not value(ONE_VALUE[what]):
             return {"ok": False, "message": "Nothing entered yet"}
         if what == "plex":
-            info = await Plex(address("plex_url"), value("plex_token")).identity()
+            url, token = checked_pair("plex_url", "plex_token", "token")
+            info = await Plex(url, token).identity()
             return {"ok": True, "message": f"Connected to {info['name']} (Plex {info['version']})"}
         if what == "mediux":
             return {"ok": True, "message": await mediux.test()}
@@ -394,8 +429,11 @@ async def test_connection(what: str, body: TestBody):
         if what == "fanart":
             return {"ok": True, "message": await fanart.test(value("fanart_key"))}
         if what == "flaresolverr":
-            endpoint = value("flaresolverr_url").rstrip("/")
-            async with http.client(timeout=20.0) as client:
+            endpoint = safe_http_url(value("flaresolverr_url"))
+            if not endpoint:
+                return {"ok": False, "message": "Address must start with http:// or https://"}
+            endpoint = endpoint.rstrip("/")
+            async with http.client(timeout=20.0, origin=endpoint) as client:
                 response = await client.get(endpoint + "/")
             data = response.json()
             return {"ok": True, "message": data.get("msg") or f"FlareSolverr {data.get('version', '')} reachable"}
@@ -407,16 +445,23 @@ async def test_connection(what: str, body: TestBody):
             rows = await trakt.get("/movies/trending", {"limit": 1}, client_id=value("trakt_client_id"))
             return {"ok": bool(isinstance(rows, list)), "message": "Trakt client ID is valid"}
         if what in ("radarr", "sonarr"):
-            return {"ok": True, "message": await arr.test(what, url=address(f"{what}_url"), key=value(f"{what}_key"))}
+            url, key = checked_pair(f"{what}_url", f"{what}_key", "API key")
+            return {"ok": True, "message": await arr.test(what, url=url, key=key)}
         if what in ("tautulli", "tracearr"):
             module = tautulli if what == "tautulli" else tracearr
-            return {"ok": True, "message": await module.test(url=address(f"{what}_url"), key=value(f"{what}_key"))}
+            url, key = checked_pair(f"{what}_url", f"{what}_key", "API key")
+            return {"ok": True, "message": await module.test(url=url, key=key)}
         if what == "discord":
+            webhook = safe_http_url(value("discord_webhook"))
+            if not webhook:
+                return {"ok": False, "message": "Address must start with http:// or https://"}
+            if not notify.is_discord_webhook(webhook):
+                return {"ok": False, "message": "Webhook must be a Discord address (https://discord.com/api/webhooks/…)"}
             ok = await notify.send("test", "Programarr is connected", "This is how Programarr messages look.",
-                                   webhook=value("discord_webhook"))
+                                   webhook=webhook)
             return {"ok": ok, "message": "Test message sent" if ok else "Discord rejected the message"}
-    except (SourceError, PlexError, http.FetchError, mdblist.MdblistError, list_runs.SourceError,
-            arr.ArrError) as exc:
+    except (_TestRefused, SourceError, PlexError, http.FetchError, http.RedirectRefused, mdblist.MdblistError,
+            list_runs.SourceError, arr.ArrError) as exc:
         return {"ok": False, "message": str(exc)}
     except Exception as exc:  # noqa: BLE001 - shown next to the button
         return {"ok": False, "message": f"Error: {exc.__class__.__name__}"}

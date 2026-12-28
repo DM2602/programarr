@@ -18,6 +18,7 @@ library**.
 | **IMDb** | Top 250, most popular, public lists and watchlists, advanced searches, keywords |
 | **Letterboxd** | Popular and highest rated films, public lists, and a member's watchlist, recently watched, watched, and liked films |
 | **MDBList** | Your lists and public ones |
+| **Plex Watchlist** | The movies and shows on the Watchlist of your Plex account |
 | **Tautulli**, **Tracearr** | What most people watched on your server, and what was watched most |
 | **TMDB** | Charts |
 | **Trakt** | Charts and lists |
@@ -61,6 +62,24 @@ library**.
 </details>
 
 <details>
+<summary><b>Plex Watchlist</b></summary>
+
+- It is the Watchlist of the account whose token is under **Settings › Plex**, newest title first. Those of friends
+  or other users cannot be read.
+- Plex keeps it online at `discover.provider.plex.tv`. Titles that are not in your library are included, and your
+  server does not have to run. Programarr sends the token only there and to your server, and never changes the
+  Watchlist.
+- To send movies to Radarr and shows to Sonarr, connect it to the filter **Movie or show**. Other entries are left
+  out.
+- If Plex denies access, the token may have expired. Enter a new one of the server's owner.
+- If the list ends early, changes while it is read, or has entries without a type or title, the result counts as
+  incomplete, and **Mirror** removes nothing. An empty Watchlist is a complete one, so **Mirror** then removes
+  everything.
+- Where title and year are not enough, Programarr asks Plex once for the IDs of the title.
+
+</details>
+
+<details>
 <summary><b>Awards</b></summary>
 
 - All 32 events of [Kometa's IMDb-Awards data](https://github.com/Kometa-Team/IMDb-Awards) (MIT), including
@@ -97,8 +116,89 @@ Connect a source to one or more outputs, with filters in between. For example: a
 certain genres, to Radarr and into a Plex collection.
 
 **Filters** look at rating, release, genre, country, language, list position, number of seasons, movie or show,
-and whether a title is in Plex. Filters with rules send a title to the first branch that fits, or to all of
-them. **No match** takes the rest.
+and whether a title is in Plex. Three more look at what Plex knows about the movies in a library, see below. Filters
+with rules send a title to the first branch that fits, or to all of them. **No match** takes the rest.
+
+### Plex movie filter
+
+Sorts the movies of one Plex library by plays, runtime, and date added. Put several in a row to combine
+conditions. For unwatched movies under 90 minutes that you added in the past 30 days, connect a **Plex library**
+to **Unwatched**, then to **Runtime** under 90, then to **Added within the last** 30 days.
+
+| Condition | Matches |
+| --- | --- |
+| **Unwatched**, **Watched** | No finished play, or at least one. A movie that was only started is unwatched. |
+| **Runtime** | From **At least** to just below **Under**: 89:59 is under 90 minutes, 90:00 is not. |
+| **Added within the last** | The date added in Plex is at most that many days ago. |
+| **Last played more than** | The last play, finished or not, is more than that many days ago. **Never played** decides about movies without one. |
+
+- **One movie library**: the titles must come from exactly one **Plex library** with movies, directly or through
+  other filters. Otherwise the editor says what is connected, and the flow does not run.
+- **Plex account**: plays are those of the account whose token is under **Settings › Plex**, not of other users.
+  Every run reads them again. Apart from the values in its history, Programarr does not store them.
+- **Days** are 24 hours each, counted back from the start of the run.
+- **Several copies** of a movie in the library count as one, with the most plays, the latest play, the earliest
+  date added, and the longest runtime of any copy. So it is watched if one copy is. Copies in other libraries are
+  not read.
+
+The page of a run shows the value of each movie, such as `Runtime 89 min 59 s` or `Never played`. If Plex has no
+value, it says so, for example `Runtime unknown`, and the movie goes to **No match**. A movie that could not be
+read, because Plex failed or no longer has it, goes to no branch at all, and the result counts as incomplete.
+
+### Plex metadata filter
+
+Sorts the movies of one Plex library by actor, director, studio, or label. Put several in a row to narrow the
+result: first a director, then a studio, then a label to leave out.
+
+| Match | Takes movies with |
+| --- | --- |
+| **Any of** | at least one of the chosen values |
+| **All of** | every chosen value. A movie has only one studio in Plex, so for studios choose **Any of**. |
+| **None of** | none of the chosen values, as long as Plex knows the field |
+
+- **Search**: the values come from the connected library, see **One movie library** above. Type part of a name, with
+  or without accents. People of the same name are listed with some of their movies. If Plex has the same person
+  twice, choose both.
+- **Cast**: Plex offers mostly the leading cast of each movie. Someone who only has smaller roles can be missing in
+  the list. Everyone you can choose counts in all movies that credit them, also in smaller roles.
+- **Unknown**: a movie without any cast, director, or studio in Plex goes to **No match**, also with **None of**.
+  A movie without labels has none of them.
+- **Labels** need a Plex token that may see them, usually the owner's.
+- **Several copies** of a movie in the library count as one: it has every value that one of the copies has. A
+  collection in this library gets a copy with the most of the chosen ones.
+
+The page of a run shows what matched, such as `Director Jan Novák` or `Not label Kids`. If Plex does not answer for a
+chosen value, no longer has it, or does not apply its filter and lists every movie, movies that depend on it go to no
+branch at all, and the result counts as incomplete. A label that you removed from every movie simply matches none, as
+long as other labels are left.
+
+### Plex file filter
+
+Sorts the movies of one Plex library by the resolution and languages of their files, for example movies with German
+audio and English subtitles on the same version.
+
+| Field | Takes movies with a version |
+| --- | --- |
+| **Resolution** | in one of the chosen resolutions, as Plex names them. SD is everything below 720p. |
+| **Audio language** | with audio in one of the chosen languages |
+| **Subtitle language** | with subtitles in one of the chosen languages |
+
+- **One version** has to meet every field you set. German audio on one version and English subtitles on another do
+  not count. If any version will do, put two filters in a row.
+- **Languages** are those of the tracks in the file. The language a movie was made in is another filter,
+  **Original language**. Choose a language from the list, or type its code or English name. A variant such as `pt-BR`
+  counts as its language. Commentary tracks and forced subtitles count as well.
+- **Unknown**: a track without a language never matches. If no other track does either, the movie goes to **No match**.
+- **Several copies** of a movie in the library count as versions of one movie. Versions that Plex optimized count too.
+  A collection in this library gets the copy with the version that matched.
+- **Requests**: the resolution comes with the list of movies. Only for languages, Programarr asks Plex for the details
+  of the movies, 50 at a time. It keeps them until the files change, for up to 20 hours. Subtitles that you add next
+  to a file can take that long to show up. If an answer has no audio or subtitles at all, Programarr asks again
+  along with a movie that has some, to tell files without them from an answer that leaves them out.
+
+The library works as described under **One movie library** above. The page of a run shows the version that matched,
+such as `Version 2 of 3: 1080p · German audio · English subtitles`, or what each version lacks. If Plex does not
+answer for movies whose languages matter, they go to no branch at all, and the result counts as incomplete.
 
 ## Outputs
 
@@ -116,13 +216,30 @@ them. **No match** takes the rest.
 - By default, the output creates a private static list and keeps using it, also after you rename it. You can
   choose a static list of your own instead.
 - **Append** keeps other titles in the list. **Mirror** removes them, so look at the dry run first. If a source
-  was incomplete, the list stays as it is.
+  or filter was incomplete, the list stays as it is.
 - The description is sent to MDBList, and you get a warning if MDBList does not confirm it. Its
   [public API](https://api.mdblist.com/docs/) names only the title and privacy as editable.
 
 ### Plex collection
 
 See [Collections and Home screen](collections.md).
+
+### Grouped collections
+
+Builds multiple ordinary Plex collections from one **Plex library** (movies) by **director**, **studio**, or
+**decade**.
+
+- **Name pattern** must contain `{group}` (also supports `{list}`, `{month}`, and `{year}`). Optional **Sort title**
+  uses the same placeholders.
+- **Minimum titles** runs before **Max groups** and **Max titles per group**. Eligible groups are ordered by size
+  (largest first), name, and stable ID.
+- Co-directed movies appear in each of their directors' collections. Two directors with identical names stay distinct
+  by ID and are reported as a naming conflict instead of overwriting each other.
+- Dry runs reuse the same planner and write nothing to Plex or the database. Live runs keep stable ownership per flow,
+  node, library, dimension, and group ID — renaming the pattern preserves each collection's Plex key, poster, visibility,
+  sort title, Home placement, and queue entries.
+- Groups that drop below the minimum or outside **Max groups** stay in Plex with a note explaining why. Incomplete
+  upstream or Plex reads freeze all grouped writes. Naming conflicts never adopt or delete unrelated Plex collections.
 
 ## Dry run, live, and schedule
 

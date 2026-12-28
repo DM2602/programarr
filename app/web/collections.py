@@ -3,13 +3,12 @@ from __future__ import annotations
 
 import json
 from datetime import date
+from typing import Literal
 
 from fastapi import APIRouter, HTTPException
 
-from .. import db
-from ..collections import home, posters
-from ..collections import store
-from ..collections import sync
+from .. import db, plex_values
+from ..collections import home, posters, smart, store, sync
 from ..media import store as media_store
 from ..plex import PlexError
 from ..posters import refsign
@@ -27,7 +26,11 @@ from .schemas import (
     Ok,
     OtherCollections,
     PlexLibraries,
+    PlexValues,
     QueuePage,
+    SmartPreviewRequest,
+    SmartPreviewResponse,
+    SmartRuleOptions,
     TokenBody,
     TpdbResults,
 )
@@ -77,6 +80,9 @@ def _brief(row: dict, libraries: dict[str, dict], counts: dict[int, dict]) -> di
         "synced_at": row["synced_at"],
         "error": row["error"],
         "counts": counts.get(row["id"], {"in_plex": 0, "queued": 0, "missing": 0}),
+        "group_dimension": row.get("group_dimension"),
+        "group_name": row.get("group_name"),
+        "group_note": row.get("group_note"),
     }
 
 
@@ -140,6 +146,30 @@ async def delete_other_collections(body: KeysBody):
     if not keys:
         raise HTTPException(400, "Choose at least one collection")
     return start_job("collections_delete", f"Delete {len(keys)} collections in Plex", sync.delete_others, keys)
+
+
+@router.get("/collections/smart/options", response_model=SmartRuleOptions)
+async def smart_rule_options(library: str | None = None):
+    """Enabled movie libraries, genres, sorts, units, and Plex account info for smart rule preview."""
+    return await smart.options(library)
+
+
+@router.post("/collections/smart/preview", response_model=SmartPreviewResponse)
+async def smart_rule_preview(body: SmartPreviewRequest):
+    """Evaluate a validated smart rule in Plex without creating a collection or writing membership."""
+    try:
+        return await smart.preview(
+            body.library_key,
+            body.rule.model_dump(),
+            page=body.page,
+            page_size=body.page_size,
+        )
+    except LookupError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    except smart.SmartRuleError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    except PlexError as exc:
+        raise HTTPException(502, str(exc)) from exc
 
 
 @router.get("/collections/{collection_id}", response_model=CollectionDetail)
@@ -260,3 +290,14 @@ async def plex_libraries():
     rows = db.get().query("SELECT key, title, type FROM libraries WHERE enabled=1 "
                           "ORDER BY CASE type WHEN 'movie' THEN 0 ELSE 1 END, title")
     return {"libraries": rows}
+
+
+@router.get("/plex/values", response_model=PlexValues)
+async def plex_library_values(library: str, kind: Literal["actor", "director", "studio", "label"], q: str = ""):
+    """Actors, directors, studios or labels of a movie library whose name fits, for the flow editor."""
+    if not db.get().one("SELECT key FROM libraries WHERE key=? AND type='movie' AND enabled=1", (library,)):
+        raise HTTPException(404, "Plex movie library not found")
+    try:
+        return await plex_values.search(library, kind, q)
+    except PlexError as exc:
+        raise HTTPException(502, str(exc)) from exc
