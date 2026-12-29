@@ -16,7 +16,7 @@ from ..collections import sync as collection_sync
 from ..lists import exclusions as exclusion_sync
 from ..lists import runs as list_runs
 from ..lists.flixpatrol import SECTIONS
-from ..media import mdblist
+from ..media import mdblist, normalize
 from ..media import store as media_store
 from ..media.tmdb import TmdbError
 from ..plex import MovieState, Plex, PlexError
@@ -280,6 +280,8 @@ async def _read_plex(node_id: str, config: dict, notes: list[str], trace: dict[t
         if media_id:
             copies.setdefault(media_id, []).append(PlexItem(config["library"], row["key"]))
     media_ids = list(copies)
+    excluded_set = normalize.excluded_ids(media_ids)
+    kept_ids = [media_id for media_id in media_ids if media_id not in excluded_set]
     if errors:
         notes.append(f"{name}: {len(errors)} titles without TMDB details ({errors[0]})")
         stats["incomplete"] = f"{len(errors)} titles without TMDB details"
@@ -287,22 +289,29 @@ async def _read_plex(node_id: str, config: dict, notes: list[str], trace: dict[t
         stats["incomplete"] = "library not found"
     elif lib["baseline_at"] is None:
         stats["incomplete"] = "library has not been synced"
-    if ratings and media_ids:
+    if ratings and kept_ids:
         jobs.progress(len(rows), len(rows), "Loading ratings")
         try:
-            await mdblist.refresh_ratings(media_ids)
+            await mdblist.refresh_ratings(kept_ids)
         except mdblist.MdblistError as exc:
             notes.append(f"Ratings: {exc}")
             stats["ratings_error"] = str(exc)
     media = {row["id"]: row for row in database.query_in("SELECT * FROM media_cache WHERE id IN ({marks})", media_ids)}
+    failed = sum(1 for media_id in found if not media_id or media_id not in media)
+    excluded = 0
     titles: dict[int, Title] = {}
     for media_id in media_ids:
-        if media_id in media:
-            titles[media_id] = Title(media_id, media[media_id], None, in_plex=True,
-                                     copies=tuple(sorted(copies[media_id])))
-            trace[(media_id, node_id)] = ("out", "")
+        if media_id not in media:
+            continue
+        if media_id in excluded_set:
+            excluded += 1
+            trace[(media_id, node_id)] = (None, "Excluded")
+            continue
+        titles[media_id] = Title(media_id, media[media_id], None, in_plex=True,
+                                 copies=tuple(sorted(copies[media_id])))
+        trace[(media_id, node_id)] = ("out", "")
     stats.update({"out": {"out": len(titles)}, "entries": {"matched": len(titles), "uncertain": 0,
-                                                         "failed": len(rows) - len(titles), "excluded": 0}})
+                                                         "failed": failed, "excluded": excluded}})
     return titles, stats
 
 
