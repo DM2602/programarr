@@ -509,7 +509,7 @@ async def check_now(library_key: str, collection_id: int) -> dict:
     if found is None:
         raise SourceError("Not linked to a set")
     keys = followers(found)
-    library.scan_files(set(keys))
+    await library.scan_files_async(set(keys))
     totals = {"checked": 1, "applied": 0, "changed": 0, "waiting": 0, "failed": 0}
     message = None
     for index, key in enumerate(keys):
