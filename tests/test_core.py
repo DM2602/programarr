@@ -36,20 +36,33 @@ def test_secret_key_is_private_from_the_first_byte(tmp_path, monkeypatch, before
         key = config.secret_key()
     finally:
         os.umask(previous)
-    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    if os.name == "posix":
+        assert stat.S_IMODE(path.stat().st_mode) == 0o600
     assert key and key == path.read_text() == config.secret_key()
     assert list(tmp_path.glob("secret.key*")) == [path]  # nothing left beside it
 
 
-@pytest.mark.parametrize("image_id", ["", ".", "..", "../secret.key", "a/b.bin", "/etc/hostname", "a\x00b", "outside"])
+@pytest.mark.parametrize("image_id", ["", ".", "..", "../secret.key", "a/b.bin", "/etc/hostname", "a\x00b"])
 def test_upload_path_stays_in_the_uploads_folder(tmp_path, monkeypatch, image_id):
     from app.posters import sources
 
     monkeypatch.setattr(config, "DATA_DIR", tmp_path)
     (tmp_path / "uploads").mkdir()
-    (tmp_path / "uploads" / "outside").symlink_to(tmp_path / "secret.key")
     with pytest.raises(SourceError, match="Not a valid upload"):
         sources.upload_path(image_id)
+
+
+def test_upload_path_rejects_symlink_outside_uploads_folder(tmp_path, monkeypatch):
+    from app.posters import sources
+
+    monkeypatch.setattr(config, "DATA_DIR", tmp_path)
+    (tmp_path / "uploads").mkdir()
+    try:
+        (tmp_path / "uploads" / "outside").symlink_to(tmp_path / "secret.key")
+    except (OSError, NotImplementedError) as exc:
+        pytest.skip(f"Symlink creation unavailable on this platform: {exc}")
+    with pytest.raises(SourceError, match="Not a valid upload"):
+        sources.upload_path("outside")
 
 
 # -- path mapping and names ---------------------------------------------------

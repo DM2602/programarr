@@ -39,6 +39,9 @@ jobs:
       - name: Run the tests
         run: python -m pytest -q
 
+      - name: Check that the OpenAPI schema is current
+        run: python -m app.openapi --check
+
   web:
     name: Web app
     runs-on: ubuntu-latest
