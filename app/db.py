@@ -10,7 +10,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Iterable
 
-SCHEMA_VERSION = 19
+SCHEMA_VERSION = 20
 IN_CHUNK = 500  # values per IN (...) in query_in; SQLite allows 32766 variables (999 before 3.32)
 
 SCHEMA_V1 = """
@@ -493,6 +493,14 @@ CREATE INDEX IF NOT EXISTS items_tvdb ON items(gone, type, tvdb_id);
 CREATE INDEX IF NOT EXISTS items_imdb ON items(gone, type, imdb_id);
 """
 
+SCHEMA_V20 = """
+-- Owned native Plex smart collections (Task 07): stored in collections alongside flow collections
+-- so Home/Recommended placement, schedules, posters and bulk-cleanup protection work uniformly.
+ALTER TABLE collections ADD COLUMN smart INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE collections ADD COLUMN smart_rule TEXT;
+ALTER TABLE collections ADD COLUMN smart_query TEXT;
+"""
+
 
 class Database:
     def __init__(self, path: Path):
@@ -574,6 +582,8 @@ class Database:
                 script += SCHEMA_V18
             if current < 19:
                 script += SCHEMA_V19
+            if current < 20:
+                script += SCHEMA_V20
             # executescript commits on its own, so the whole migration is one script.
             # PRAGMA foreign_keys=OFF must run outside the transaction so DROP TABLE collections
             # during SCHEMA_V17 does not cascade-delete collection_items.

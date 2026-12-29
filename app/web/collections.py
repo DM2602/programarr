@@ -28,9 +28,12 @@ from .schemas import (
     PlexLibraries,
     PlexValues,
     QueuePage,
+    SmartCollectionsPage,
     SmartPreviewRequest,
     SmartPreviewResponse,
     SmartRuleOptions,
+    SmartSaveRequest,
+    SmartSaveResponse,
     TokenBody,
     TpdbResults,
 )
@@ -56,6 +59,8 @@ def _brief(row: dict, libraries: dict[str, dict], counts: dict[int, dict]) -> di
     else:
         flow = db.get().one("SELECT name, dry_run FROM flows WHERE id=?", (row["flow_id"],)) if row["flow_id"] else None
     version = row["poster_applied"] if row["poster"] else row["synced_at"]
+    is_smart = bool(row.get("smart"))
+    smart_rule = db.loads(row.get("smart_rule"), None) if is_smart else None
     return {
         "id": row["id"],
         "title": row["title"] or row["name_template"],
@@ -66,7 +71,7 @@ def _brief(row: dict, libraries: dict[str, dict], counts: dict[int, dict]) -> di
         "flow_id": row["flow_id"] if flow else None,
         "flow_name": flow["name"] if flow else None,
         "in_flow": bool(row["in_flow"] and flow),
-        "live": bool(row["in_flow"] and flow and not flow["dry_run"]),
+        "live": bool(row["plex_key"]) if is_smart else bool(row["in_flow"] and flow and not flow["dry_run"]),
         "sync_mode": row["sync_mode"],
         "item_order": row["item_order"],
         "max_items": row["max_items"] or 0,
@@ -83,6 +88,11 @@ def _brief(row: dict, libraries: dict[str, dict], counts: dict[int, dict]) -> di
         "group_dimension": row.get("group_dimension"),
         "group_name": row.get("group_name"),
         "group_note": row.get("group_note"),
+        "smart": is_smart,
+        "smart_rule": smart_rule,
+        "smart_query": row.get("smart_query") if is_smart else None,
+        "smart_summary": smart.summary_of_row(row) if is_smart else None,
+        "pending_create": bool(row.get("pending_create")) if is_smart else False,
     }
 
 
@@ -172,6 +182,75 @@ async def smart_rule_preview(body: SmartPreviewRequest):
         raise HTTPException(502, str(exc)) from exc
 
 
+@router.get("/collections/smart", response_model=SmartCollectionsPage)
+async def smart_collections():
+    """Owned native Plex smart collections."""
+    libraries, counts = _libraries(), _counts()
+    return {"collections": [_brief(row, libraries, counts) for row in smart.list_saved()]}
+
+
+@router.post("/collections/smart", response_model=SmartSaveResponse)
+async def create_smart_collection(body: SmartSaveRequest):
+    """Explicitly save a validated smart rule as an owned native Plex smart collection."""
+    try:
+        result = await smart.create_saved(body.library_key, body.title, body.rule.model_dump())
+    except LookupError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    except smart.SmartRuleError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    except smart.SmartConflictError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    except smart.SmartUnsupportedError as exc:
+        raise HTTPException(501, str(exc)) from exc
+    except (smart.SmartMismatchError, PlexError) as exc:
+        raise HTTPException(502, str(exc)) from exc
+    libraries, counts = _libraries(), _counts()
+    return {**result, "collection": _brief(result["collection"], libraries, counts)}
+
+
+@router.put("/collections/smart/{collection_id}", response_model=SmartSaveResponse)
+async def update_smart_collection(collection_id: int, body: SmartSaveRequest):
+    """Edit an owned native Plex smart collection in place."""
+    try:
+        result = await smart.update_saved(collection_id, body.library_key, body.title, body.rule.model_dump())
+    except LookupError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    except smart.SmartRuleError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    except smart.SmartConflictError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    except smart.SmartUnsupportedError as exc:
+        raise HTTPException(501, str(exc)) from exc
+    except (smart.SmartMismatchError, PlexError) as exc:
+        raise HTTPException(502, str(exc)) from exc
+    libraries, counts = _libraries(), _counts()
+    return {**result, "collection": _brief(result["collection"], libraries, counts)}
+
+
+@router.get("/collections/smart/{collection_id}/preview", response_model=SmartPreviewResponse)
+async def smart_collection_preview(collection_id: int, page: int = 1, page_size: int = 20):
+    """Read live membership directly from Plex for an owned native smart collection."""
+    try:
+        return await smart.saved_preview(collection_id, page=page, page_size=page_size)
+    except LookupError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    except smart.SmartRuleError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    except (smart.SmartMismatchError, PlexError) as exc:
+        raise HTTPException(502, str(exc)) from exc
+
+
+@router.delete("/collections/smart/{collection_id}", response_model=Ok)
+async def stop_managing_smart_collection(collection_id: int):
+    """Stop managing an owned smart collection while keeping it intact in Plex."""
+    try:
+        return await smart.stop_managing(collection_id)
+    except LookupError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    except PlexError as exc:
+        raise HTTPException(502, str(exc)) from exc
+
+
 @router.get("/collections/{collection_id}", response_model=CollectionDetail)
 async def collection(collection_id: int):
     return _detail(_collection_or_404(collection_id))
@@ -180,7 +259,7 @@ async def collection(collection_id: int):
 @router.put("/collections/{collection_id}", response_model=CollectionDetail)
 async def update_collection(collection_id: int, body: CollectionUpdate):
     """Where Plex shows the collection: Recommended in the library, on the own Home, on friends' Home."""
-    _collection_or_404(collection_id)
+    previous = _collection_or_404(collection_id)
     values = {key: int(value) for key, value in body.model_dump(exclude_none=True).items() if key != "schedule"}
     if body.schedule is not None:
         try:
@@ -196,11 +275,19 @@ async def update_collection(collection_id: int, body: CollectionUpdate):
         values["active_days"] = ",".join(str(day) for day in days) or None
         values["active"] = int(store.active_on(dates, days, date.today()))  # noqa: DTZ011 - the container's day
     if values:
+        rollback = {key: previous.get(key) for key in values}
         store.update(collection_id, values)
         try:
             await sync.apply_visibility(collection_id)
         except PlexError as exc:
-            raise HTTPException(502, f"Saved, but Plex did not take it: {exc}") from exc
+            store.update(collection_id, rollback)
+            status = 501 if exc.status == 501 else 502
+            detail = (
+                f"Plex does not support Home or Recommended controls for this collection: {exc}"
+                if status == 501
+                else f"Saved, but Plex did not take it: {exc}"
+            )
+            raise HTTPException(status, detail) from exc
     return _detail(store.get(collection_id))
 
 

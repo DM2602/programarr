@@ -83,8 +83,12 @@ class FakePlex:
         self.video_filters = {"resolution", "hdr", "dovi"}  # without "dovi": a Plex before 1.41.6
         self.episode_prefix: bool | None = None  # True/False: episodes filtered only with/without "episode."
         self.account = "owner"
+        self.version = "1.42.0"
         self.smart_queries: list[str] = []
         self.omit_total_size = False
+        self.smart_create_mode = "ok"  # ok | unsupported | static_fallback | content_mismatch | drop_create_response
+        self.smart_update_mode = "ok"  # ok | unsupported | content_mismatch
+        self.smart_hub_supported = True
         self._random_seq = 0
         (self.media_root / "movies").mkdir(parents=True, exist_ok=True)
         (self.media_root / "tv").mkdir(parents=True, exist_ok=True)
@@ -259,7 +263,8 @@ class FakePlex:
                 collection["items"].remove(key)
 
     def add_collection(self, section: str, title: str, item_keys: list[str], smart: bool = False,
-                       labels: tuple[str, ...] = (), automatic: bool = False) -> str:
+                       labels: tuple[str, ...] = (), automatic: bool = False,
+                       content: str | None = None, smart_query: str | None = None) -> str:
         """A collection made elsewhere: by Kometa or by hand, or by Plex itself from TMDB's movie collections
         (automatic: a plex://collection/ guid and the poster from TMDB)."""
         key = self._key()
@@ -268,6 +273,7 @@ class FakePlex:
         agent = poster_for(f"tmdb-{title}", "TMDB") if automatic else None
         self.collections[key] = {"ratingKey": key, "section": section, "title": title, "items": list(item_keys),
                                  "smart": smart, "labels": list(labels), "sort": 0, "hub": None,
+                                 "content": content, "smart_query": smart_query,
                                  "agent_poster": agent, "uploads": [], "selected": "agent", "locked": set(),
                                  "poster": agent, "guid": guid, "thumb_ts": int(time.time()),
                                  "updatedAt": int(time.time())}
@@ -347,17 +353,119 @@ class FakePlex:
                  else f"/library/collections/{collection['ratingKey']}/composite/{collection['updatedAt']}")
         if collection.get("remote_thumb") and collection["selected"] == "agent":
             thumb = collection["remote_thumb"]  # Plex only refers to the agent's poster by its address
-        return {
+        count = len(self._eval_smart(collection["section"], collection["smart_query"])) \
+            if collection["smart"] and collection.get("smart_query") else len(collection["items"])
+        data = {
             "Field": [{"name": name, "locked": True} for name in sorted(collection["locked"])],
             "ratingKey": collection["ratingKey"], "key": f"/library/collections/{collection['ratingKey']}/children",
             "guid": collection["guid"],
             "type": "collection", "subtype": section["type"], "title": collection["title"],
-            "librarySectionID": int(collection["section"]), "childCount": str(len(collection["items"])),
+            "librarySectionID": int(collection["section"]), "childCount": str(count),
             "titleSort": collection.get("titleSort") or collection["title"],
             "smart": "1" if collection["smart"] else "0", "thumb": thumb, "updatedAt": collection["updatedAt"],
             "collectionSort": str(collection["sort"]),
             "Label": [{"tag": label} for label in collection["labels"]],
         }
+        if collection["smart"]:
+            data["content"] = collection.get("content") or ""
+        return data
+
+    def _parse_smart_query(self, raw_query: str) -> list[tuple[str, str]]:
+        pairs: list[tuple[str, str]] = []
+        for part in (raw_query or "").split("&"):
+            if not part or "=" not in part:
+                continue
+            k, v = part.split("=", 1)
+            pairs.append((unquote(k), unquote(v)))
+        return pairs
+
+    def _relative_cutoff(self, expr: str, now: float) -> float | None:
+        match = re.fullmatch(r"-(\d+)(mon|[dwmy])", expr)
+        if not match:
+            return None
+        amount = int(match.group(1))
+        # Match Plex's relative date suffixes: m = minutes, mon = months.
+        unit_seconds = {"m": 60, "d": 86400, "w": 7 * 86400, "mon": 30 * 86400, "y": 365 * 86400}[match.group(2)]
+        return now - amount * unit_seconds
+
+    def _norm_genre(self, value: str) -> str:
+        return " ".join(unicodedata.normalize("NFC", value).split()).casefold()
+
+    def _matches_smart(self, item: dict, pairs: list[tuple[str, str]], now: float) -> bool:
+        genres = item.get("tags", {}).get("genre", [])
+        genre_names = {self._norm_genre(self.tags[tag][1]) for tag in genres}
+        genre_ids = set(genres)
+        for k, v in pairs:
+            if k == "genre":
+                if self._norm_genre(v) not in genre_names and v not in genre_ids:
+                    return False
+            elif k == "genre!":
+                if self._norm_genre(v) in genre_names or v in genre_ids:
+                    return False
+            elif k == "unwatched":
+                watched = bool(item.get("viewCount")) and item.get("viewCount") != 0
+                if v == "1" and watched:
+                    return False
+                if v == "0" and not watched:
+                    return False
+            elif k == "addedAt>>":
+                cutoff = self._relative_cutoff(v, now)
+                if cutoff is None or (item.get("addedAt") or 0) < cutoff:
+                    return False
+            elif k == "addedAt<<":
+                cutoff = self._relative_cutoff(v, now)
+                if cutoff is None or (item.get("addedAt") or 0) >= cutoff:
+                    return False
+        return True
+
+    def _sort_smart(self, items: list[dict], sort_value: str) -> list[dict]:
+        if sort_value == "addedAt:desc":
+            return sorted(items, key=lambda i: (-(i.get("addedAt") or 0), i["title"]))
+        if sort_value == "addedAt:asc":
+            return sorted(items, key=lambda i: (i.get("addedAt") or 0, i["title"]))
+        if sort_value == "originallyAvailableAt:desc":
+            return sorted(items, key=lambda i: (-(i.get("year") or 0), i["title"]))
+        if sort_value == "originallyAvailableAt:asc":
+            return sorted(items, key=lambda i: (i.get("year") or 0, i["title"]))
+        if sort_value == "titleSort:asc":
+            return sorted(items, key=lambda i: i["title"].casefold())
+        if sort_value == "titleSort:desc":
+            return sorted(items, key=lambda i: i["title"].casefold(), reverse=True)
+        if sort_value == "rating:desc":
+            return sorted(items, key=lambda i: (-(i.get("rating") or 0), i["title"]))
+        if sort_value == "random":
+            self._random_seq += 1
+            out = list(items)
+            random.Random(self._random_seq).shuffle(out)
+            return out
+        return items
+
+    def _eval_smart(self, section: str, query: str) -> list[dict]:
+        pairs = self._parse_smart_query(query)
+        now = time.time()
+        matched = [
+            i for i in self.items.values()
+            if i["section"] == section and i["type"] == "movie" and self._matches_smart(i, pairs, now)
+        ]
+        sort_val = next((v for k, v in pairs if k == "sort"), None)
+        if sort_val:
+            matched = self._sort_smart(matched, sort_val)
+        limit_val = next((v for k, v in pairs if k == "limit"), None)
+        if limit_val and limit_val.isdigit():
+            matched = matched[:int(limit_val)]
+        return matched
+
+    def _smart_uri_parts(self, uri: str) -> tuple[str, str] | None:
+        match = re.fullmatch(
+            r"server://(?P<machine>[^/]+)/com\.plexapp\.plugins\.library/library/sections/(?P<section>[^/]+)/all\?(?P<query>.+)",
+            uri or "",
+        )
+        if not match or match.group("machine") != "abc123":
+            return None
+        return match.group("section"), match.group("query")
+
+    def _smart_content(self, section: str, query: str) -> str:
+        return f"library:///directory/{quote(f'/library/sections/{section}/all?{query}', safe='')}"
 
     def _uri_keys(self, uri: str) -> list[str] | None:
         match = re.fullmatch(r"server://(?P<machine>[^/]+)/com\.plexapp\.plugins\.library/library/metadata/(?P<keys>[\d,]+)",
@@ -549,7 +657,7 @@ class FakePlex:
 
         @app.get("/")
         async def root():
-            return container(friendlyName="Testserver", version="1.42.0", machineIdentifier="abc123",
+            return container(friendlyName="Testserver", version=plex.version, machineIdentifier="abc123",
                              myPlexUsername=plex.account)
 
         @app.get("/library/sections")
@@ -582,76 +690,6 @@ class FakePlex:
             return all(params[kind] in item.get("tags", {}).get(kind, [])
                        for kind in {"actor", "director", "label"} - plex.ignored if kind in params)
 
-        def _parse_smart_query(raw_query: str) -> list[tuple[str, str]]:
-            pairs: list[tuple[str, str]] = []
-            for part in (raw_query or "").split("&"):
-                if not part or "=" not in part:
-                    continue
-                k, v = part.split("=", 1)
-                pairs.append((unquote(k), unquote(v)))
-            return pairs
-
-        def _relative_cutoff(expr: str, now: float) -> float | None:
-            match = re.fullmatch(r"-(\d+)(mon|[dwmy])", expr)
-            if not match:
-                return None
-            amount = int(match.group(1))
-            # Match Plex's relative date suffixes: m = minutes, mon = months.
-            unit_seconds = {"m": 60, "d": 86400, "w": 7 * 86400, "mon": 30 * 86400, "y": 365 * 86400}[match.group(2)]
-            return now - amount * unit_seconds
-
-        def _norm_genre(value: str) -> str:
-            return " ".join(unicodedata.normalize("NFC", value).split()).casefold()
-
-        def _matches_smart(item: dict, pairs: list[tuple[str, str]], now: float) -> bool:
-            genres = item.get("tags", {}).get("genre", [])
-            genre_names = {_norm_genre(plex.tags[tag][1]) for tag in genres}
-            genre_ids = set(genres)
-            for k, v in pairs:
-                if k == "genre":
-                    if _norm_genre(v) not in genre_names and v not in genre_ids:
-                        return False
-                elif k == "genre!":
-                    if _norm_genre(v) in genre_names or v in genre_ids:
-                        return False
-                elif k == "unwatched":
-                    watched = bool(item.get("viewCount")) and item.get("viewCount") != 0
-                    if v == "1" and watched:
-                        return False
-                    if v == "0" and not watched:
-                        return False
-                elif k == "addedAt>>":
-                    cutoff = _relative_cutoff(v, now)
-                    if cutoff is None or (item.get("addedAt") or 0) < cutoff:
-                        return False
-                elif k == "addedAt<<":
-                    cutoff = _relative_cutoff(v, now)
-                    if cutoff is None or (item.get("addedAt") or 0) >= cutoff:
-                        return False
-            return True
-
-        def _sort_smart(items: list[dict], sort_value: str) -> list[dict]:
-            if sort_value == "addedAt:desc":
-                return sorted(items, key=lambda i: (-(i.get("addedAt") or 0), i["title"]))
-            if sort_value == "addedAt:asc":
-                return sorted(items, key=lambda i: (i.get("addedAt") or 0, i["title"]))
-            if sort_value == "originallyAvailableAt:desc":
-                return sorted(items, key=lambda i: (-(i.get("year") or 0), i["title"]))
-            if sort_value == "originallyAvailableAt:asc":
-                return sorted(items, key=lambda i: (i.get("year") or 0, i["title"]))
-            if sort_value == "titleSort:asc":
-                return sorted(items, key=lambda i: i["title"].casefold())
-            if sort_value == "titleSort:desc":
-                return sorted(items, key=lambda i: i["title"].casefold(), reverse=True)
-            if sort_value == "rating:desc":
-                return sorted(items, key=lambda i: (-(i.get("rating") or 0), i["title"]))
-            if sort_value == "random":
-                plex._random_seq += 1
-                out = list(items)
-                random.Random(plex._random_seq).shuffle(out)
-                return out
-            return items
-
         @app.get("/library/sections/{section}/all")
         async def section_all(section: str, request: Request):
             kind = int(request.query_params.get("type", "0"))
@@ -666,7 +704,7 @@ class FakePlex:
                     plex.by_tag.append(f"{name}={request.query_params[name]}")
                     if name in plex.refused:
                         return Response(status_code=500)
-            smart_pairs = _parse_smart_query(request.url.query)
+            smart_pairs = plex._parse_smart_query(request.url.query)
             smart_keys = {"genre", "genre!", "unwatched", "addedAt>>", "addedAt<<", "sort"}
             active_smart = [(k, v) for k, v in smart_pairs if k in smart_keys]
             if active_smart:
@@ -676,10 +714,10 @@ class FakePlex:
                 matched = [i for i in plex.items.values() if i["section"] == section
                            and i["type"] == "movie" and matches(i["video"], wanted)
                            and tagged(i, request.query_params)
-                           and (not active_smart or _matches_smart(i, active_smart, now))]
+                           and (not active_smart or plex._matches_smart(i, active_smart, now))]
                 sort_val = next((v for k, v in active_smart if k == "sort"), None)
                 if sort_val:
-                    matched = _sort_smart(matched, sort_val)
+                    matched = plex._sort_smart(matched, sort_val)
                 rows = [plex._movie_json(i) for i in matched]
             elif kind == 2:
                 rows = [plex._show_json(i) for i in plex.items.values() if i["section"] == section and i["type"] == "show"]
@@ -777,11 +815,36 @@ class FakePlex:
         async def create_collection(request: Request):
             params = request.query_params
             section = params.get("sectionId", "")
-            keys = plex._uri_keys(params.get("uri", ""))
-            if section not in plex.sections or not keys or not params.get("title") or params.get("smart") != "0":
+            smart_flag = params.get("smart", "")
+            if section not in plex.sections or not params.get("title"):
                 return Response(status_code=400)
             wanted = 1 if plex.sections[section]["type"] == "movie" else 2
             if params.get("type") != str(wanted):
+                return Response(status_code=400)
+            if smart_flag == "1":
+                if plex.smart_create_mode == "unsupported":
+                    return Response(status_code=501)
+                parts = plex._smart_uri_parts(params.get("uri", ""))
+                if parts is None or parts[0] != section:
+                    return Response(status_code=400)
+                _, query = parts
+                if plex.smart_create_mode == "static_fallback":
+                    matched = [item["ratingKey"] for item in plex._eval_smart(section, query)]
+                    key = plex.add_collection(section, params["title"], matched, smart=False)
+                    plex.collection_calls.append(f"create {key}")
+                    return container(size=1, Metadata=[plex._collection_json(plex.collections[key])])
+                stored_query = f"{query}&unwatched=0" if plex.smart_create_mode == "content_mismatch" else query
+                key = plex.add_collection(
+                    section, params["title"], [], smart=True,
+                    content=plex._smart_content(section, stored_query), smart_query=stored_query,
+                )
+                plex.collection_calls.append(f"smart-create {key}")
+                if plex.smart_create_mode == "drop_create_response":
+                    plex.smart_create_mode = "ok"
+                    return Response(status_code=502)
+                return container(size=1, Metadata=[plex._collection_json(plex.collections[key])])
+            keys = plex._uri_keys(params.get("uri", ""))
+            if not keys or smart_flag != "0":
                 return Response(status_code=400)
             key = plex.add_collection(section, params["title"], [k for k in keys if k in plex.items])
             plex.collection_calls.append(f"create {key}")
@@ -792,6 +855,10 @@ class FakePlex:
             collection = plex.collections.get(key)
             if collection is None:
                 return Response(status_code=404)
+            if collection["smart"] and collection.get("smart_query") is not None:
+                matched = plex._eval_smart(collection["section"], collection["smart_query"])
+                rows = [plex._movie_json(item) for item in matched]
+                return container(size=len(rows), Metadata=rows)
             rows = []
             for item_key in collection["items"]:
                 item = plex.items.get(item_key)
@@ -802,9 +869,25 @@ class FakePlex:
         @app.put("/library/collections/{key}/items")
         async def collection_add(key: str, request: Request):
             collection = plex.collections.get(key)
-            keys = plex._uri_keys(request.query_params.get("uri", ""))
-            if collection is None or not keys:
-                return Response(status_code=404 if collection is None else 400)
+            if collection is None:
+                return Response(status_code=404)
+            uri = request.query_params.get("uri", "")
+            if collection["smart"]:
+                if plex.smart_update_mode == "unsupported":
+                    return Response(status_code=501)
+                parts = plex._smart_uri_parts(uri)
+                if parts is None or parts[0] != collection["section"]:
+                    return Response(status_code=400)
+                _, query = parts
+                if plex.smart_update_mode != "content_mismatch":
+                    collection["smart_query"] = query
+                    collection["content"] = plex._smart_content(collection["section"], query)
+                    collection["updatedAt"] += 1
+                plex.collection_calls.append(f"smart-update {key}")
+                return Response(status_code=200)
+            keys = plex._uri_keys(uri)
+            if not keys:
+                return Response(status_code=400)
             for item_key in keys:
                 if item_key in plex.items and item_key not in collection["items"]:
                     collection["items"].append(item_key)
@@ -814,7 +897,11 @@ class FakePlex:
         @app.delete("/library/collections/{key}/items/{item_key}")
         async def collection_remove(key: str, item_key: str):
             collection = plex.collections.get(key)
-            if collection is None or item_key not in collection["items"]:
+            if collection is None:
+                return Response(status_code=404)
+            if collection["smart"]:
+                return Response(status_code=400)
+            if item_key not in collection["items"]:
                 return Response(status_code=404)
             collection["items"].remove(item_key)
             plex.collection_calls.append(f"remove {key} {item_key}")
@@ -825,8 +912,12 @@ class FakePlex:
         @app.put("/library/collections/{key}/items/{item_key}/move")
         async def collection_move(key: str, item_key: str, request: Request):
             collection = plex.collections.get(key)
+            if collection is None:
+                return Response(status_code=404)
+            if collection["smart"]:
+                return Response(status_code=400)
             after = request.query_params.get("after")
-            if collection is None or item_key not in collection["items"] or after and after not in collection["items"]:
+            if item_key not in collection["items"] or after and after not in collection["items"]:
                 return Response(status_code=404)
             collection["items"].remove(item_key)
             collection["items"].insert(collection["items"].index(after) + 1 if after else 0, item_key)
@@ -895,6 +986,8 @@ class FakePlex:
             collection = plex.collections.get(request.query_params.get("metadataItemId", ""))
             if collection is None or collection["section"] != section or collection["hub"] is not None:
                 return Response(status_code=400)
+            if collection["smart"] and not plex.smart_hub_supported:
+                return Response(status_code=501)
             collection["hub"] = hub_flags(request.query_params)
             plex.hub_order[section].append(f"custom.collection.{section}.{collection['ratingKey']}")
             plex.collection_calls.append(f"hub {collection['ratingKey']}")
@@ -921,6 +1014,8 @@ class FakePlex:
             collection = plex.collections.get(key)
             if collection is None or collection["hub"] is None:
                 return Response(status_code=404)
+            if collection["smart"] and not plex.smart_hub_supported:
+                return Response(status_code=501)
             collection["hub"] = hub_flags(request.query_params)
             plex.collection_calls.append(f"hub {key}")
             return Response(status_code=200)
