@@ -138,6 +138,18 @@ async def test_another_set_takes_over(matrix):
     assert franchise_sets.following() == {world.keys["603"]}
 
 
+async def test_a_change_in_the_set_before_is_no_longer_asked_about(matrix):
+    world = matrix
+    await link(world)
+    _, raw = world.mediux._find("collections", world.set)
+    for tmdb_id in ("603", "604"):
+        world.mediux.change_image(raw["posters"][tmdb_id], f"neo-{tmdb_id}-new")
+    assert (await tasks.check_sets())["changed"] == 2 and len(reviews.open_items("set_changed")) == 2
+    other = world.mediux.add_collection_set(str(SERIES), "The Matrix Collection", "trinity", MATRIX[:1])
+    await link(world, other)  # writes one movie, the other one waits
+    assert pending(world) == ["604"] and not reviews.open_items("set_changed")
+
+
 async def test_nothing_is_linked_if_nothing_can_be_written(matrix):
     world = matrix
     await upload(world, "603")

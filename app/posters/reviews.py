@@ -56,6 +56,17 @@ def get(review_id: int) -> dict | None:
     return row
 
 
+def open_for(item_key: str, kind: str, season: int | None = None) -> dict | None:
+    row = db.get().one(
+        "SELECT * FROM reviews WHERE item_key=? AND kind=? AND status='open' "
+        "AND COALESCE(season,-1)=COALESCE(?,-1)",
+        (item_key, kind, season),
+    )
+    if row:
+        row["data"] = db.loads(row["data"], {})
+    return row
+
+
 def open_items(kind: str | None = None) -> list[dict]:
     sql = (
         "SELECT r.*, i.title, i.year, i.type, i.thumb FROM reviews r LEFT JOIN items i ON i.key=r.item_key "

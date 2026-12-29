@@ -49,7 +49,7 @@ def slot_label(item: dict, slot: str) -> str:
 
 
 async def apply(item_key: str, assignments: list[Assignment], origin: str, mode: str,
-                refresh: bool = True, note: str | None = None) -> list[Outcome]:
+                refresh: bool = True, note: str | None = None, *, _locked: bool = False) -> list[Outcome]:
     """Write the images to the media folders, then let Plex re-read the item.
 
     origin: who decided (manual, auto, set, detect, restore); mode is stored on the
@@ -60,11 +60,17 @@ async def apply(item_key: str, assignments: list[Assignment], origin: str, mode:
     if not item:
         return [Outcome(a.slot_id, False, "Title not found") for a in assignments]
     outcomes: list[Outcome] = []
-    async with item_lock(item_key):
+    if _locked:
         mp = library.mapper()
         naming = library.naming()
         for assignment in assignments:
             outcomes.append(await _write_one(item, assignment, origin, mode, mp, naming, note))
+    else:
+        async with item_lock(item_key):
+            mp = library.mapper()
+            naming = library.naming()
+            for assignment in assignments:
+                outcomes.append(await _write_one(item, assignment, origin, mode, mp, naming, note))
     if refresh and any(o.ok for o in outcomes):
         await refresh_in_plex(item, [o.slot_id for o in outcomes if o.ok])
     return outcomes
