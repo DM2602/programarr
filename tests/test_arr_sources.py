@@ -330,6 +330,47 @@ async def test_incomplete_source_preserves_mirror_collection(arr_world, monkeypa
     assert arr_world.plex.find_collection("Complete TV Shows")["items"] == created["items"]
     arr_world.sonarr.down = False
 
+    # Unmapped TVDB ID returning None (no TmdbError) marks a partially unresolved source incomplete.
+    arr_world.sonarr.add_series(999999, "Unknown To TMDB", "unknown-to-tmdb",
+                                episodes=6, files=6, total_episodes=6, status="ended")
+    # Also add another show already in the collection to prove Mirror does not drop resolved/missing items.
+    partial_unresolved = await engine.run(flow_id, dry_run=False)
+    assert partial_unresolved["outcome"] == "partial"
+    partial_detail = store.run_detail(partial_unresolved["run"])
+    partial_src = next(n for n in partial_detail["nodes"] if n["id"] == "src")
+    assert partial_src["entries"]["failed"] == 1
+    assert any("could not be matched on TMDB" in note for note in partial_detail["notes"])
+    assert arr_world.plex.find_collection("Complete TV Shows")["items"] == created["items"]
+
+    # When every selected title is unresolved (0 matched), Mirror still preserves existing items.
+    arr_world.sonarr.tags = [{"id": 9, "label": "unmapped"}]
+    arr_world.sonarr.titles[-1]["tags"] = [9]
+    store.update(flow_id, graph={
+        "nodes": [
+            {"id": "src", "type": "sonarr_library", "config": {
+                "status": ["ended"], "files": "complete", "tags_mode": "has_any", "tags": ["unmapped"],
+            }},
+            {"id": "col", "type": "collection", "config": {"library": "2", "name": "Complete TV Shows", "sync": "mirror"}},
+        ],
+        "edges": [{"source": "src", "port": "out", "target": "col"}],
+    })
+    all_unresolved = await engine.run(flow_id, dry_run=False)
+    assert all_unresolved["outcome"] == "partial"
+    all_detail = store.run_detail(all_unresolved["run"])
+    all_src = next(n for n in all_detail["nodes"] if n["id"] == "src")
+    assert all_src["entries"]["matched"] == 0 and all_src["entries"]["failed"] == 1
+    assert arr_world.plex.find_collection("Complete TV Shows")["items"] == created["items"]
+
+    # Restore filter without the unmapped tag for the TmdbError check.
+    arr_world.sonarr.titles.pop()
+    store.update(flow_id, graph={
+        "nodes": [
+            {"id": "src", "type": "sonarr_library", "config": {"status": ["ended"], "files": "complete"}},
+            {"id": "col", "type": "collection", "config": {"library": "2", "name": "Complete TV Shows", "sync": "mirror"}},
+        ],
+        "edges": [{"source": "src", "port": "out", "target": "col"}],
+    })
+
     # TMDB failure during resolution marks the source incomplete and Mirror removes nothing.
     async def fail_details(*args, **kwargs):
         raise tmdb.TmdbError("TMDB is not responding")

@@ -131,7 +131,8 @@ Radarr or Sonarr.
   per-season statistics, and compares downloaded files against all regular episodes even if some seasons are
   unmonitored.
 - Excluded titles (from **Lists › Exclusions** or Radarr/Sonarr import list exclusions) are skipped. If Radarr,
-  Sonarr, or TMDB fails while reading, the source counts as incomplete and **Mirror** outputs keep existing entries.
+  Sonarr, or TMDB fails while reading, or if any matching title cannot be matched on TMDB, the source counts as
+  incomplete and **Mirror** outputs keep existing entries.
 
 **Filters** look at rating, release, genre, country, language, list position, number of seasons, movie or show,
 and whether a title is in Plex. Three more look at what Plex knows about the movies in a library, see below. Filters

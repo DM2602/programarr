@@ -373,10 +373,6 @@ async def _read_arr(node_id: str, node_type: ArrSource, config: dict, notes: lis
         await asyncio.gather(*tasks, return_exceptions=True)
         raise
 
-    if errors:
-        notes.append(f"{node_type.label}: {len(errors)} titles without TMDB details ({errors[0]})")
-        stats["incomplete"] = f"{len(errors)} titles without TMDB details"
-
     chosen: dict[int, dict] = {}
     excluded = 0
     failed = 0
@@ -409,6 +405,19 @@ async def _read_arr(node_id: str, node_type: ArrSource, config: dict, notes: lis
             trace[(media_id, node_id)] = ("out", f"({node_type.detail(chosen[media_id])})")
         else:
             failed += 1
+    if errors:
+        word = "title" if len(errors) == 1 else "titles"
+        notes.append(f"{node_type.label}: {len(errors)} {word} without TMDB details ({errors[0]})")
+    unresolved = failed - len(errors)
+    if unresolved > 0:
+        word = "title" if unresolved == 1 else "titles"
+        notes.append(f"{node_type.label}: {unresolved} {word} could not be matched on TMDB")
+    if failed > 0:
+        word = "title" if failed == 1 else "titles"
+        if failed == len(errors):
+            stats["incomplete"] = f"{len(errors)} {word} without TMDB details"
+        else:
+            stats["incomplete"] = f"{failed} {word} could not be matched on TMDB"
     stats.update({
         "out": {"out": len(titles)},
         "entries": {"matched": len(titles), "uncertain": 0, "failed": failed, "excluded": excluded},
