@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
+import errno
 import hashlib
 import os
 from collections import Counter
@@ -417,6 +419,8 @@ class _SlotProbe:
     skipped: bool = False
     renamed: bool = False
     rename_event: tuple[str, str, str, str] | None = None
+    place: paths.Place | None = None
+    rename_target: Path | None = None
 
 
 def _place_from_loaded(item: dict, kind: str, season: int | None, mp: paths.PathMapper,
@@ -502,26 +506,50 @@ def _load_scan_targets(keys: list[str], mp: paths.PathMapper) -> list[_ScanTarge
     return targets
 
 
-def _probe_slot(snapshot: dict, place: paths.Place, names: dict) -> _SlotProbe:
-    """Pure filesystem probe safe to execute in worker threads (no SQLite, settings or events)."""
-    path = paths.current(place, names)
-    if path is None:
-        return _SlotProbe(snapshot, path=None)
-    renamed = False
-    rename_event: tuple[str, str, str, str] | None = None
-    if snapshot["kind"] == "season" and snapshot["season"] == 0:
-        new = paths.renamed_specials(path)
-        if new is not None and not new.exists():
-            stamp = imaging.read_stamp_file(path)
-            if stamp and stamp.get("src"):
-                try:
-                    os.rename(path, new)
-                except OSError as exc:
-                    rename_event = ("warning", "files", f"Cannot rename {path.name}: {exc}", snapshot["item_key"])
-                else:
-                    rename_event = ("info", "files", f"Renamed {path.name} to {new.name}", snapshot["item_key"])
-                    path = new
-                    renamed = True
+def _rename_without_overwrite(src: Path, dst: Path) -> bool:
+    """Rename src to dst without overwriting an existing dst. Returns False if dst already exists."""
+    if os.name == "posix":
+        try:
+            os.link(src, dst)
+        except FileExistsError:
+            return False
+        except OSError as exc:
+            if exc.errno not in (
+                errno.EXDEV, errno.EPERM, errno.EACCES, errno.ENOTSUP,
+                errno.EOPNOTSUPP, errno.ENOSYS, errno.EINVAL,
+            ):
+                raise
+            if dst.exists():
+                return False
+            os.rename(src, dst)
+            return True
+        try:
+            os.unlink(src)
+        except FileNotFoundError:
+            pass
+        except OSError:
+            try:
+                os.unlink(dst)
+            except OSError:
+                pass
+            raise
+        return True
+    if dst.exists():
+        return False
+    try:
+        os.rename(src, dst)
+    except FileExistsError:
+        return False
+    return True
+
+
+def _probe_existing_path(
+    snapshot: dict,
+    path: Path,
+    *,
+    renamed: bool = False,
+    rename_event: tuple[str, str, str, str] | None = None,
+) -> _SlotProbe:
     try:
         stat = path.stat()
     except OSError:
@@ -549,6 +577,69 @@ def _probe_slot(snapshot: dict, place: paths.Place, names: dict) -> _SlotProbe:
             )
         stat = post
     return _SlotProbe(snapshot, path=path, skipped=True, renamed=renamed, rename_event=rename_event)
+
+
+def _probe_slot(snapshot: dict, place: paths.Place, names: dict) -> _SlotProbe:
+    """Read-only filesystem probe safe to execute in worker threads (no SQLite, settings, events or renames)."""
+    path = paths.current(place, names)
+    if path is None:
+        return _SlotProbe(snapshot, path=None)
+    if snapshot["kind"] == "season" and snapshot["season"] == 0:
+        new = paths.renamed_specials(path)
+        if new is not None and not new.exists():
+            stamp = imaging.read_stamp_file(path)
+            if stamp and stamp.get("src"):
+                return _SlotProbe(snapshot, path=path, place=place, rename_target=new)
+    return _probe_existing_path(snapshot, path)
+
+
+def _rename_and_probe_specials(snapshot: dict, place: paths.Place, names: dict) -> _SlotProbe:
+    """Rename legacy stamped Season00.jpg without clobbering a concurrent target, then probe the result."""
+    path = paths.current(place, names)
+    if path is None:
+        return _SlotProbe(snapshot, path=None)
+    renamed = False
+    rename_event: tuple[str, str, str, str] | None = None
+    new = paths.renamed_specials(path)
+    if new is not None and not new.exists():
+        stamp = imaging.read_stamp_file(path)
+        if stamp and stamp.get("src"):
+            try:
+                did_rename = _rename_without_overwrite(path, new)
+            except OSError as exc:
+                rename_event = ("warning", "files", f"Cannot rename {path.name}: {exc}", snapshot["item_key"])
+            else:
+                if did_rename:
+                    rename_event = ("info", "files", f"Renamed {path.name} to {new.name}", snapshot["item_key"])
+                    path = new
+                    renamed = True
+                else:
+                    path = paths.current(place, names)
+                    if path is None:
+                        return _SlotProbe(snapshot, path=None)
+    return _probe_existing_path(snapshot, path, renamed=renamed, rename_event=rename_event)
+
+
+async def _finish_specials_rename_async(
+    probe: _SlotProbe,
+    names: dict,
+    notes: dict | None,
+    *,
+    _locked: bool = False,
+) -> None:
+    """Serialize legacy specials rename with per-title poster writes before touching the filesystem."""
+    from . import apply
+
+    assert probe.place is not None
+    guard = contextlib.nullcontext() if _locked else apply.item_lock(probe.snapshot["item_key"])
+    async with guard:
+        current = db.get().one("SELECT * FROM slots WHERE id=?", (probe.snapshot["id"],))
+        if current is None:
+            return
+        if any(current.get(field_name) != probe.snapshot.get(field_name) for field_name in _SLOT_GUARD_FIELDS):
+            return
+        final_probe = await asyncio.to_thread(_rename_and_probe_specials, dict(current), probe.place, names)
+        _apply_slot_probe(final_probe, notes)
 
 
 def _probe_item(target: _ScanTarget, names: dict) -> list[_SlotProbe]:
@@ -618,6 +709,8 @@ def scan_item(item_key: str, mp: paths.PathMapper | None = None, notes: dict | N
     names = naming()
     for target in _load_scan_targets([item_key], mp):
         for probe in _probe_item(target, names):
+            if probe.rename_target is not None and probe.place is not None:
+                probe = _rename_and_probe_specials(probe.snapshot, probe.place, names)
             _apply_slot_probe(probe, notes)
 
 
@@ -692,6 +785,8 @@ def scan_files(item_keys: set[str] | None = None, notes: dict | None = None) -> 
     for start in range(0, len(keys), SCAN_BATCH_SIZE):
         for target in _load_scan_targets(keys[start : start + SCAN_BATCH_SIZE], mp):
             for probe in _probe_item(target, names):
+                if probe.rename_target is not None and probe.place is not None:
+                    probe = _rename_and_probe_specials(probe.snapshot, probe.place, names)
                 _apply_slot_probe(probe, notes)
     return len(keys)
 
@@ -701,6 +796,7 @@ async def scan_files_async(
     notes: dict | None = None,
     *,
     progress_message: str | None = None,
+    _locked: bool = False,
 ) -> int:
     """Scan poster folders in bounded worker threads while keeping SQLite on the event loop."""
     database = db.get()
@@ -742,7 +838,10 @@ async def scan_files_async(
                 for task in done:
                     probes = task.result()
                     for probe in probes:
-                        _apply_slot_probe(probe, notes)
+                        if probe.rename_target is not None:
+                            await _finish_specials_rename_async(probe, names, notes, _locked=_locked)
+                        else:
+                            _apply_slot_probe(probe, notes)
                     scanned += 1
                     _report()
                 _fill()
