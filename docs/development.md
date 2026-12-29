@@ -4,7 +4,7 @@
 
 The Docker build uses Python 3.13 and Node.js 22. Run all commands from the root of the repository unless noted.
 
-[Run a checkout](#run-a-checkout) · [Tests](#tests) · [Demo and web app](#demo-and-web-app) · [API types](#api-types) · [Releases](#releases)
+[Run a checkout](#run-a-checkout) · [Tests](#tests) · [Pinned images](#pinned-images) · [Demo and web app](#demo-and-web-app) · [API types](#api-types) · [Releases](#releases)
 
 ## Run a checkout
 
@@ -30,8 +30,16 @@ python tests/e2e/run_e2e.py
 
 The build goes to `app/web/dist`, which FastAPI serves.
 
-On every pull request, the **Checks** workflow in GitHub Actions runs the Python tests, checks that the generated
-TypeScript types are current, and builds the web app. The browser test runs only locally.
+On every pull request and every push to `main`, the **Checks** workflow in GitHub Actions runs the Python tests, checks
+that the generated TypeScript types are current, builds the web app, and fails on a known high or critical vulnerability
+in the packages the web app ships (`npm audit --omit=dev`). The browser test runs only locally.
+
+## Pinned images
+
+`Dockerfile` pins both base images by digest and `docker-compose.yml` pins FlareSolverr to a release.
+[Dependabot](../.github/dependabot.yml) proposes newer ones each week; Python stays on 3.13 and Node.js on 22 until
+changed by hand. Merge these pull requests: a pinned image gets no security updates by itself. **Checks** does not build
+the image, so run `docker build .` for a change to `Dockerfile`.
 
 ## Demo and web app
 

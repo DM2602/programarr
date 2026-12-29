@@ -60,6 +60,17 @@ async def test_create_rename_mirror_and_preview(lists):
     assert 20 in api.static
 
 
+@pytest.mark.parametrize("node_id", ['my "list"', "back\\slash"])
+async def test_dashboard_leaves_out_other_outputs_whatever_the_node_is_called(lists, node_id):
+    """Node ids come from the client: a quote or backslash must not break the lookup of the node's type."""
+    graph_ = output(name="Popular")
+    graph_["nodes"][1]["id"] = graph_["edges"][0]["target"] = node_id
+    flow = store.create("MDBList", graph_)
+    store.update(flow, dry_run=False)
+    assert (await engine.run(flow))["mdblist"]["added"] == 3
+    assert store.recent_adds() == []
+
+
 async def test_existing_static_list_and_rejected_writes(lists):
     api = lists.mdblist
     api.static[42] = {"id": 42, "name": "My list", "dynamic": False}

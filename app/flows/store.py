@@ -402,7 +402,9 @@ def recent_adds(limit: int = 16) -> list[dict]:
         "COALESCE(r.finished_at, r.started_at) AS at FROM flow_trace t "
         "JOIN flow_runs r ON r.id=t.run_id JOIN flows f ON f.id=r.flow_id "
         "WHERE t.port='added' AND r.dry_run=0 "
-        "AND COALESCE(json_extract(r.stats, '$.nodes.\"' || t.node_id || '\".type'), '') NOT IN (?, ?, ?) "
+        # Node ids come from the client, so they are compared as keys and never built into a JSON path.
+        "AND COALESCE((SELECT json_extract(node.value, '$.type') FROM json_each(r.stats, '$.nodes') AS node "
+        "WHERE node.key=t.node_id), '') NOT IN (?, ?, ?) "
         "ORDER BY r.id DESC, t.rowid DESC LIMIT ?",
         (collection_store.NODE_TYPE, collection_store.GROUPED_NODE_TYPE, MdblistOutput.key, limit * 3))
     seen: set[int] = set()

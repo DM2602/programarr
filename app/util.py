@@ -161,13 +161,14 @@ def safe_http_url(url: str | None) -> str | None:
         parts = urlsplit(text)
         _ = parts.port
         parsed = httpx.URL(text)
+        host = parsed.host  # decoded only here: a broken international name (xn--…) fails now
     except (ValueError, httpx.InvalidURL):
         return None
     if "\\" in parts.netloc:
         return None
     if parts.scheme.lower() not in ("http", "https") or not parts.hostname:
         return None
-    if parsed.scheme not in ("http", "https") or not parsed.host:
+    if parsed.scheme not in ("http", "https") or not host:
         return None
     return text
 

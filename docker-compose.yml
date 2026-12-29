@@ -23,7 +23,7 @@ services:
       - ${MEDIA_PATH:-/mnt/media}:/media
 
   flaresolverr:
-    image: ghcr.io/flaresolverr/flaresolverr:latest
+    image: ghcr.io/flaresolverr/flaresolverr:v3.5.2
     container_name: programarr-flaresolverr
     restart: unless-stopped
     profiles: ["solver"]

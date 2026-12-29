@@ -2,12 +2,15 @@ name: Checks
 
 on:
   pull_request:
+  push:
+    branches: [main]
 
 permissions:
   contents: read
 
+# A newer push replaces the run of a pull request. Each commit on main has its own group, so all are checked.
 concurrency:
-  group: checks-${{ github.ref }}
+  group: checks-${{ github.event_name == 'push' && github.sha || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -62,3 +65,7 @@ jobs:
 
       - name: Type check and build
         run: npm run build
+
+      # Only the packages that end up in the web app; the build tools are not shipped.
+      - name: Check the shipped packages for known vulnerabilities
+        run: npm audit --omit=dev --audit-level=high

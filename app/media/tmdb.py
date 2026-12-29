@@ -56,7 +56,7 @@ async def get(path: str, params: dict | None = None) -> dict | None:
                 except http.RedirectRefused as exc:
                     raise TmdbError(f"TMDB {exc}") from exc
             if response.status_code == 429 and attempt < 2:
-                await asyncio.sleep(min(10.0, float(response.headers.get("retry-after") or 2)))
+                await asyncio.sleep(http.retry_after(response.headers.get("retry-after"), default=2.0))
                 continue
             break
     if response.status_code == 404:
@@ -65,7 +65,13 @@ async def get(path: str, params: dict | None = None) -> dict | None:
         raise TmdbError("TMDB rejects the key")
     if response.status_code >= 400:
         raise TmdbError(f"TMDB returned {response.status_code}")
-    return response.json()
+    try:
+        data = response.json()
+    except ValueError as exc:
+        raise TmdbError("TMDB sent no JSON") from exc
+    if not isinstance(data, dict):
+        raise TmdbError("TMDB sent unexpected data")
+    return data
 
 
 def year_of(date: str | None) -> int | None:

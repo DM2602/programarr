@@ -18,6 +18,8 @@ from .. import cache, http, settings
 from .base import Adapter, Fetched, Field, RawEntry, SourceError
 
 TTL = 86400  # the data is collected once a day
+MAX_BYTES = 10 * 1024 * 1024  # one event's file
+UNEXPECTED = "IMDb awards: unexpected data"
 
 # key: (name, IMDb event, the name Kometa gives a ceremony's collection, e.g. «Oscars Winners 2026»)
 EVENTS = {
@@ -124,11 +126,28 @@ def _base() -> str:
     return str(settings.get("awards_url") or "").rstrip("/")
 
 
+def _mapping(value: object) -> dict:
+    """One level of the data; it may be left empty."""
+    if value and not isinstance(value, dict):
+        raise SourceError(UNEXPECTED)
+    return value or {}
+
+
 def _parse(text: str) -> dict:
     loader = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
-    data = yaml.load(text, Loader=loader)  # a safe loader: plain data only
+    try:
+        data = yaml.load(text, Loader=loader)  # a safe loader: plain data only
+    except (yaml.YAMLError, ValueError, RecursionError) as exc:  # ValueError: a date that does not exist, say
+        raise SourceError(UNEXPECTED) from exc
     if not isinstance(data, dict):
-        raise SourceError("IMDb awards: unexpected data")
+        raise SourceError(UNEXPECTED)
+    # Checked here, as a whole: a source must fail rather than return a part of its titles.
+    for ceremony in data.values():
+        for categories in _mapping(ceremony).values():
+            for people in _mapping(categories).values():
+                for side in ("nominee", "winner"):
+                    if not isinstance(_mapping(people).get(side) or [], list):
+                        raise SourceError(UNEXPECTED)
     return {str(year): ceremony or {} for year, ceremony in data.items()}
 
 
@@ -143,12 +162,14 @@ async def event_data(event_id: str) -> dict:
         url = f"{_base()}/events/{event_id}.yml"
         try:
             async with http.client(timeout=60.0) as client:
-                response = await client.get(url)
+                status, _, body = await http.download(client, url, limit=MAX_BYTES)
         except httpx.HTTPError as exc:
             raise SourceError("IMDb awards is not responding") from exc
-        if response.status_code >= 400:
-            raise SourceError(f"IMDb awards returned {response.status_code}")
-        data = await asyncio.to_thread(_parse, response.text)
+        except http.FetchError as exc:
+            raise SourceError(f"IMDb awards: {exc}") from exc
+        if status >= 400:
+            raise SourceError(f"IMDb awards returned {status}")
+        data = await asyncio.to_thread(_parse, body.decode("utf-8", errors="replace"))
         cache.put(f"awards:{event_id}", data, TTL)
     _parsed[event_id] = (now, data)
     return data

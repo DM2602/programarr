@@ -35,7 +35,13 @@ async def _get(path: str, params: dict | None = None, key: str | None = None) ->
         raise SourceError("TMDB rejects the key")
     if response.status_code >= 400:
         raise SourceError(f"TMDB returned {response.status_code}")
-    return response.json()
+    try:
+        data = response.json()
+    except ValueError as exc:
+        raise SourceError("TMDB sent no JSON") from exc
+    if not isinstance(data, dict):
+        raise SourceError("TMDB sent unexpected data")
+    return data
 
 
 async def test(key: str | None = None) -> str:

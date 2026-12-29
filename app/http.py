@@ -2,8 +2,12 @@
 from __future__ import annotations
 
 import asyncio
+import email.utils
 import ipaddress
+import math
 import socket
+import time
+from itertools import zip_longest
 from urllib.parse import urljoin, urlsplit
 
 import httpcore
@@ -17,6 +21,7 @@ BROWSER_UA = (
     "Chrome/131.0.0.0 Safari/537.36"
 )
 MAX_IMAGE_BYTES = 40 * 1024 * 1024
+MIN_CONNECT = 5.0  # seconds one address gets, when a name has several
 
 _transport: httpx.AsyncBaseTransport | None = None
 
@@ -92,6 +97,21 @@ def client(
     )
 
 
+def retry_after(value: object, default: float, cap: float = 10.0) -> float:
+    """Seconds to wait as a server asks (a Retry-After header or field: a number or an HTTP date), at most
+    `cap`; `default` when it says nothing usable."""
+    try:
+        seconds = float(value)
+    except (TypeError, ValueError, OverflowError):
+        try:
+            seconds = email.utils.parsedate_to_datetime(str(value)).timestamp() - time.time()
+        except (TypeError, ValueError, OverflowError):
+            return default
+    if not math.isfinite(seconds):
+        return default
+    return min(max(seconds, 0.0), cap)
+
+
 async def download(client: httpx.AsyncClient, url: str, limit: int = MAX_IMAGE_BYTES,
                    **kwargs) -> tuple[int, httpx.Headers, bytes]:
     """GET with at most `limit` bytes of body (FetchError beyond): status, headers and body."""
@@ -124,20 +144,26 @@ def _is_private(address: str) -> bool:
 
 
 PRIVATE_ADDRESS = "The address points into your own network. Allow private addresses under Settings › Sources."
+BAD_ADDRESS = "Not a valid address"
 
 
-async def _public_address(host: str, port: int) -> str:
-    """The address to connect to; every address the name has must be public."""
+async def _public_addresses(host: str, port: int) -> list[str]:
+    """The addresses to try, IPv4 and IPv6 in turn; every address the name has must be public."""
+    unresolved = f"Cannot resolve address: {host}"
     try:
         infos = await asyncio.to_thread(socket.getaddrinfo, host, port, 0, socket.SOCK_STREAM)
-    except socket.gaierror as exc:
-        raise FetchError(f"Cannot resolve address: {host}") from exc
-    addresses = [info[4][0] for info in infos]
+        addresses = list(dict.fromkeys(info[4][0] for info in infos))
+        private = any(_is_private(address) for address in addresses)
+    except (socket.gaierror, ValueError) as exc:  # ValueError: a part of the name over 63 characters, say
+        raise FetchError(unresolved) from exc
     if not addresses:
-        raise FetchError(f"Cannot resolve address: {host}")
-    if any(_is_private(address) for address in addresses):
+        raise FetchError(unresolved)
+    if private:
         raise FetchError(PRIVATE_ADDRESS)
-    return addresses[0]
+    # The other kind comes second: a network without IPv6 then loses one try, not every IPv6 address first.
+    same = [address for address in addresses if (":" in address) == (":" in addresses[0])]
+    other = [address for address in addresses if address not in same]
+    return [address for pair in zip_longest(same, other) for address in pair if address]
 
 
 class _PublicNetwork(httpcore.AsyncNetworkBackend):
@@ -148,9 +174,20 @@ class _PublicNetwork(httpcore.AsyncNetworkBackend):
         self._backend = httpcore.AnyIOBackend()
 
     async def connect_tcp(self, host, port, timeout=None, local_address=None, socket_options=None):
-        address = await _public_address(host, port)
-        return await self._backend.connect_tcp(address, port, timeout=timeout, local_address=local_address,
-                                               socket_options=socket_options)
+        addresses = await _public_addresses(host, port)
+        deadline = None if timeout is None else time.monotonic() + timeout
+        for index, address in enumerate(addresses):
+            left = len(addresses) - index
+            share = None
+            if deadline is not None:  # all tries together stay within the one timeout
+                remaining = max(deadline - time.monotonic(), 0.0)
+                share = max(remaining / left, min(remaining, MIN_CONNECT))
+            try:
+                return await self._backend.connect_tcp(address, port, timeout=share, local_address=local_address,
+                                                       socket_options=socket_options)
+            except (httpcore.ConnectError, httpcore.ConnectTimeout):
+                if left == 1:
+                    raise
 
     async def connect_unix_socket(self, path, timeout=None, socket_options=None):
         raise FetchError("Only http and https addresses are allowed")
@@ -177,10 +214,14 @@ async def fetch_public(url: str, allow_private: bool = False, max_redirects: int
     async with client(timeout=40.0, follow_redirects=False, headers=request_headers,
                       transport=_public_transport() if guarded else None) as http:
         for _ in range(max_redirects + 1):
-            parts = urlsplit(current)
+            try:
+                parts = urlsplit(current)
+                port = parts.port or (443 if parts.scheme == "https" else 80)
+                _ = httpx.URL(current).host  # decoded only here: a broken international name (xn--…)
+            except (ValueError, httpx.InvalidURL) as exc:
+                raise FetchError(BAD_ADDRESS) from exc
             if parts.scheme not in ("http", "https") or not parts.hostname:
                 raise FetchError("Only http and https addresses are allowed")
-            port = parts.port or (443 if parts.scheme == "https" else 80)
             if guarded and port not in (80, 443):
                 raise FetchError("Only the standard ports 80 and 443 are allowed")
             try:
@@ -189,7 +230,10 @@ async def fetch_public(url: str, allow_private: bool = False, max_redirects: int
                         location = response.headers.get("location")
                         if not location:
                             raise FetchError("Redirect without a target")
-                        current = urljoin(current, location)
+                        try:
+                            current = urljoin(current, location)
+                        except ValueError as exc:
+                            raise FetchError(BAD_ADDRESS) from exc
                         continue
                     if response.status_code >= 400:
                         raise FetchError(f"Server returned {response.status_code}", status=response.status_code)
@@ -197,4 +241,6 @@ async def fetch_public(url: str, allow_private: bool = False, max_redirects: int
                     return data, response.headers.get("content-type", "")
             except httpx.HTTPError as exc:
                 raise FetchError(f"Cannot load image: {exc.__class__.__name__}") from exc
+            except ValueError as exc:  # httpx reads a redirect's target itself, also a broken one
+                raise FetchError(BAD_ADDRESS) from exc
     raise FetchError("Too many redirects")
