@@ -27,34 +27,10 @@ HISTORY_PAGE = 60
 @router.get("/library", response_model=LibraryPage)
 async def library_page(type: str = "", status: str = "all", q: str = "", library_key: str = "",  # noqa: A002
                        sort: str = "title", page: int = 1, seasons: bool = False, show_status: str = ""):
-    sql = views.LIBRARY_SQL
-    params: list = []
-    if type in ("movie", "show"):
-        sql += " AND i.type=?"
-        params.append(type)
-    if type == "show":
-        if show_status in ("ended", "running"):
-            sql += " AND i.show_status=?"
-            params.append(show_status)
-        elif show_status == "unknown":
-            sql += " AND COALESCE(i.show_status, '') NOT IN ('ended','running')"
-    if library_key:
-        sql += " AND i.library_key=?"
-        params.append(library_key)
-    sql += views.STATUS_FILTERS.get(status, views.STATUS_FILTERS["all"])[1]
-    if sort == "added":
-        sql += " ORDER BY i.added_at DESC"
-    rows = db.get().query(sql, params)
-    if q.strip():
-        needle = fold(q.strip())
-        rows = [r for r in rows if needle in fold(r["title"]) or needle in fold(r.get("search_title"))
-                or needle in fold(r.get("original_title"))]
-    if sort != "added":
-        rows.sort(key=lambda r: fold(r.get("sort_title") or r["title"]))
-    total = len(rows)
-    pages = max(1, math.ceil(total / PAGE_SIZE))
-    page = min(max(1, page), pages)
-    cards = [views.card_view(row) for row in rows[(page - 1) * PAGE_SIZE: page * PAGE_SIZE]]
+    cards, total, page, pages = views.library_page_rows(
+        type=type, status=status, q=q, library_key=library_key, sort=sort, page=page,
+        show_status=show_status, page_size=PAGE_SIZE,
+    )
     if type == "show" and seasons:
         views.add_season_posters(cards)
     any_items = db.get().scalar("SELECT 1 FROM items WHERE gone=0 LIMIT 1", (), 0)

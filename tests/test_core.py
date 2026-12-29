@@ -329,7 +329,7 @@ def test_scheduler_due(world):
 
 def test_fresh_database_and_backup_before_upgrade(tmp_path, monkeypatch):
     database = db.Database(tmp_path / "programarr.db")
-    assert database.scalar("PRAGMA user_version") == db.SCHEMA_VERSION == 18
+    assert database.scalar("PRAGMA user_version") == db.SCHEMA_VERSION == 19
     database.close()
     # A file from version 1: copied before the migration, data kept, the list and flow tables added.
     path = tmp_path / "old.db"
@@ -480,7 +480,7 @@ def test_fresh_database_and_backup_before_upgrade(tmp_path, monkeypatch):
 
     database = db.init(path)
     settings.reset_cache()
-    assert database.scalar("PRAGMA user_version") == db.SCHEMA_VERSION == 18
+    assert database.scalar("PRAGMA user_version") == db.SCHEMA_VERSION == 19
     assert (tmp_path / "programarr-pre-v15.db").exists()
     for key in settings.FIXED_URLS:
         assert settings.get(key) == settings.DEFAULTS[key]
@@ -535,6 +535,24 @@ def test_fresh_database_and_backup_before_upgrade(tmp_path, monkeypatch):
     assert database.scalar("SELECT set_key FROM bindings") == "collection:500"
     assert database.scalar("SELECT COUNT(*) FROM franchise_sets") == 0
     assert (tmp_path / "programarr-pre-v17.db").exists()
+    database.close()
+    # A file from version 18: copied before the migration, data kept, PERF-01 composite indexes added.
+    path_v18 = tmp_path / "v18.db"
+    conn = sqlite3.connect(path_v18)
+    conn.executescript("".join(getattr(db, f"SCHEMA_V{n}") for n in range(1, 19)) + "\nPRAGMA user_version=18;")
+    conn.execute("INSERT INTO items (key, library_key, type, title, tmdb_id, gone) VALUES ('42', '1', 'movie', 'Kept', '555', 0)")
+    conn.execute("INSERT INTO history (at, item_key, slot_id, action) VALUES (1, '42', 'm:42', 'write')")
+    conn.execute("INSERT INTO reviews (item_key, kind, status) VALUES ('42', 'new_item', 'open')")
+    conn.commit()
+    conn.close()
+    database = db.Database(path_v18)
+    assert database.scalar("PRAGMA user_version") == db.SCHEMA_VERSION == 19
+    assert database.scalar("SELECT title FROM items WHERE key='42'") == "Kept"
+    assert database.scalar("SELECT action FROM history WHERE slot_id='m:42'") == "write"
+    assert database.scalar("SELECT status FROM reviews WHERE item_key='42'") == "open"
+    assert (tmp_path / "programarr-pre-v18.db").exists()
+    indexes = {row["name"] for row in database.query("SELECT name FROM sqlite_master WHERE type='index'")}
+    assert {"history_slot_id", "reviews_item_status", "items_tmdb", "items_tvdb", "items_imdb"} <= indexes
     database.close()
     monkeypatch.setattr(db, "SCHEMA_VERSION", 1)
     with pytest.raises(RuntimeError, match="newer Programarr"):
