@@ -78,8 +78,8 @@ export const OUTCOME_TONES: Record<string, Tone> = {
 };
 
 export function NodeIcon({ type, category, className = "h-4 w-4" }: { type: string; category: string; className?: string }) {
-  if (type === "radarr") return <BrandIcon icon={siRadarr} className={className} />;
-  if (type === "sonarr") return <BrandIcon icon={siSonarr} className={className} />;
+  if (type === "radarr" || type === "radarr_library") return <BrandIcon icon={siRadarr} className={className} />;
+  if (type === "sonarr" || type === "sonarr_library") return <BrandIcon icon={siSonarr} className={className} />;
   if (type === "plex_library" || type === "plex_watchlist") return <BrandIcon icon={siPlex} className={className} />;
   if (type === "awards") return <TrophyIcon className={`${className} shrink-0 text-amber-300`} aria-hidden="true" />;
   if (type === COLLECTION_TYPE || type === GROUPED_TYPE) return <RectangleStackIcon className={`${className} shrink-0 text-amber-400`} aria-hidden="true" />;

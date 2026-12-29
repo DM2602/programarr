@@ -186,6 +186,84 @@ async def test_written_posters_are_backed_up_by_id(world):
     assert outcomes[0].ok and backup.stats()["files"] == 1
 
 
+async def test_backup_restore_and_removal_are_separate_for_each_edition(world):
+    first = world.plex.add_movie("Dune", 2021, "438631", folder="Standard")
+    second = world.plex.add_movie("Dune", 2021, "438631", folder="Extended")
+    await world.enable_libraries()
+    await library.sync()
+    for key, name in ((first, "Standard"), (second, "Extended")):
+        await apply.apply(key, [Assignment(f"m:{key}", upload_ref("movie", name=name))], "manual", "manual")
+    assert backup.find(item(first), "movie", None) != backup.find(item(second), "movie", None)
+    assert (await backup.run())["saved"] == 0
+    standard = world.media / "movies" / "Standard" / "poster.jpg"
+    extended = world.media / "movies" / "Extended" / "poster.jpg"
+    standard.unlink()
+    library.scan_item(first)
+    assert await backup.restore(first) == [f"m:{first}"]
+    assert imaging.strip_stamp(standard.read_bytes()) == poster_for("Standard", "UP")
+    await apply.remove_file(first, f"m:{first}")
+    assert backup.find(item(first), "movie", None) is None
+    extended.unlink()
+    library.scan_item(second)
+    assert await backup.restore(second) == [f"m:{second}"]
+    assert imaging.strip_stamp(extended.read_bytes()) == poster_for("Extended", "UP")
+
+
+async def test_legacy_backup_needs_an_unambiguous_edition(world):
+    first = world.plex.add_movie("Dune", 2021, "438631")
+    await world.enable_libraries()
+    await library.sync()
+    folder = backup.title_dir(item(first))
+    folder.mkdir(parents=True)
+    legacy = folder / "poster-123456789abc.jpg"
+    legacy.write_bytes(poster_for("legacy"))
+    assert backup.find(item(first), "movie", None) == legacy
+    second = world.plex.add_movie("Dune", 2021, "438631", folder="Extended")
+    await library.sync()
+    assert not await backup.restore(second)
+    assert backup.drop(item(second), "movie", None) == 0 and legacy.exists()
+    assert backup.find(item(first), "movie", None) is None
+
+
+async def test_edition_readded_with_new_key_keeps_its_own_folder_backup(world):
+    first = world.plex.add_movie("Dune", 2021, "438631", folder="Theatrical")
+    other = world.plex.add_movie("Dune", 2021, "438631", folder="Extended")
+    for folder in ("Theatrical", "Extended"):
+        (world.media / "movies" / folder / "poster.jpg").write_bytes(poster_for(folder))
+    await world.enable_libraries()
+    await library.sync()
+    assert (await backup.run())["saved"] == 2
+    world.plex.remove_item(first)
+    path = world.media / "movies" / "Theatrical" / "poster.jpg"
+    path.unlink()
+    await library.sync()
+    again = world.plex.add_movie("Dune", 2021, "438631", folder="Theatrical")
+    await library.sync()
+    assert await backup.restore(again) == [f"m:{again}"]
+    assert imaging.strip_stamp(path.read_bytes()) == poster_for("Theatrical")
+    assert backup.stats()["files"] == 2
+    await apply.remove_file(again, f"m:{again}")
+    assert backup.find(item(again), "movie", None) is None
+    assert backup.find(item(other), "movie", None).read_bytes() == poster_for("Extended")
+
+
+async def test_backup_upgrades_a_single_legacy_copy_without_duplicating_it(world):
+    key = world.plex.add_movie("Dune", 2021, "438631")
+    poster = world.media / "movies" / "Dune (2021)" / "poster.jpg"
+    poster.write_bytes(poster_for("original"))
+    await world.enable_libraries()
+    await library.sync()
+    folder = backup.title_dir(item(key))
+    folder.mkdir(parents=True)
+    legacy = folder / f"poster-{slot(f'm:{key}')['file_sha1'][:12]}.jpg"
+    legacy.write_bytes(poster.read_bytes())
+    await backup.run()
+    assert backup.stats()["files"] == 1
+    assert backup.find(item(key), "movie", None).read_bytes() == poster.read_bytes()
+    await apply.remove_file(key, f"m:{key}")
+    assert backup.stats()["files"] == 0
+
+
 async def test_files_from_before_are_backed_up_in_maintenance(world):
     show = world.plex.add_show("Severance", 2022, "95396", "371980", seasons=[1])
     root = world.media / "tv" / "Severance (2022)"

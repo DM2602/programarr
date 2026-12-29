@@ -118,7 +118,10 @@ count after your own list, and those you hide are left out.
   once for the whole library.
 - **Back up all posters** keeps a copy of each poster in `/data/backup`, by library and TMDB, TVDB, or IMDb ID.
   Files that go missing in an upgrade or a new download come back, linked to their set. **Remove file** also
-  removes the copy.
+  removes the copy for that edition. Two editions in Plex keep separate backups, even with the same TMDB ID.
+  When Plex assigns a new key, Programarr can recognise the previous edition by its folder. If an older backup
+  could belong to more than one edition, it stays in the backup folder. Check the warning in the log and choose
+  the poster on the title's page.
 
 ## When folders are read
 

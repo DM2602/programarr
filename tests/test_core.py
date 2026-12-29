@@ -36,20 +36,33 @@ def test_secret_key_is_private_from_the_first_byte(tmp_path, monkeypatch, before
         key = config.secret_key()
     finally:
         os.umask(previous)
-    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    if os.name == "posix":
+        assert stat.S_IMODE(path.stat().st_mode) == 0o600
     assert key and key == path.read_text() == config.secret_key()
     assert list(tmp_path.glob("secret.key*")) == [path]  # nothing left beside it
 
 
-@pytest.mark.parametrize("image_id", ["", ".", "..", "../secret.key", "a/b.bin", "/etc/hostname", "a\x00b", "outside"])
+@pytest.mark.parametrize("image_id", ["", ".", "..", "../secret.key", "a/b.bin", "/etc/hostname", "a\x00b"])
 def test_upload_path_stays_in_the_uploads_folder(tmp_path, monkeypatch, image_id):
     from app.posters import sources
 
     monkeypatch.setattr(config, "DATA_DIR", tmp_path)
     (tmp_path / "uploads").mkdir()
-    (tmp_path / "uploads" / "outside").symlink_to(tmp_path / "secret.key")
     with pytest.raises(SourceError, match="Not a valid upload"):
         sources.upload_path(image_id)
+
+
+def test_upload_path_rejects_symlink_outside_uploads_folder(tmp_path, monkeypatch):
+    from app.posters import sources
+
+    monkeypatch.setattr(config, "DATA_DIR", tmp_path)
+    (tmp_path / "uploads").mkdir()
+    try:
+        (tmp_path / "uploads" / "outside").symlink_to(tmp_path / "secret.key")
+    except (OSError, NotImplementedError) as exc:
+        pytest.skip(f"Symlink creation unavailable on this platform: {exc}")
+    with pytest.raises(SourceError, match="Not a valid upload"):
+        sources.upload_path("outside")
 
 
 # -- path mapping and names ---------------------------------------------------
@@ -329,7 +342,7 @@ def test_scheduler_due(world):
 
 def test_fresh_database_and_backup_before_upgrade(tmp_path, monkeypatch):
     database = db.Database(tmp_path / "programarr.db")
-    assert database.scalar("PRAGMA user_version") == db.SCHEMA_VERSION == 18
+    assert database.scalar("PRAGMA user_version") == db.SCHEMA_VERSION == 19
     database.close()
     # A file from version 1: copied before the migration, data kept, the list and flow tables added.
     path = tmp_path / "old.db"
@@ -480,7 +493,7 @@ def test_fresh_database_and_backup_before_upgrade(tmp_path, monkeypatch):
 
     database = db.init(path)
     settings.reset_cache()
-    assert database.scalar("PRAGMA user_version") == db.SCHEMA_VERSION == 18
+    assert database.scalar("PRAGMA user_version") == db.SCHEMA_VERSION == 19
     assert (tmp_path / "programarr-pre-v15.db").exists()
     for key in settings.FIXED_URLS:
         assert settings.get(key) == settings.DEFAULTS[key]
@@ -535,6 +548,24 @@ def test_fresh_database_and_backup_before_upgrade(tmp_path, monkeypatch):
     assert database.scalar("SELECT set_key FROM bindings") == "collection:500"
     assert database.scalar("SELECT COUNT(*) FROM franchise_sets") == 0
     assert (tmp_path / "programarr-pre-v17.db").exists()
+    database.close()
+    # A file from version 18: copied before the migration, data kept, PERF-01 composite indexes added.
+    path_v18 = tmp_path / "v18.db"
+    conn = sqlite3.connect(path_v18)
+    conn.executescript("".join(getattr(db, f"SCHEMA_V{n}") for n in range(1, 19)) + "\nPRAGMA user_version=18;")
+    conn.execute("INSERT INTO items (key, library_key, type, title, tmdb_id, gone) VALUES ('42', '1', 'movie', 'Kept', '555', 0)")
+    conn.execute("INSERT INTO history (at, item_key, slot_id, action) VALUES (1, '42', 'm:42', 'write')")
+    conn.execute("INSERT INTO reviews (item_key, kind, status) VALUES ('42', 'new_item', 'open')")
+    conn.commit()
+    conn.close()
+    database = db.Database(path_v18)
+    assert database.scalar("PRAGMA user_version") == db.SCHEMA_VERSION == 19
+    assert database.scalar("SELECT title FROM items WHERE key='42'") == "Kept"
+    assert database.scalar("SELECT action FROM history WHERE slot_id='m:42'") == "write"
+    assert database.scalar("SELECT status FROM reviews WHERE item_key='42'") == "open"
+    assert (tmp_path / "programarr-pre-v18.db").exists()
+    indexes = {row["name"] for row in database.query("SELECT name FROM sqlite_master WHERE type='index'")}
+    assert {"history_slot_id", "reviews_item_status", "items_tmdb", "items_tvdb", "items_imdb"} <= indexes
     database.close()
     monkeypatch.setattr(db, "SCHEMA_VERSION", 1)
     with pytest.raises(RuntimeError, match="newer Programarr"):

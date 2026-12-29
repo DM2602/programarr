@@ -10,7 +10,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Iterable
 
-SCHEMA_VERSION = 18
+SCHEMA_VERSION = 19
 IN_CHUNK = 500  # values per IN (...) in query_in; SQLite allows 32766 variables (999 before 3.32)
 
 SCHEMA_V1 = """
@@ -483,6 +483,16 @@ CREATE TABLE franchise_sets (
 );
 """
 
+SCHEMA_V19 = """
+-- Composite indexes for hot lookups: last history action per slot, open reviews per item,
+-- and active-item external ID lookups (including MULTI-INDEX OR for webhook and Plex copy matching).
+CREATE INDEX IF NOT EXISTS history_slot_id ON history(slot_id, id);
+CREATE INDEX IF NOT EXISTS reviews_item_status ON reviews(item_key, status);
+CREATE INDEX IF NOT EXISTS items_tmdb ON items(gone, type, tmdb_id);
+CREATE INDEX IF NOT EXISTS items_tvdb ON items(gone, type, tvdb_id);
+CREATE INDEX IF NOT EXISTS items_imdb ON items(gone, type, imdb_id);
+"""
+
 
 class Database:
     def __init__(self, path: Path):
@@ -562,6 +572,8 @@ class Database:
                 script += SCHEMA_V17
             if current < 18:
                 script += SCHEMA_V18
+            if current < 19:
+                script += SCHEMA_V19
             # executescript commits on its own, so the whole migration is one script.
             # PRAGMA foreign_keys=OFF must run outside the transaction so DROP TABLE collections
             # during SCHEMA_V17 does not cascade-delete collection_items.

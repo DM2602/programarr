@@ -10,7 +10,7 @@ collection.
 ## List sources
 
 Preview any of them under **Lists › Lists**. All of them are also sources for flows, together with your **Plex
-library**.
+library**, **Radarr library**, and **Sonarr library**.
 
 | Source | What it reads |
 | --- | --- |
@@ -115,9 +115,32 @@ unavailable, changes stay pending. Flow outputs leave excluded titles out.
 Connect a source to one or more outputs, with filters in between. For example: a list of trending movies, only
 certain genres, to Radarr and into a Plex collection.
 
+### Radarr library and Sonarr library
+
+Use **Radarr library** or **Sonarr library** as a flow source to build collections or lists directly from what is in
+Radarr or Sonarr.
+
+- **Radarr library** filters movies by **Status**, **Files** (**Downloaded** / **Missing**), **Monitored**,
+  **Quality profile**, **Root folder**, and **Tags** (**Has any of**, **Has all of**, **Has none of**).
+- **Sonarr library** filters shows by **Status** (**Ended**, **Continuing**, **Upcoming**, **Deleted**), **Episodes**
+  (**All episodes**, **Has files**, **Missing episodes**, **No files**), **Monitored**, **Series type** (**Standard**,
+  **Daily**, **Anime**), **Quality profile**, **Root folder**, and **Tags**.
+- **Complete TV Shows** example: connect **Sonarr library** with **Status** set to **Ended** and **Episodes** set to
+  **All episodes** to a **Plex collection** named `Complete TV Shows`.
+- **Episodes** completeness counts regular seasons only (specials in Season 0 are ignored) when Sonarr includes
+  per-season statistics, and compares downloaded files against all regular episodes even if some seasons are
+  unmonitored.
+- Excluded titles (from **Lists › Exclusions** or Radarr/Sonarr import list exclusions) are skipped. If Radarr,
+  Sonarr, or TMDB fails while reading, or if any matching title cannot be matched on TMDB, the source counts as
+  incomplete and **Mirror** outputs keep existing entries.
+
 **Filters** look at rating, release, genre, country, language, list position, number of seasons, movie or show,
 and whether a title is in Plex. Three more look at what Plex knows about the movies in a library, see below. Filters
 with rules send a title to the first branch that fits, or to all of them. **No match** takes the rest.
+
+If a **Plex library** title cannot be identified on TMDB, the run reports an incomplete source.
+MDBList stays unchanged and mirrored collections keep their members. A successfully synced empty library
+is complete, so a mirror can remove its last member. Multiple editions of a matched title count as one output.
 
 ### Plex movie filter
 

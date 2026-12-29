@@ -1112,7 +1112,7 @@ def run_browser(world, keep: bool, shots: Path | None) -> int:
         page.wait_for_selector(".add-menu [data-add=letterboxd]")
         assert [node.get_attribute("data-add") for node in page.locator(".add-menu [data-add]").all()] == [
             "flixpatrol", "imdb", "letterboxd", "mdblist", "plex_watchlist", "tautulli", "tmdb", "tracearr", "trakt", "awards",
-            "plex_library"]
+            "plex_library", "radarr_library", "sonarr_library"]
         steps.ok("Sources for a flow", page)
         page.click(".add-menu [data-add=tautulli]")
         panel = page.locator("[data-panel=tautulli1]")
@@ -1624,6 +1624,46 @@ def run_browser(world, keep: bool, shots: Path | None) -> int:
         page.request.delete(BASE + f"/api/flows/{g_flow_id}", headers={"X-Programarr": "1"})
         steps.ok("Grouped collections: dry-run preview card and phone layout", page)
 
+        # 42k2 — Complete TV Shows from Sonarr library
+        goto(page, "/flows")
+        page.click("[data-action=new-flow]")
+        page.fill("[role=dialog] input", "Complete TV Shows")
+        page.click("[role=dialog] button[type=submit]")
+        page.wait_for_url(re.compile(r".*/flows/\d+$"))
+        page.click("[data-add-menu=source]")
+        page.wait_for_selector(".add-menu [data-add=sonarr_library]")
+        page.click(".add-menu [data-add=sonarr_library]")
+        panel = page.locator("[data-panel=sonarr_library1]")
+        panel.locator("button[data-option=ended]").click()
+        panel.locator("select[data-field=files]").select_option("complete")
+        panel.locator("select[data-field=quality_profile] option[value='']").wait_for(state="attached")
+        assert panel.locator("select[data-field=quality_profile]").input_value() == ""
+        assert panel.locator("select[data-field=root_folder]").input_value() == ""
+        page.click("[data-action=close-panel]")
+        page.click("[data-add-menu=output]")
+        page.click(".add-menu [data-add=collection]")
+        panel = page.locator("[data-panel=collection1]")
+        panel.locator("select[data-field=library]").select_option("2")
+        panel.locator("input[data-field=name]").fill("Complete TV Shows")
+        page.click("[data-action=close-panel]")
+        drag(page, page.locator("[data-node=sonarr_library1] .react-flow__handle.source"),
+             page.locator("[data-node=collection1] .react-flow__handle.target"))
+        page.wait_for_selector("[data-checks=ok]")
+        page.click("[data-action=save]")
+        page.wait_for_selector("text=Unsaved", state="detached")
+        page.click("[data-action=dry-run]")
+        page.wait_for_url(re.compile(r".*/flows/runs/\d+$"))
+        page.wait_for_selector(".output-card [data-output=collection1]")
+        run_text = page.inner_text("main")
+        assert "Complete TV Shows" in run_text and "Andor" in run_text, run_text
+        assert "1 of 1 matched" in run_text, run_text
+        page.set_viewport_size({"width": 390, "height": 844})
+        assert not page.evaluate("() => document.documentElement.scrollWidth > window.innerWidth + 1"), (
+            "Sonarr library run page overflows horizontally at phone width"
+        )
+        page.set_viewport_size({"width": 1360, "height": 900})
+        steps.ok("Sonarr library: Complete TV Shows flow and dry run", page)
+
         # 42l — A set for the movies of a franchise, picked on the page of one of them
         from app.collections import franchise_sets
 
@@ -1686,6 +1726,92 @@ def run_browser(world, keep: bool, shots: Path | None) -> int:
         assert Path(db.get().scalar("SELECT file FROM slots WHERE id=?", (f"m:{third}",))).exists()
         world.plex.items.pop(third)
         steps.ok("A new movie of the franchise gets its poster from the set; unlinked, the files stay", page)
+
+        # 42n — Delayed save responses keep newer flow settings and serialize overlapping saves
+        s_resp = page.request.post(
+            BASE + "/api/flows",
+            headers={"X-Programarr": "1"},
+            data={"name": "Save race check"},
+        )
+        assert s_resp.ok, s_resp.text()
+        s_flow_id = s_resp.json()["id"]
+        save_page = browser.new_page(viewport={"width": 1360, "height": 900})
+        save_page.on("pageerror", lambda exc: errors.append(str(exc)))
+        save_page.add_init_script(
+            f"""(() => {{
+                const origFetch = window.fetch.bind(window);
+                window.__holdNextPut = false;
+                window.__putInFlight = 0;
+                window.__maxPutInFlight = 0;
+                window.__putCount = 0;
+                window.__releases = [];
+                window.fetch = async (input, init) => {{
+                    const url = typeof input === "string" ? input : (input instanceof URL ? input.toString() : input.url);
+                    const method = (init?.method || (input instanceof Request ? input.method : "GET")).toUpperCase();
+                    if (method === "PUT" && url.includes("/api/flows/{s_flow_id}")) {{
+                        window.__putCount += 1;
+                        window.__putInFlight += 1;
+                        window.__maxPutInFlight = Math.max(window.__maxPutInFlight, window.__putInFlight);
+                        const res = await origFetch(input, init);
+                        if (window.__holdNextPut) {{
+                            window.__holdNextPut = false;
+                            await new Promise((resolve) => window.__releases.push(resolve));
+                        }}
+                        window.__putInFlight -= 1;
+                        return res;
+                    }}
+                    return origFetch(input, init);
+                }};
+            }})();"""
+        )
+        goto(save_page, f"/flows/{s_flow_id}")
+        save_page.wait_for_selector("[data-action=settings]")
+        save_page.click("[data-action=settings]")
+        save_page.wait_for_selector("#flow-name")
+
+        # (a) Keyboard Ctrl+S: typing while PUT is held preserves the newer edit and keeps Unsaved visible.
+        save_page.fill("#flow-name", "First edit")
+        save_page.evaluate("() => { window.__holdNextPut = true; }")
+        save_page.keyboard.press("Control+s")
+        save_page.wait_for_function("() => window.__releases.length === 1")
+        save_page.fill("#flow-name", "Second edit")
+        save_page.evaluate("() => { window.__releases.shift()(); }")
+        save_page.wait_for_function("() => window.__putInFlight === 0")
+        assert save_page.input_value("#flow-name") == "Second edit"
+        assert save_page.locator("text=Unsaved").is_visible()
+        assert not save_page.locator("[data-action=save]").is_disabled()
+        save_page.keyboard.press("Control+s")
+        save_page.wait_for_selector("text=Unsaved", state="detached")
+        saved_after_a = page.request.get(BASE + f"/api/flows/{s_flow_id}", headers={"X-Programarr": "1"}).json()
+        assert saved_after_a["name"] == "Second edit", saved_after_a
+
+        # (b) Button save + overlapping Ctrl+S: serialized (max 1 PUT in flight) and newer edit persists.
+        save_page.fill("#flow-name", "Third edit")
+        save_page.evaluate("() => { window.__holdNextPut = true; window.__maxPutInFlight = 0; window.__putCount = 0; }")
+        save_page.click("[data-action=save]")
+        save_page.wait_for_function("() => window.__releases.length === 1")
+        save_page.click("[data-action=settings]")
+        save_page.wait_for_selector("#flow-name")
+        save_page.fill("#flow-name", "Fourth edit")
+        save_page.keyboard.press("Control+s")
+        save_page.wait_for_timeout(150)
+        assert save_page.evaluate("() => window.__putInFlight") == 1
+        assert save_page.evaluate("() => window.__maxPutInFlight") == 1
+        save_page.evaluate("() => { window.__releases.shift()(); }")
+        save_page.wait_for_function("() => window.__putCount === 2 && window.__putInFlight === 0")
+        save_page.wait_for_selector("text=Unsaved", state="detached")
+        assert save_page.input_value("#flow-name") == "Fourth edit"
+        saved_after_b = page.request.get(BASE + f"/api/flows/{s_flow_id}", headers={"X-Programarr": "1"}).json()
+        assert saved_after_b["name"] == "Fourth edit", saved_after_b
+
+        save_page.set_viewport_size({"width": 390, "height": 844})
+        assert not save_page.evaluate("() => document.documentElement.scrollWidth > window.innerWidth + 1"), (
+            "Flow editor overflows horizontally at phone width"
+        )
+        save_page.set_viewport_size({"width": 1360, "height": 900})
+        steps.ok("Flow editor: delayed save keeps newer edits and serializes saves", save_page)
+        save_page.close()
+        page.request.delete(BASE + f"/api/flows/{s_flow_id}", headers={"X-Programarr": "1"})
 
         # 43
         visited: set[str] = set()

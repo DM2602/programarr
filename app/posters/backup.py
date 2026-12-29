@@ -1,21 +1,20 @@
 """A copy of every poster file, kept by title so it survives a deleted folder or a re-added title.
 
-The copies live in /data/backup/<library>/<movie|show>-<id>/, one per slot (poster, season-02),
-keyed by TMDB, TVDB or IMDb ID rather than Plex' rating key: a title that Plex removes and adds
-again (new folder, new key) finds its posters again. The file name carries the start of the
-content hash, so an unchanged poster is not copied twice.
+Copies share a library and external ID directory so a re-added title can find its posters again.
+The name identifies the poster or season, the Plex item within that directory and the content.
 """
 from __future__ import annotations
 
 import asyncio
 import hashlib
 import os
+import re
 import time
 import uuid
 from pathlib import Path
 
 from .. import config, db, imaging, jobs, settings
-from .sources.base import ImageRef, parse_slot_id
+from .sources.base import ImageRef, parse_slot_id, slot_id
 from ..util import event, safe_name
 
 HASH_CHARS = 12
@@ -29,35 +28,93 @@ def enabled() -> bool:
     return bool(settings.get("backup_posters"))
 
 
+def _identifier(item: dict) -> str | None:
+    order = ("tmdb", "imdb") if item.get("type") == "movie" else ("tvdb", "tmdb", "imdb")
+    return next((key for key in order if item.get(f"{key}_id")), None)
+
+
 def title_dir(item: dict) -> Path | None:
     """The folder for one title; None without an ID that stays when Plex adds the title again."""
-    kind = item.get("type")
-    order = ("tmdb", "imdb") if kind == "movie" else ("tvdb", "tmdb", "imdb")
-    for name in order:
-        value = item.get(f"{name}_id")
-        if value:
-            return root() / safe_name(str(item.get("library_key") or "0")) / safe_name(f"{kind}-{name}-{value}")
-    return None
+    name = _identifier(item)
+    if not name:
+        return None
+    value = item[f"{name}_id"]
+    return root() / safe_name(str(item.get("library_key") or "0")) / safe_name(f"{item['type']}-{name}-{value}")
 
 
 def slot_name(kind: str, season: int | None) -> str:
     return f"season-{int(season or 0):02d}" if kind == "season" else "poster"
 
 
+def _edition(name: str, key: str) -> str:
+    """A reversible, path-safe item key. No other edition may prune this slot's files."""
+    return f"{name}-k{key.encode().hex()}"
+
+
 def _copies(folder: Path, name: str) -> list[Path]:
     if not folder.is_dir():
         return []
-    prefix = f"{name}-"
-    return sorted((p for p in folder.iterdir() if p.is_file() and p.name.startswith(prefix) and not p.name.startswith(".")),
+    return sorted((p for p in folder.iterdir() if p.is_file() and p.stem.rpartition("-")[0] == name),
                   key=lambda p: p.stat().st_mtime, reverse=True)
+
+
+def _previous_copy(item: dict, folder: Path, name: str, *, warn: bool = True) -> Path | None:
+    """Recover a re-added title or an older ID-only backup without guessing between editions."""
+    if not folder.is_dir():
+        return None
+    pattern = re.compile(rf"{name}(?:-k[0-9a-f]+)?-[0-9a-f]{{{HASH_CHARS}}}")
+    candidates = [p for p in folder.iterdir() if pattern.fullmatch(p.stem) and p.is_file()]
+    owner = _edition(name, item["key"])
+    if not candidates or any(p.stem.rpartition("-")[0] == owner for p in candidates):
+        return None
+    field = f"{_identifier(item)}_id"
+    peers = db.get().query(
+        f"SELECT key, folder, gone, synced_at FROM items WHERE library_key=? AND type=? AND {field}=? AND key<>?",
+        (item["library_key"], item["type"], item[field], item["key"]))
+    active = [peer for peer in peers if not peer["gone"]]
+    # A library refresh can give one of several editions a new Plex key in the same folder.
+    location = item.get("folder")
+    if location and not any(peer["folder"] == location for peer in active):
+        old = {_edition(name, peer["key"]) for peer in peers if peer["gone"] and peer["folder"] == location}
+        matches = [p for p in candidates if p.stem.rpartition("-")[0] in old]
+        if len(matches) == 1:
+            return matches[0]
+    # Never inherit the last remaining backup of an edition that coexisted with this one.
+    if not active and len(candidates) == 1:
+        first_seen = item.get("first_seen") or 0
+        if all((peer["synced_at"] or 0) < first_seen for peer in peers):
+            return candidates[0]
+    if warn:
+        event("warning", "backup", f"{item['title']}: ambiguous {name} backup. Choose a poster for this edition.",
+              item["key"])
+    return None
+
+
+def _write_name(item: dict, folder: Path, kind: str, season: int | None) -> str:
+    """Adopt an unambiguous old copy once, keeping its content hash until a new write succeeds."""
+    name = slot_name(kind, season)
+    owner = _edition(name, item["key"])
+    previous = _previous_copy(item, folder, name, warn=False)
+    if previous:
+        previous.rename(folder / f"{owner}-{previous.name.rpartition('-')[2]}")
+    return owner
 
 
 def find(item: dict, kind: str, season: int | None) -> Path | None:
     folder = title_dir(item)
     if folder is None:
         return None
-    copies = _copies(folder, slot_name(kind, season))
-    return copies[0] if copies else None
+    name = slot_name(kind, season)
+    copies = _copies(folder, _edition(name, item["key"]))
+    if copies:
+        return copies[0]
+    if not folder.is_dir():
+        return None
+    last = db.get().scalar("SELECT action FROM history WHERE slot_id=? AND action IN ('write','remove') "
+                           "ORDER BY id DESC LIMIT 1", (slot_id(kind, item["key"], season),))
+    if last == "remove":
+        return None
+    return _previous_copy(item, folder, name)
 
 
 def _store(folder: Path, name: str, sha1: str, ext: str, write) -> bool:
@@ -85,7 +142,8 @@ def save_bytes(item: dict, kind: str, season: int | None, data: bytes, ext: str)
     if folder is None or not enabled():
         return False
     try:
-        return _store(folder, slot_name(kind, season), hashlib.sha1(data).hexdigest(), ext, lambda p: p.write_bytes(data))
+        name = _write_name(item, folder, kind, season)
+        return _store(folder, name, hashlib.sha1(data).hexdigest(), ext, lambda p: p.write_bytes(data))
     except OSError as exc:
         event("warning", "backup", f"Backup failed for {item.get('title')}: {exc.strerror or exc}", item.get("key"))
         return False
@@ -107,10 +165,12 @@ def _plan(item: dict, slot: dict) -> tuple[Path, str, str, Path] | None:
     if folder is None or path is None or not slot.get("file_sha1"):
         return None
     kind, _, season = parse_slot_id(slot["id"])
-    drawn = overlays.in_place(slot["id"])
-    if drawn:
-        return folder, slot_name(kind, season), drawn["original_sha1"], Path(drawn["original"])
-    return folder, slot_name(kind, season), slot["file_sha1"], path
+    name = _write_name(item, folder, kind, season)
+    # Even a missing original must not let a drawn file replace the last clean backup.
+    drawn = overlays.state(slot["id"])
+    if drawn and drawn["drawn_sha1"] == slot["file_sha1"]:
+        return folder, name, drawn["original_sha1"], Path(drawn["original"])
+    return folder, name, slot["file_sha1"], path
 
 
 def _copy(plan: tuple[Path, str, str, Path]) -> bool:
@@ -147,7 +207,13 @@ def drop(item: dict, kind: str, season: int | None) -> int:
     folder = title_dir(item)
     if folder is None:
         return 0
-    copies = _copies(folder, slot_name(kind, season))
+    name = slot_name(kind, season)
+    copies = _copies(folder, _edition(name, item["key"]))
+    if not copies and _copies(folder, name):
+        # Only an unambiguous legacy copy may be removed without an exact key.
+        previous = _previous_copy(item, folder, name)
+        if previous and previous.stem.rpartition("-")[0] == name:
+            copies = [previous]
     for path in copies:
         path.unlink(missing_ok=True)
     if copies:
@@ -178,7 +244,13 @@ async def run() -> dict:
             slots = database.query("SELECT * FROM slots WHERE item_key=? AND file IS NOT NULL AND file_sha1 IS NOT NULL",
                                    (item_key,))
             checked += len(slots)
-            plans = [plan for slot in slots if (plan := _plan(item, slot)) is not None]
+            plans = []
+            for slot in slots:
+                try:
+                    if plan := _plan(item, slot):
+                        plans.append(plan)
+                except OSError:
+                    failed += 1
             if not plans:
                 continue
             copy = asyncio.create_task(asyncio.to_thread(_copy_all, plans))

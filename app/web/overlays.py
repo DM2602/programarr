@@ -71,7 +71,12 @@ async def _go_live(library_key: str) -> dict:
 
 async def _remove(library_key: str) -> dict:
     result = await engine.remove(library_key)
-    return {**result, "message": f"{plural(result['restored'], 'poster', 'posters')} back to the original"}
+    message = f"{plural(result['restored'], 'poster', 'posters')} back to the original"
+    if result["lost"]:
+        message += f", {plural(result['lost'], 'original', 'originals')} missing"
+    if result["failed"]:
+        message += f", {result['failed']} failed"
+    return {**result, "message": message}
 
 
 @router.get("/api/overlays", response_model=OverlayLibraries)

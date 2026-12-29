@@ -42,9 +42,16 @@ def _flow_or_404(flow_id: int) -> dict:
 
 async def _profile_names(graph: dict | None) -> None:
     """Quality profile names for the summaries: read from Radarr or Sonarr when one is not known yet."""
+    services_by_type = {
+        "radarr": "radarr",
+        "sonarr": "sonarr",
+        "radarr_library": "radarr",
+        "sonarr_library": "sonarr",
+    }
     for node in (graph or {}).get("nodes", []):
-        service, profile = node.get("type"), (node.get("config") or {}).get("quality_profile")
-        if service not in ("radarr", "sonarr") or profile in (None, "") or not arr.configured(service):
+        service = services_by_type.get(node.get("type"))
+        profile = (node.get("config") or {}).get("quality_profile")
+        if service is None or profile in (None, "") or not arr.configured(service):
             continue
         if library.profile_name(service, profile) is None:
             try:

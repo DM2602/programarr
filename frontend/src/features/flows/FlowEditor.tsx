@@ -526,6 +526,18 @@ function Editor({ flow, types }: { flow: FlowView; types: NodeType[] }) {
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>(initial.edges);
   const [settings, setSettings] = useState<Settings>({ name: flow.name, schedule: flow.schedule ?? null, enabled: flow.enabled });
   const [saved, setSaved] = useState(() => JSON.stringify({ graph: flow.graph, name: flow.name, schedule: flow.schedule ?? null, enabled: flow.enabled }));
+  const savedRef = useRef(saved);
+  const lastUpdatedRef = useRef<FlowView>(flow);
+  const saveChain = useRef<Promise<FlowView | null>>(Promise.resolve(null));
+  const activeSaves = useRef(0);
+  const saveRevision = useRef(0);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   const [check, setCheck] = useState<Check>({ problems: flow.problems, summaries: flow.summaries, facts: flow.facts, ports: flow.ports });
   const [checked, setChecked] = useState(() => ({ key: checkKeyOf(flow.graph), failed: false }));  // what `check` belongs to
   const [recheck, setRecheck] = useState(0);
@@ -541,6 +553,8 @@ function Editor({ flow, types }: { flow: FlowView; types: NodeType[] }) {
   const checkKey = checkKeyOf(graph);
   const latestCheckKey = useRef(checkKey);
   latestCheckKey.current = checkKey;
+  const latestDraft = useRef({ graph, graphKey, checkKey, settings });
+  latestDraft.current = { graph, graphKey, checkKey, settings };
   const checkState: CheckState = checked.key !== checkKey ? "checking" : checked.failed ? "failed" : "current";
 
   // Checks and one-line summaries follow every change, a moment after typing stops. Only the answer
@@ -673,36 +687,70 @@ function Editor({ flow, types }: { flow: FlowView; types: NodeType[] }) {
     if (node) flowApi.setCenter(node.position.x + 112, node.position.y + 60, { zoom: Math.max(flowApi.getZoom(), 0.8), duration: 300 });
   };
 
-  const save = async (): Promise<FlowView | null> => {
-    setBusy(true);
-    try {
-      const updated = await unwrap(api.PUT("/api/flows/{flow_id}", {
-        params: { path: { flow_id: flow.id } },
-        body: { name: settings.name, graph, schedule: settings.schedule, enabled: settings.enabled },
-      }));
-      queryClient.setQueryData(["flow", flow.id], updated);
-      queryClient.invalidateQueries({ queryKey: ["flows"] });
-      setSaved(JSON.stringify({ graph: updated.graph, name: updated.name, schedule: updated.schedule ?? null, enabled: updated.enabled }));
-      setSettings({ name: updated.name, schedule: updated.schedule ?? null, enabled: updated.enabled });
-      if (latestCheckKey.current === checkKey) {
-        // Nothing changed while saving: the saved flow's check is the latest one.
-        checkRevision.current += 1;
-        setCheck({ problems: updated.problems, summaries: updated.summaries, facts: updated.facts, ports: updated.ports });
-        setChecked({ key: checkKeyOf(updated.graph), failed: false });
+  const save = (): Promise<FlowView | null> => {
+    const runSave = async (): Promise<FlowView | null> => {
+      const submitted = latestDraft.current;
+      const submittedKey = JSON.stringify({
+        graph: submitted.graph,
+        name: submitted.settings.name,
+        schedule: submitted.settings.schedule,
+        enabled: submitted.settings.enabled,
+      });
+      if (submittedKey === savedRef.current) return lastUpdatedRef.current;
+      activeSaves.current += 1;
+      if (mounted.current) setBusy(true);
+      const revision = ++saveRevision.current;
+      try {
+        const updated = await unwrap(api.PUT("/api/flows/{flow_id}", {
+          params: { path: { flow_id: flow.id } },
+          body: {
+            name: submitted.settings.name,
+            graph: submitted.graph,
+            schedule: submitted.settings.schedule,
+            enabled: submitted.settings.enabled,
+          },
+        }));
+        queryClient.setQueryData(["flow", flow.id], updated);
+        queryClient.invalidateQueries({ queryKey: ["flows"] });
+        if (!mounted.current || revision !== saveRevision.current) return updated;
+        const nextSaved = JSON.stringify({
+          graph: updated.graph,
+          name: updated.name,
+          schedule: updated.schedule ?? null,
+          enabled: updated.enabled,
+        });
+        savedRef.current = nextSaved;
+        lastUpdatedRef.current = updated;
+        setSaved(nextSaved);
+        setSettings((prev) => ({
+          name: prev.name === submitted.settings.name ? updated.name : prev.name,
+          schedule: prev.schedule === submitted.settings.schedule ? (updated.schedule ?? null) : prev.schedule,
+          enabled: prev.enabled === submitted.settings.enabled ? updated.enabled : prev.enabled,
+        }));
+        if (latestDraft.current.checkKey === submitted.checkKey) {
+          // Nothing changed while saving: the saved flow's check is the latest one.
+          checkRevision.current += 1;
+          setCheck({ problems: updated.problems, summaries: updated.summaries, facts: updated.facts, ports: updated.ports });
+          setChecked({ key: checkKeyOf(updated.graph), failed: false });
+        }
+        if (latestDraft.current.graphKey === submitted.graphKey && JSON.stringify(updated.graph) !== submitted.graphKey) {
+          // The server dropped broken connections: show what it kept.
+          const kept = toFlow(updated.graph ?? { nodes: [], edges: [] });
+          setNodes(kept.nodes);
+          setEdges(kept.edges);
+        }
+        return updated;
+      } catch (error) {
+        if (mounted.current) toast.show(errorText(error), { kind: "error", timeout: 8000 });
+        return null;
+      } finally {
+        activeSaves.current -= 1;
+        if (mounted.current && activeSaves.current === 0) setBusy(false);
       }
-      if (JSON.stringify(updated.graph) !== graphKey) {
-        // The server dropped broken connections: show what it kept.
-        const kept = toFlow(updated.graph ?? { nodes: [], edges: [] });
-        setNodes(kept.nodes);
-        setEdges(kept.edges);
-      }
-      return updated;
-    } catch (error) {
-      toast.show(errorText(error), { kind: "error", timeout: 8000 });
-      return null;
-    } finally {
-      setBusy(false);
-    }
+    };
+    const task = saveChain.current.then(runSave);
+    saveChain.current = task.catch(() => null);
+    return task;
   };
 
   const saveRef = useRef(save);
@@ -769,6 +817,7 @@ function Editor({ flow, types }: { flow: FlowView; types: NodeType[] }) {
     try {
       await unwrap(api.DELETE("/api/flows/{flow_id}", { params: { path: { flow_id: flow.id } } }));
       queryClient.invalidateQueries({ queryKey: ["flows"] });
+      savedRef.current = current;
       setSaved(current);
       allowLeave();
       navigate("/flows");

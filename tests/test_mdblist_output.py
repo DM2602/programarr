@@ -4,6 +4,7 @@ import pytest
 from app import db
 from app.flows import engine, graph, store
 from app.lists import scrape
+from app.posters import library
 
 
 @pytest.fixture
@@ -112,3 +113,52 @@ async def test_failed_source_never_empties_a_list(lists):
     result = await engine.run(store.create("Missing", flow), dry_run=False)
     assert result["outcome"] == "partial" and not result["mdblist"]["removed"]
     assert not any(call.startswith(("POST /lists", "PUT /lists")) for call in lists.mdblist.calls)
+
+
+async def test_plex_mirror_distinguishes_missing_ids_from_an_empty_library(lists):
+    key = lists.plex.add_movie("Movie", 2021, "1001")
+    await lists.enable_libraries()
+    await library.sync()
+    source = output(name="Movies")
+    source["nodes"][0].update(type="plex_library", config={"library": "1"})
+    flow = store.create("Plex", source)
+    store.update(flow, dry_run=False)
+    assert (await engine.run(flow))["mdblist"]["added"] == 1
+
+    lists.plex.items[key]["guids"] = []
+    lists.plex.items[key]["updatedAt"] += 1
+    await library.sync()
+    before = len(lists.mdblist.calls)
+    for dry in (True, False):
+        result = await engine.run(flow, dry_run=dry)
+        assert result["outcome"] == "partial" and not result["mdblist"]["removed"]
+        detail = store.run_detail(result["run"])
+        assert any("MDBList unchanged" in note and "1 title without" in note for note in detail["notes"])
+    assert not any(call.startswith(("POST /lists", "PUT /lists")) for call in lists.mdblist.calls[before:])
+    assert [movie["id"] for movie in lists.mdblist.lists["20"]["movies"]] == [1001]
+
+    lists.plex.remove_item(key)
+    await library.sync()
+    result = await engine.run(flow)
+    assert result["outcome"] == "ok" and result["mdblist"]["removed"] == 1
+    assert not lists.mdblist.lists["20"]["movies"]
+
+
+async def test_plex_mirror_counts_unresolved_rows_before_combining_editions(lists):
+    lists.plex.add_movie("First", 2021, "1001")
+    lists.plex.add_movie("Second", 2021, "1001")
+    await lists.enable_libraries()
+    await library.sync()
+    source = output(name="Editions")
+    source["nodes"][0].update(type="plex_library", config={"library": "1"})
+    flow = store.create("Plex", source)
+    store.update(flow, dry_run=False)
+    result = await engine.run(flow)
+    assert result["outcome"] == "ok" and result["mdblist"]["added"] == 1
+    assert store.run_detail(result["run"])["nodes"][0]["entries"]["failed"] == 0
+
+    lists.plex.add_movie("Missing", 2021, None)
+    await library.sync()
+    result = await engine.run(flow)
+    assert result["outcome"] == "partial"
+    assert store.run_detail(result["run"])["nodes"][0]["entries"]["failed"] == 1
