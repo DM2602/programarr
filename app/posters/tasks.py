@@ -440,12 +440,13 @@ async def maintenance() -> dict:
     return result
 
 
-def _slot_decided(item_key: str, slot: str) -> None:
+def _slot_decided(item_key: str, slot: str, *, acknowledge: bool = False) -> None:
     """A poster was chosen for the slot: the reviews asking for one are done."""
     reviews.resolve_for(item_key, ("new_item", "plex"))
     if slot.split(":")[0] == "S":
         reviews.resolve_for(item_key, ("new_season",), season=int(slot.split(":")[2]), any_season=False)
         db.get().update("slots", "id", slot, {"waiting": 0})
+    binding.retire_slot_changes(item_key, {slot}, acknowledge=acknowledge)
 
 
 async def apply_image(item_key: str, slot: str, ref: dict, mode: str = "manual") -> dict:
@@ -478,7 +479,7 @@ async def keep_current(item_key: str, slot: str) -> dict:
     had_file = bool(db.get().scalar("SELECT file FROM slots WHERE id=?", (slot,)))
     if not await _keep(item, slot, Plex.from_settings()):
         raise SourceError("Plex shows no poster to keep")
-    _slot_decided(item_key, slot)
+    _slot_decided(item_key, slot, acknowledge=had_file)
     return {"kept": 1, "message": "File kept" if had_file else "Plex poster kept as file"}
 
 
@@ -515,11 +516,17 @@ async def force_local(item_key: str, slot: str) -> dict:
 
 
 async def remove_file(item_key: str, slot: str) -> dict:
-    return {"message": await apply.remove_file(item_key, slot)}
+    message = await apply.remove_file(item_key, slot)
+    binding.retire_slot_changes(item_key, {slot})
+    return {"message": message}
 
 
 async def restore(history_id: int) -> dict:
     outcomes = await apply.restore(history_id)
+    entry = db.get().one("SELECT item_key FROM history WHERE id=?", (history_id,))
+    written = {o.slot_id for o in outcomes if o.ok}
+    if entry and written:
+        binding.retire_slot_changes(entry["item_key"], written)
     return {"outcomes": [o.public() for o in outcomes]}
 
 
