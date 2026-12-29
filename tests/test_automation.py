@@ -606,3 +606,40 @@ async def test_sequential_set_changes_merge_slots_and_clear_notified(world):
     # After acceptance, another change on season 1 is detected cleanly.
     world.mediux.change_image(raw["season_posters"][0], "willtong93-95396-s1-v4")
     assert (await binding.check_binding(show))["changed"] == 1
+
+
+async def test_same_set_partial_failure_preserves_failed_slot_change(world, monkeypatch):
+    from app.posters import sources
+    from app.posters.sources.base import SourceError
+
+    show, raw = await setup_show(world, seasons=(1, 2), set_seasons=(1, 2))
+    await bind_first_set(show)
+
+    world.mediux.change_image(raw["season_posters"][0], "willtong93-95396-s1-v2")
+    world.mediux.change_image(raw["season_posters"][1], "willtong93-95396-s2-v2")
+    s2_v2 = raw["season_posters"][1]["id"]
+    assert (await binding.check_binding(show))["changed"] == 2
+    assert len(reviews.open_items("set_changed")) == 1
+
+    real_fetch = sources.fetch
+
+    async def fail_s2(ref):
+        if ref.image_id == s2_v2:
+            raise SourceError("Poster unavailable")
+        return await real_fetch(ref)
+
+    monkeypatch.setattr(sources, "fetch", fail_s2)
+    item = db.get().one("SELECT * FROM items WHERE key=?", (show,))
+    loaded = await catalog.load_set("mediux", f"show:{raw['id']}", item)
+    result = await binding.bind(show, loaded)
+    assert result["written"] >= 1 and result["failed"] == 1
+
+    open_reviews = reviews.open_items("set_changed")
+    assert len(open_reviews) == 1
+    assert [c["slot"] for c in open_reviews[0]["data"]["changes"]] == [f"S:{show}:2"]
+    assert f"S:{show}:1" not in binding.get(show)["snapshot"].get("_notified", {})
+
+    monkeypatch.setattr(sources, "fetch", real_fetch)
+    accepted = await binding.accept_changes(open_reviews[0]["id"], take=True)
+    assert accepted["written"] == 1
+    assert not reviews.open_items("set_changed")

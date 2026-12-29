@@ -198,13 +198,8 @@ async def bind(item_key: str, poster_set: PosterSet, origin: str = "manual", rep
         relink = not old or old["source"] != poster_set.source or old["set_key"] != poster_set.set_key
         _store(item, poster_set, origin, snapshot)
         waiting = _mark_waiting(item, poster_set)
-        if not followable(poster_set) and only_slots is not None:
-            reviews.resolve_for(item_key, ("new_item", "new_season", "detect"))
-            retire_slot_changes(item_key, {o.slot_id for o in ok})
-        elif relink or not followable(poster_set) or only_slots is None:
+        if relink and followable(poster_set):
             reviews.resolve_for(item_key, ("new_item", "new_season", "detect", "set_changed"))
-            if not relink and followable(poster_set):
-                retire_slot_changes(item_key, {o.slot_id for o in ok})
         else:
             reviews.resolve_for(item_key, ("new_item", "new_season", "detect"))
             retire_slot_changes(item_key, {o.slot_id for o in ok})
