@@ -108,21 +108,24 @@ def _change_reason(count: int, title: str) -> str:
     return f'{count} poster(s) changed in the set "{title}"'
 
 
-def retire_slot_changes(item_key: str, slots: list[str] | set[str]) -> None:
+def retire_slot_changes(item_key: str, slots: list[str] | set[str], *, acknowledge: bool = False) -> None:
     """Drop superseded pending set-change proposals and notifications for the given slots."""
     target = set(slots)
     if not target:
         return
+    database = db.get()
     review = reviews.open_for(item_key, "set_changed")
+    retired: list[dict] = []
     if review:
         changes = review["data"].get("changes", [])
+        retired = [change for change in changes if change.get("slot") in target]
         remaining = [change for change in changes if change.get("slot") not in target]
-        if len(remaining) != len(changes):
+        if retired:
             if not remaining:
                 reviews.resolve(review["id"])
             else:
                 title = (review["data"].get("set") or {}).get("title") or ""
-                db.get().update(
+                database.update(
                     "reviews",
                     "id",
                     review["id"],
@@ -134,11 +137,27 @@ def retire_slot_changes(item_key: str, slots: list[str] | set[str]) -> None:
     bound = get(item_key)
     if bound:
         snapshot = bound["snapshot"]
+        changed = False
+        if acknowledge and retired:
+            review_set = (review["data"].get("set") or {}) if review else {}
+            if not review_set or (review_set.get("source") == bound["source"]
+                                  and review_set.get("set_key") == bound["set_key"]):
+                for change in retired:
+                    slot = change["slot"]
+                    row = database.one("SELECT * FROM slots WHERE id=?", (slot,))
+                    ref = ImageRef.from_dict(change["new"])
+                    if (row and row["mode"] == "set" and row["source"] == bound["source"]
+                            and row["set_key"] == bound["set_key"]
+                            and ref.source == bound["source"] and ref.set_key == bound["set_key"]):
+                        snapshot[slot] = ref.version()
+                        changed = True
         notified = snapshot.get("_notified")
         if isinstance(notified, dict) and any(slot in notified for slot in target):
             for slot in target:
                 notified.pop(slot, None)
-            db.get().update("bindings", "item_key", item_key, {"snapshot": db.dumps(snapshot)})
+            changed = True
+        if changed:
+            database.update("bindings", "item_key", item_key, {"snapshot": db.dumps(snapshot)})
 
 
 def record_choice(item_key: str, slot: str, image: ImageRef) -> None:
@@ -402,22 +421,31 @@ async def check_binding(item_key: str, *, manual: bool = False) -> dict:
                                                 f"{season_label(assignment.ref.season)}",
                                       f"The set \"{poster_set.title}\" now has a poster for it.",
                                       image=outcome.image, item_key=item_key)
+    existing = reviews.open_for(item_key, "set_changed")
+    merged_by_slot: dict[str, dict] = {}
+    dropped_slots: set[str] = set()
+    if existing:
+        existing_set = existing["data"].get("set") or {}
+        if existing_set.get("source") == poster_set.source and existing_set.get("set_key") == poster_set.set_key:
+            for prior in existing["data"].get("changes", []):
+                prior_slot = prior.get("slot")
+                if not prior_slot:
+                    continue
+                slot_row = database.one("SELECT * FROM slots WHERE id=?", (prior_slot,))
+                prior_kind, _, prior_season = parse_slot_id(prior_slot)
+                current_image = _slot_image(poster_set, slot_row, prior_kind, prior_season)
+                prior_ref = ImageRef.from_dict(prior["new"])
+                if (slot_row and slot_row["mode"] == "set" and slot_row["source"] == poster_set.source
+                        and slot_row["set_key"] == poster_set.set_key
+                        and current_image is not None and current_image.same_version(prior_ref.version())
+                        and not prior_ref.same_version(snapshot.get(prior_slot))):
+                    merged_by_slot[prior_slot] = prior
+                else:
+                    dropped_slots.add(prior_slot)
+    for slot in dropped_slots:
+        notified.pop(slot, None)
     if changes:
         result["changed"] = len(changes)
-        existing = reviews.open_for(item_key, "set_changed")
-        merged_by_slot: dict[str, dict] = {}
-        if existing:
-            existing_set = existing["data"].get("set") or {}
-            if existing_set.get("source") == poster_set.source and existing_set.get("set_key") == poster_set.set_key:
-                for prior in existing["data"].get("changes", []):
-                    prior_slot = prior.get("slot")
-                    if not prior_slot:
-                        continue
-                    slot_row = database.one("SELECT * FROM slots WHERE id=?", (prior_slot,))
-                    if (slot_row and slot_row["mode"] == "set" and slot_row["source"] == poster_set.source
-                            and slot_row["set_key"] == poster_set.set_key
-                            and not ImageRef.from_dict(prior["new"]).same_version(snapshot.get(prior_slot))):
-                        merged_by_slot[prior_slot] = prior
         for change in changes:
             merged_by_slot[change["slot"]] = change
         merged = [merged_by_slot[slot] for slot in sorted(merged_by_slot, key=_slot_order)]
@@ -429,6 +457,20 @@ async def check_binding(item_key: str, *, manual: bool = False) -> dict:
         await notify.send("set_changed", f"Set changed: {item['title']}",
                           f"{len(changes)} poster(s) changed in the set \"{poster_set.title}\" by {poster_set.designer}. "
                           "Apply or keep them under Review.", item_key=item_key)
+    elif dropped_slots and existing:
+        if not merged_by_slot:
+            reviews.resolve(existing["id"])
+        else:
+            merged = [merged_by_slot[slot] for slot in sorted(merged_by_slot, key=_slot_order)]
+            database.update(
+                "reviews",
+                "id",
+                existing["id"],
+                {
+                    "data": db.dumps({**existing["data"], "changes": merged}),
+                    "reason": _change_reason(len(merged), poster_set.title),
+                },
+            )
     snapshot["_notified"] = notified
     database.update("bindings", "item_key", item_key, {
         "snapshot": db.dumps(snapshot), "checked_at": db.now(), "set_updated": poster_set.updated,

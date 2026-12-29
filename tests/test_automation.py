@@ -643,3 +643,54 @@ async def test_same_set_partial_failure_preserves_failed_slot_change(world, monk
     accepted = await binding.accept_changes(open_reviews[0]["id"], take=True)
     assert accepted["written"] == 1
     assert not reviews.open_items("set_changed")
+
+
+async def test_keep_current_acknowledges_pending_set_change(world):
+    show, raw = await setup_show(world, seasons=(1,), set_seasons=(1,))
+    await bind_first_set(show)
+
+    world.mediux.change_image(raw["season_posters"][0], "willtong93-95396-s1-v2")
+    assert (await binding.check_binding(show))["changed"] == 1
+    assert len(reviews.open_items("set_changed")) == 1
+
+    await tasks.keep_current(show, f"S:{show}:1")
+    assert not reviews.open_items("set_changed")
+    assert db.get().one("SELECT mode FROM slots WHERE id=?", (f"S:{show}:1",))["mode"] == "set"
+
+    # The rejected version is acknowledged and not re-reported.
+    assert (await binding.check_binding(show))["changed"] == 0
+    assert not reviews.open_items("set_changed")
+
+    # A later update is still detected.
+    world.mediux.change_image(raw["season_posters"][0], "willtong93-95396-s1-v3")
+    assert (await binding.check_binding(show))["changed"] == 1
+
+
+async def test_withdrawn_set_change_is_dropped_when_merging_other_slot(world):
+    show, raw = await setup_show(world, seasons=(1, 2), set_seasons=(1, 2))
+    await bind_first_set(show)
+
+    s1_orig_id = raw["season_posters"][0]["id"]
+    s1_orig_label = world.mediux.images[s1_orig_id]
+    s2_orig_id = raw["season_posters"][1]["id"]
+    s2_orig_label = world.mediux.images[s2_orig_id]
+
+    world.mediux.change_image(raw["season_posters"][0], "willtong93-95396-s1-v2")
+    assert (await binding.check_binding(show))["changed"] == 1
+    assert [c["slot"] for c in reviews.open_items("set_changed")[0]["data"]["changes"]] == [f"S:{show}:1"]
+
+    # Designer restores season 1's original image and updates season 2.
+    raw["season_posters"][0]["id"] = s1_orig_id
+    world.mediux.images[s1_orig_id] = s1_orig_label
+    world.mediux.change_image(raw["season_posters"][1], "willtong93-95396-s2-v2")
+    assert (await binding.check_binding(show))["changed"] == 1
+    open_reviews = reviews.open_items("set_changed")
+    assert len(open_reviews) == 1
+    assert [c["slot"] for c in open_reviews[0]["data"]["changes"]] == [f"S:{show}:2"]
+    assert f"S:{show}:1" not in binding.get(show)["snapshot"].get("_notified", {})
+
+    # Reverting season 2 without any other change resolves the now-empty review.
+    raw["season_posters"][1]["id"] = s2_orig_id
+    world.mediux.images[s2_orig_id] = s2_orig_label
+    assert (await binding.check_binding(show))["changed"] == 0
+    assert not reviews.open_items("set_changed")
