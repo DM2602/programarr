@@ -17,12 +17,13 @@ SERIES = 2344
 
 @pytest.fixture
 async def matrix(world):
-    """The first two Matrix movies in Plex. TMDB knows the series, a designer has a set for the first three movies with a
-    poster for the collection as well."""
-    world.tmdb.add_collection(SERIES, "Matrix Filmreihe", [(int(key), title.replace("The Matrix", "Matrix"), f"{year}-05-01")
-                                                          for key, title, year in MATRIX],
+    """The first two Matrix movies in Plex. TMDB knows the series, a designer has a set for the first three movies with
+    a poster for the collection as well."""
+    parts = [(int(key), title.replace("The Matrix", "Matrix"), f"{year}-05-01") for key, title, year in MATRIX]
+    world.tmdb.add_collection(SERIES, "Matrix Filmreihe", parts,
                               english=("The Matrix Collection", [title for _, title, _ in MATRIX]))
-    world.set = world.mediux.add_collection_set(str(SERIES), "The Matrix Collection", "neo", MATRIX[:3], own_poster=True)
+    world.set = world.mediux.add_collection_set(str(SERIES), "The Matrix Collection", "neo", MATRIX[:3],
+                                                own_poster=True)
     world.keys = {}
     for tmdb_id, title, year in MATRIX[:2]:
         world.keys[tmdb_id] = world.plex.add_movie(title.replace("The Matrix", "Matrix"), year, tmdb_id)
@@ -75,8 +76,8 @@ async def test_link_writes_the_posters_of_all_movies(matrix):
         row = slot(world, tmdb_id)
         assert row["designer"] == "neo" and row["mode"] == "set" and row["set_key"] == f"collection:{world.set}"
         assert binding.get(world.keys[tmdb_id])["designer"] == "neo"
-    archived = db.get().scalar("SELECT archived FROM history WHERE slot_id=? ORDER BY id DESC LIMIT 1", (slot(world, "603")["id"],))
-    assert archived
+    assert db.get().scalar("SELECT archived FROM history WHERE slot_id=? ORDER BY id DESC LIMIT 1",
+                           (slot(world, "603")["id"],))
     found = franchise_sets.get("1", SERIES)
     assert found["title"] == "Matrix Filmreihe" and found["designer"] == "neo" and found["state"] == "ok"
     assert found["items"] == [world.keys["603"], world.keys["604"]]
@@ -123,7 +124,8 @@ async def test_movies_the_set_lacks_wait_unless_their_poster_was_chosen(matrix):
     assert totals["applied"] == 2 and totals["failed"] == 0 and pending(world) == []
     assert slot(world, "605")["designer"] == slot(world, "624860")["designer"] == "trinity"
     assert poster(world, "604") == mine
-    assert sorted(world.discord.titles()[before:]) == ["Poster set: Matrix Resurrections", "Poster set: Matrix Revolutions"]
+    assert sorted(world.discord.titles()[before:]) == ["Poster set: Matrix Resurrections",
+                                                       "Poster set: Matrix Revolutions"]
 
 
 async def test_another_set_takes_over(matrix):
@@ -288,7 +290,8 @@ async def test_review_decides_when_the_set_is_gone(matrix):
     assert franchise_sets.get("1", SERIES)["state"] == "gone"
     # The set check does not report it again, and not for every movie.
     await tasks.check_sets()
-    assert [title for title in world.discord.titles()[before:] if title.startswith("Set gone")] == ["Set gone: Matrix Filmreihe"]
+    assert [title for title in world.discord.titles()[before:] if title.startswith("Set gone")] == [
+        "Set gone: Matrix Filmreihe"]
     assert binding.get(world.keys["603"])["state"] == "gone"
 
 
@@ -317,6 +320,7 @@ async def test_the_check_reaches_movies_that_came_while_automation_was_off(matri
     result = await franchise_sets.check_now("1", SERIES)
     assert (result["applied"], result["waiting"], result["failed"]) == (1, 1, 0)
     assert slot(world, "605")["designer"] == "neo" and pending(world) == ["624860"]
+    assert world.discord.titles()[-1] == "Poster set: Matrix Revolutions"
 
 
 async def test_the_check_respects_what_the_user_did(matrix):
@@ -501,6 +505,20 @@ async def test_sets_from_theposterdb(matrix):
     assert slot(world, "605")["designer"] == "DIIIVOY" and pending(world) == []
 
 
+async def test_only_a_few_sets_are_read_from_theposterdb(matrix):
+    """One page per set with a pause before each: the first of the preferred designers, then Load full set."""
+    world = matrix
+    page = world.tpdb.add_item("The Matrix Collection", None, "collection")
+    movie = world.tpdb.add_item("The Matrix", 1999, "movie")
+    for uploader in ("DIIIVOY", "willtong93", "DIIIVOY", "DIIIVOY", "willtong93", "morpheus"):
+        world.tpdb.add_collection_set(page, uploader, [movie])
+    current = await franchise_sets.series(SERIES)
+    ranked, errors, _ = await franchise_sets.find_sets(current, franchise_sets.owned("1", current))
+    read = [entry.set.designer for entry in ranked if entry.set.source == "tpdb" and entry.set.complete]
+    assert not errors and read == ["willtong93", "willtong93", "DIIIVOY", "DIIIVOY"]
+    assert sum(path.startswith("/set/") for path in world.tpdb.page_requests) == franchise_sets.FULL_SETS == 4
+
+
 async def test_the_linked_set_comes_first(matrix):
     world = matrix
     world.mediux.add_collection_set(str(SERIES), "The Matrix Collection", "willtong93", MATRIX)
@@ -514,7 +532,8 @@ async def test_the_linked_set_comes_first(matrix):
 
 
 def test_collection_names_as_compared():
-    same = {"The Matrix Collection", "Matrix Collection", "the matrix", "The Matrix (N/A)", "The Matrix Collection (N/A)"}
+    same = {"The Matrix Collection", "Matrix Collection", "the matrix", "The Matrix (N/A)",
+            "The Matrix Collection (N/A)"}
     assert {tpdb._collection_name(name) for name in same} == {"matrix"}
     assert tpdb._collection_name("The Collection") == "collection" and tpdb._collection_name("Collection") == "collection"
 
@@ -560,7 +579,8 @@ def test_api(matrix, client):  # noqa: F811
     assert row["title"] == "Matrix Resurrections" and row["season"] is None and row["designer"] == "neo"
     assert client.get("/api/status").json()["counts"]["pending"] == 1
     job = run(client, "POST", f"{base}/check")
-    assert job["title"] == "Check set: Matrix Filmreihe" and job["result"]["waiting"] == 1 and job["result"]["failed"] == 0
+    assert job["title"] == "Check set: Matrix Filmreihe"
+    assert job["result"]["waiting"] == 1 and job["result"]["failed"] == 0
     assert client.post(f"/api/items/{row['item_key']}/slots/dismiss", json={"slot": row["slot"]}).json()["ok"]
     assert client.get("/api/status").json()["counts"]["pending"] == 0
 
@@ -594,9 +614,11 @@ def test_api_theposterdb_and_errors(matrix, client):  # noqa: F811
     base = f"/api/libraries/1/franchises/{SERIES}"
     sets = client.get(f"{base}/sets").json()
     entry = next(entry for entry in sets["sets"] if entry["source"] == "tpdb")
-    assert not entry["loaded"] and entry["images"][0]["kind"] == "collection" and sets["tpdb_url"].endswith(f"/posters/{page}")
+    assert not entry["loaded"] and entry["images"][0]["kind"] == "collection"
+    assert sets["tpdb_url"].endswith(f"/posters/{page}")
     full = client.post(f"{base}/sets/full", json={"token": entry["token"]}).json()
-    assert full["loaded"] and full["covers"] == [603, 604] and [image["kind"] for image in full["images"]] == ["movie"] * 2
+    assert full["loaded"] and full["covers"] == [603, 604]
+    assert [image["kind"] for image in full["images"]] == ["movie"] * 2
 
     assert client.post(f"{base}/bind", json={"token": "x"}).status_code == 400
     assert client.post(f"{base}/sets/full", json={"token": "x"}).status_code == 400

@@ -92,6 +92,9 @@ dark gradient, the name in up to three lines, and a red line above a label such 
   [automation](posters.md#automation) is on.
 - A poster you change in Plex stays until you apply Programarr's.
 
+The movies of a franchise can follow a poster set from MediUX or ThePosterDB, which you pick under **Movies** on the
+page of the franchise. See [Sets for a franchise](posters.md#sets-for-a-franchise).
+
 ## Home screen
 
 **Collections › Home screen** arranges what Plex shows. Drag a row within its library, or press **Space**, move it

@@ -1,3 +1,4 @@
+import { LinkIcon } from "@heroicons/react/20/solid";
 import { ArrowTopRightOnSquareIcon } from "@heroicons/react/24/outline";
 import { useState } from "react";
 import { Link } from "react-router";
@@ -53,8 +54,11 @@ function MovieCard({ movie, current }: { movie: Movie; current: boolean }) {
           {movie.title}
         </p>
         <p className="text-xs text-gray-400">{movie.year}</p>
-        <p className="truncate text-xs text-gray-500" title={movie.origin ?? undefined}>
-          {movie.origin}
+        <p className="flex items-center gap-1 text-xs text-gray-500" title={movie.linked ? "Follows the linked set" : undefined}>
+          {movie.linked && <LinkIcon className="h-3 w-3 shrink-0" role="img" aria-label="Linked" />}
+          <span className="truncate" title={movie.origin ?? undefined}>
+            {movie.origin}
+          </span>
         </p>
       </Link>
     </li>

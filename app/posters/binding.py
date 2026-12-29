@@ -92,8 +92,10 @@ def _mark_waiting(item: dict, poster_set: PosterSet) -> list[int]:
 
 def _kept_from_plex(row: dict) -> bool:
     """The file is only the poster Plex shows by itself, kept as file (setting plex_poster_files)."""
-    return bool(row["file"]) and row["source"] == "plex" and db.get().scalar(
-        "SELECT origin FROM history WHERE slot_id=? AND action='write' ORDER BY id DESC LIMIT 1", (row["id"],)) == "plex_file"
+    if not row["file"] or row["source"] != "plex":
+        return False
+    return db.get().scalar("SELECT origin FROM history WHERE slot_id=? AND action='write' ORDER BY id DESC LIMIT 1",
+                           (row["id"],)) == "plex_file"
 
 
 def chosen(row: dict) -> bool:
@@ -120,7 +122,8 @@ def wait_for(item: dict, poster_set: PosterSet, origin: str, problem: str | None
     retire_slot_changes(item["key"], {slot})
     if problem:
         database.update("bindings", "item_key", item["key"], {"note": problem[:300]})
-    event("info", "set", f"{item['title']}: {problem or f'not in the set "{poster_set.title}" yet'}, pending", item["key"])
+    reason = problem or f"not in the set \"{poster_set.title}\" yet"
+    event("info", "set", f"{item['title']}: {reason}, pending", item["key"])
     return True
 
 

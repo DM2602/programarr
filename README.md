@@ -18,8 +18,8 @@ Choose artwork for movies, shows, and seasons. Programarr saves it next to your 
 
 <!-- Screenshot: a title with the picker open, e.g. ![Poster picker](docs/images/posters.png) -->
 
-- **Pick** a whole set from MediUX or ThePosterDB, a single image from TMDB, fanart.tv, or TVmaze, a link,
-  or your own file.
+- **Pick** a whole set from MediUX or ThePosterDB for a title or a franchise, a single image from TMDB,
+  fanart.tv, or TVmaze, a link, or your own file.
 - **Compare** all seasons of a show in one row and change any of them with a click.
 - **Automate** new titles, new seasons, and changed sets by your favorite designers. Anything unclear waits
   in Review.
@@ -142,7 +142,7 @@ saved, and Programarr does not use it.
 
 | Guide | What it covers |
 | --- | --- |
-| [Posters](docs/posters.md) | Library and picker, linked sets, pending seasons, automation, backup |
+| [Posters](docs/posters.md) | Library and picker, linked sets, pending posters, automation, backup |
 | [Lists and flows](docs/lists-and-flows.md) | List sources, match log, exclusions, filters, outputs, schedules |
 | [Collections and Home screen](docs/collections.md) | Collections, queue, franchise posters, row order, dates and weekdays |
 | [Overlays](docs/overlays.md) | The three layers, badge positions, going live, removing overlays |

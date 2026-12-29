@@ -25,6 +25,7 @@ from ..util import KeyedLocks, event, norm_title
 from . import franchises
 
 VOTES = 6  # movies of a Plex franchise asked for their collection
+FULL_SETS = 4  # sets of preferred designers read from ThePosterDB for the picker, one page each with a pause
 _locks = KeyedLocks()  # one change at a time per franchise and library
 
 
@@ -270,7 +271,7 @@ async def find_sets(current: Series, movies: list[dict], link: dict | None = Non
                     fresh: bool = False) -> tuple[list[catalog.Ranked], dict[str, str], str | None]:
     """The sets for a franchise, the linked one first, with what went wrong per source and the page on ThePosterDB.
     ThePosterDB lists only a poster for the collection. The movies of a set are read here for the linked one and for
-    preferred designers."""
+    some of preferred designers."""
     sets: list[PosterSet] = []
     errors: dict[str, str] = {}
     page = None
@@ -288,14 +289,16 @@ async def find_sets(current: Series, movies: list[dict], link: dict | None = Non
         try:
             listed, page = await tpdb.collection_sets(current.english or current.title, fresh)
             sets += listed
-            for index, poster_set in enumerate(sets):
-                if poster_set.source == "tpdb" and catalog.designer_rank("tpdb", poster_set.designer) is not None:
-                    sets[index] = await full(poster_set)
+            ranks = [(catalog.designer_rank("tpdb", entry.designer), entry) for entry in listed]
+            preferred = sorted((pair for pair in ranks if pair[0] is not None), key=lambda pair: pair[0])
+            for _, entry in preferred[:FULL_SETS]:
+                sets[sets.index(entry)] = await full(entry)
         except SourceError as exc:
             errors["tpdb"] = str(exc)
     pinned: list[PosterSet] = []
     if link:
-        linked = next((entry for entry in sets if (entry.source, entry.set_key) == (link["source"], link["set_key"])), None)
+        key = (link["source"], link["set_key"])
+        linked = next((entry for entry in sets if (entry.source, entry.set_key) == key), None)
         sets = [entry for entry in sets if entry is not linked]
         if linked is None or not linked.complete:
             try:
@@ -348,8 +351,8 @@ async def link(library_key: str, collection_id: int, source: str, set_key: str) 
         now = db.now()
         db.get().upsert("franchise_sets", ("library_key", "tmdb_id"), {
             "library_key": library_key, "tmdb_id": collection_id, "title": current.title, "source": source,
-            "set_key": set_key, "set_title": poster_set.title, "designer": poster_set.designer, "set_url": poster_set.url,
-            "linked_at": now, "checked_at": now, "items": "[]", "state": "ok", "note": None})
+            "set_key": set_key, "set_title": poster_set.title, "designer": poster_set.designer,
+            "set_url": poster_set.url, "linked_at": now, "checked_at": now, "items": "[]", "state": "ok", "note": None})
         stored = get(library_key, collection_id)
         totals = {"written": 0, "failed": 0, "waiting": 0, "message": None}
         for index, item in enumerate(movies):
@@ -363,7 +366,8 @@ async def link(library_key: str, collection_id: int, source: str, set_key: str) 
         if totals["failed"] and not stored["items"]:  # not one movie follows the set: as before
             _drop(stored)
             if before:
-                db.get().upsert("franchise_sets", ("library_key", "tmdb_id"), {**before, "items": db.dumps(before["items"])})
+                db.get().upsert("franchise_sets", ("library_key", "tmdb_id"),
+                                {**before, "items": db.dumps(before["items"])})
             return totals
         for key in before["items"] if before else []:  # movies the new set did not take over
             if (before["source"], before["set_key"]) != (source, set_key) and follows(before, key):
@@ -374,7 +378,8 @@ async def link(library_key: str, collection_id: int, source: str, set_key: str) 
 
 
 def _drop(link: dict) -> None:
-    db.get().execute("DELETE FROM franchise_sets WHERE library_key=? AND tmdb_id=?", (link["library_key"], link["tmdb_id"]))
+    db.get().execute("DELETE FROM franchise_sets WHERE library_key=? AND tmdb_id=?",
+                     (link["library_key"], link["tmdb_id"]))
 
 
 async def unlink(library_key: str, collection_id: int) -> bool:
@@ -442,7 +447,9 @@ def _left_alone(item_key: str) -> bool:
     """A movie with a set of its own, a poster chosen for it or found in its folder, or one that was removed on
     purpose."""
     row = db.get().one("SELECT * FROM slots WHERE id=?", (slot_id("movie", item_key),))
-    return bool(binding.get(item_key)) or row is None or binding.chosen(row) or bool(row["file"]) and row["source"] == "extern"
+    if row is None or binding.get(item_key):
+        return True
+    return binding.chosen(row) or bool(row["file"]) and row["source"] == "extern"
 
 
 async def check(library_key: str, collection_id: int, fresh: bool = True) -> dict:
@@ -456,6 +463,8 @@ async def check(library_key: str, collection_id: int, fresh: bool = True) -> dic
         try:
             current = await series(collection_id)
             movies = owned(library_key, current)
+            if not movies:
+                return result  # none left in the library: the link stays for later ones
             poster_set = await load(current, movies, found["source"], found["set_key"], fresh)
         except SourceError as exc:
             _update(found, {"note": str(exc)[:300], "checked_at": db.now()})
@@ -472,6 +481,10 @@ async def check(library_key: str, collection_id: int, fresh: bool = True) -> dic
                 continue
             _english_title(item, current)
             done = await _follow(found, item, poster_set, "auto", replace_all=True)
+            if done["written"]:
+                await notify.send("season", f"Poster set: {item['title']}",
+                                  f"The set \"{poster_set.title}\", linked to {found['title']}, has a poster for it.",
+                                  image=done["image"], item_key=item["key"])
             result["applied"] += done["written"]
             result["waiting"] += done["waiting"]
             result["failed"] += done["failed"]
