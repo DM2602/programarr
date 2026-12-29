@@ -200,7 +200,9 @@ async def build_overlays(world) -> None:
     sonarr.add_episode(386268, 4, 2, now - dt.timedelta(days=2))
     sonarr.add_series(419220, "Shōgun", "shogun")
     sonarr.add_episode(419220, 1, 10, now - dt.timedelta(days=3), finale="season")
-    sonarr.add_series(393189, "Andor", "andor")
+    world.tmdb.add_title("tv", 83867, "Andor", "2022-09-21", tvdb=393189, seasons=[
+        (1, 12, "2022-09-21"), (2, 12, "2025-04-22")])
+    sonarr.add_series(393189, "Andor", "andor", status="ended", tmdb=83867)
     sonarr.add_episode(393189, 2, 12, now - dt.timedelta(days=4), finale="series")
     sonarr.add_episode(412429, 4, 1, now + dt.timedelta(days=12), has_file=False)  # The Bear comes back
     world.radarr.add_movie(872585, "Oppenheimer", "oppenheimer-872585",
