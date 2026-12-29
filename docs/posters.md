@@ -13,7 +13,7 @@ advanced settings of the library.
 | --- | --- |
 | **Library** | Browse your titles and choose posters. |
 | **Review** | Titles that need a decision from you. |
-| **Pending** | Seasons waiting for a poster from their linked set. |
+| **Pending** | Seasons and movies waiting for a poster from their linked set. |
 | **Match existing** | Find the sets that the files already on disk come from, and link them. |
 | **Overlays** | Ratings, video quality, and status on posters. See [Overlays](overlays.md). |
 | **History** | Every change, with earlier posters to restore. |
@@ -53,15 +53,33 @@ A title you apply a set to stays linked to it. Programarr looks at linked sets o
 you choose **Check set** or **Check all sets now**.
 
 - A poster you picked from the set stays while the set still has it.
-- New posters in the set fill the seasons that are waiting for one.
+- New posters in the set fill the seasons and movies that are waiting for one.
 - When the designer replaces a poster, the change goes to **Review** or is applied right away, as set under
   **Settings › Automation › Changes in linked sets**.
 
 Regular checks pause while [automation](#automation) is off.
 
-### Pending seasons
+### Sets for a franchise
 
-A new season that the linked set has no poster for yet waits under **Pending**, for 180 days by default. You
+The movies of a series such as *Dune* can follow one set together. **Pick a set** is under **Franchise** on the page
+of each of its movies, and under **Movies** on the page of the franchise in **Collections › Franchises**.
+
+- **Apply set** writes the set's posters for all movies of the series in the library. Files that were there go to
+  the archive.
+- A movie the set has no poster for waits under **Pending** and keeps its file until then. A poster you chose
+  yourself stays for good.
+- A movie that arrives in Plex later gets its poster from the set, or waits under **Pending** as well.
+- The set is for the movies only. The franchise's own poster in Plex stays the one
+  [drawn by Programarr](collections.md#franchise-posters).
+- You can still choose another poster or set for a single movie. The set of the franchise then leaves it alone.
+- For a set on ThePosterDB, **Load full set** shows the posters of the movies.
+
+Which movies belong together comes from TMDB, or from MediUX without a TMDB key. One movie is enough, Plex does not
+need to have a collection of the series yet. Each library has its own link.
+
+### Pending
+
+A new season or movie that the linked set has no poster for yet waits under **Pending**, for 180 days by default. You
 can select a poster yourself or dismiss it.
 
 MediUX takes its seasons from TMDB. When TMDB drops one, such as season 3 of *The Terror*, MediUX still has
@@ -81,7 +99,7 @@ Turn on **Write posters automatically** under **Settings › Automation** when y
 
 - applies a set of your preferred designers to new titles, and sends the others to **Review**
 - waits for sets that cover the show and all its seasons, if you want complete ones only
-- gives new seasons their poster from the linked set
+- gives new seasons, and new movies of a franchise, their poster from the linked set
 - keeps the movies of a collection in the same set.
 
 Your list of preferred designers decides which set wins. Signed in to MediUX, the designers you follow there
@@ -95,7 +113,7 @@ count after your own list, and those you hide are left out.
   can unlock the poster in Plex, so that Plex uses the file.
 - **Keep Plex poster as file** saves the poster Plex shows for titles without a file, for movies by default,
   or for movies and shows. New titles get at least an hour for Plex to find a poster, and titles in **Review**
-  are left alone.
+  are left alone. A pending season or movie still gets the poster of its set later.
 - **Import from Plex** under **Match existing** adopts the posters selected in Plex and fills in missing files,
   once for the whole library.
 - **Back up all posters** keeps a copy of each poster in `/data/backup`, by library and TMDB, TVDB, or IMDb ID.

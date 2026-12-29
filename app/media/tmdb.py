@@ -5,6 +5,7 @@ Uses the same key as the poster module (Settings › Sources), a v3 key or a v4 
 from __future__ import annotations
 
 import asyncio
+import json
 import re
 
 import httpx
@@ -72,6 +73,22 @@ async def get(path: str, params: dict | None = None) -> dict | None:
     if not isinstance(data, dict):
         raise TmdbError("TMDB sent unexpected data")
     return data
+
+
+async def cached(path: str, params: dict | None = None, ttl: int = 7 * 86400, fresh: bool = False) -> dict:
+    """Like get, kept for a week: what TMDB says about a movie collection and its movies."""
+    key = f"tmdb:{path}:{json.dumps(params or {}, sort_keys=True)}"
+    data = None if fresh else cache.get(key)
+    if data is None:
+        data = await get(path, params) or {}
+        cache.put(key, data, ttl)
+    return data
+
+
+def language() -> str:
+    """The first language of the settings, for names as Plex shows them."""
+    first = str(settings.get("tmdb_languages") or "").split(",")[0].strip()
+    return first if len(first) == 2 and first.isalpha() else "en"
 
 
 def year_of(date: str | None) -> int | None:

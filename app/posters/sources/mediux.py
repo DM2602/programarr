@@ -402,14 +402,37 @@ async def movie_sets(tmdb_id: str, fresh: bool = False) -> tuple[dict, list[Post
             [poster_set for poster_set in sets if poster_set.images])
 
 
-async def get_set(set_key: str, tmdb_id: str | None = None) -> PosterSet | None:
-    """One set as MediUX has it now (for links and update checks); None when it is gone."""
+async def movie_collection(tmdb_id: str) -> int | None:
+    """The movie collection (TMDB's id) a movie belongs to."""
+    info = await _get(f"/movies/{tmdb_id}") or {}
+    found = info.get("collection") if isinstance(info.get("collection"), dict) else {}
+    return int(found["id"]) if str(found.get("id") or "").isdigit() else None
+
+
+async def collection(collection_id: int, fresh: bool = False) -> dict | None:
+    """A movie collection with its title and movies, or None if MediUX does not know it."""
+    info = await _get(f"/collections/{collection_id}", fresh)
+    return info if isinstance(info, dict) else None
+
+
+async def collection_sets(collection_id: int, fresh: bool = False) -> list[PosterSet]:
+    """The sets of a movie collection with the posters of all its movies. The designer's poster for the collection
+    itself is left out, and with it the sets that have nothing else."""
+    context = await _context()
+    sets = [_collection_set(raw, context, None)
+            for raw in await _title_sets("collections", str(collection_id), "collection-set", fresh)]
+    return [poster_set for poster_set in sets if poster_set.images]
+
+
+async def get_set(set_key: str, tmdb_id: str | None = None, fresh: bool = True) -> PosterSet | None:
+    """One set as MediUX has it now (for links and update checks); None when it is gone. fresh=False takes the answer
+    of the last hours, for the next title of a set that was just read."""
     kind, _, set_id = set_key.partition(":")
     if kind not in SET_PATHS:
         raise SourceError(f"Unknown MediUX set type: {set_key}")
     if not set_id.isdigit():
         return None
-    raw = await _get(f"/{SET_PATHS[kind]}/{set_id}", fresh=True)
+    raw = await _get(f"/{SET_PATHS[kind]}/{set_id}", fresh=fresh)
     if not isinstance(raw, dict):
         return None
     context = await _context()

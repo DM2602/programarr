@@ -112,9 +112,9 @@ browser test, so your own run is the only one. More on the demo, Vite and releas
 
 | Term | Meaning | Not |
 | --- | --- | --- |
-| Pending | Seasons waiting for a poster in their set | Waiting |
+| Pending | Seasons and movies waiting for a poster in their set | Waiting |
 | Queue | Titles waiting for Plex before they join a collection | Pending |
-| Franchises | Film series that Plex creates itself | Collections |
+| Franchises | Film series from TMDB, which Plex turns into collections itself | Collections |
 | Unresolved | Entries in the match log without a clear match | Uncertain (only the badge) |
 | Manual | Chosen by the user | By hand |
 | Dry run, Go live | A flow or overlay without and with changes | Test mode, Activate |
@@ -145,6 +145,8 @@ These are settled. They can look like gaps or bugs, so do not "fix" them on the 
   are already there keep their profile and tags.
 - Existing poster files are archived before they are replaced. Automation leaves manual posters alone.
 - Franchises that already exist when a library is first read wait for **Apply**, even with automation on.
+- Only the user links a franchise to a poster set. The set is for its movies. The franchise's own poster in Plex stays
+  the drawn one, also when the set has one for the collection.
 - Overlays are written to files in the media folder, never uploaded to Plex. The clean original is kept.
 - Collections made by others are only deleted when the user selects them.
 

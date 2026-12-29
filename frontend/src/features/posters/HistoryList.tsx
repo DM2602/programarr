@@ -37,6 +37,7 @@ const HOW: Record<string, { tone: Tone; icon: ReactNode }> = {
   adopt: plex,
   plex: plex,
   plex_file: plex,
+  keep: plex,
   backup: { tone: "purple", icon: <ArchiveBoxArrowDownIcon className={ICON} /> },
   system: { tone: "gray", icon: <Cog6ToothIcon className={ICON} /> },
 };

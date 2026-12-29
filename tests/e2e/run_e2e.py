@@ -1624,6 +1624,69 @@ def run_browser(world, keep: bool, shots: Path | None) -> int:
         page.request.delete(BASE + f"/api/flows/{g_flow_id}", headers={"X-Programarr": "1"})
         steps.ok("Grouped collections: dry-run preview card and phone layout", page)
 
+        # 42l — A set for the movies of a franchise, picked on the page of one of them
+        from app.collections import franchise_sets
+
+        franchise = db.get().one("SELECT * FROM franchises WHERE title='Dune Filmreihe'")
+        drawn = world.plex.collections[franchise["plex_key"]]["poster"]
+        series, first, second = franchise["tmdb_id"], key_of("Dune"), key_of("Dune: Part Two")
+
+        def designer_of(key: str) -> str | None:
+            return db.get().scalar("SELECT designer FROM slots WHERE id=?", (f"m:{key}",))
+
+        goto(page, f"/item/{first}")
+        section = page.locator(f"[data-franchise='{series}']")
+        section.get_by_text("Filme, 2 of 2 movies").wait_for()
+        assert section.locator("[aria-current=page]").get_attribute("href") == f"/item/{first}"
+        section.get_by_role("button", name="Pick a set").click()
+        page.wait_for_selector(".picker[data-open] .set-block")
+        sets = page.locator(".picker .set-block")
+        assert sorted(sets.locator("h3").all_inner_texts()) == ["DIIIVOY", "MrBunker", "fwlolx", "mikenobbs"]
+        complete, partly, unread = (sets.filter(has_text=name) for name in ("fwlolx", "mikenobbs", "MrBunker"))
+        assert complete.get_by_test_id("coverage").inner_text() == "2 of 2 movies"
+        assert complete.locator("figure").count() == 2  # the designer's poster for the collection is not among them
+        assert "Movies not loaded" in unread.get_by_test_id("coverage").inner_text()
+        unread.get_by_role("button", name="Load full set").click()
+        unread.get_by_text("Missing: Dune: Part Two").wait_for()
+        assert "1 of 2 movies" in partly.get_by_test_id("coverage").inner_text()
+        page.set_viewport_size({"width": 390, "height": 844})
+        assert not page.evaluate("() => document.documentElement.scrollWidth > window.innerWidth + 1"), "too wide for a phone"
+        page.set_viewport_size({"width": 1360, "height": 900})
+        partly.get_by_role("button", name="Apply set").click()
+        wait_for(lambda: designer_of(first) == "mikenobbs", what="the poster of the set")
+        section.get_by_test_id("franchise-set").wait_for()
+        section.locator("[data-movie='693134']").get_by_text("Pending").wait_for()
+        assert world.plex.collections[franchise["plex_key"]]["poster"] == drawn
+        goto(page, "/pending")
+        entry = page.locator(f".pending-list [data-slot='m:{second}']").inner_text()
+        assert "Dune: Part Two (2024)" in entry and "mikenobbs (MediUX)" in entry, entry
+        steps.ok("Set for a franchise: a movie gets its poster, the one the set lacks is pending", page)
+
+        # 42m
+        poster_set = franchise_sets.get("1", series)["set_key"].split(":")[1]
+        world.mediux.add_to_collection_set(poster_set, "693134", "Dune: Part Two", 2024)
+        goto(page, f"/collections/franchises/{franchise['id']}")
+        section.get_by_role("button", name="Check set").click()
+        wait_for(lambda: designer_of(second) == "mikenobbs", what="the pending poster")
+        section.locator("[data-movie='693134']").get_by_text("MediUX, mikenobbs").wait_for()
+        assert section.get_by_text("Pending").count() == 0
+        parts = [*world.tmdb.collections[series]["parts"], (1170608, "Dune: Part Three", "2026-12-16")]
+        world.tmdb.add_collection(series, "Dune Filmreihe", parts)
+        world.mediux.add_to_collection_set(poster_set, "1170608", "Dune: Part Three", 2026)
+        third = world.plex.add_movie("Dune: Part Three", 2026, "1170608")
+        goto(page, "/")
+        page.get_by_role("button", name="Sync now").click()
+        wait_for(lambda: designer_of(third) == "mikenobbs", what="the poster of the new movie")
+        goto(page, f"/item/{third}")
+        section.get_by_text("Filme, 3 of 3 movies").wait_for()
+        section.get_by_role("button", name="Unlink").click()
+        page.click("[role=dialog] button[type=submit]")
+        section.get_by_text("No set linked").wait_for()
+        assert not franchise_sets.links() and binding_of(third) is None
+        assert Path(db.get().scalar("SELECT file FROM slots WHERE id=?", (f"m:{third}",))).exists()
+        world.plex.items.pop(third)
+        steps.ok("A new movie of the franchise gets its poster from the set; unlinked, the files stay", page)
+
         # 43
         visited: set[str] = set()
         for path in MAIN_PAGES:

@@ -7,7 +7,7 @@ import time
 
 from . import apply, auto, backup, binding, catalog, detect, library, paths, reviews, status, views
 from .. import cache, config, db, jobs, notify, settings
-from ..collections import franchises
+from ..collections import franchise_sets, franchises
 from ..collections import sync as collection_sync
 from ..overlays import engine as overlays
 from .apply import Assignment
@@ -358,17 +358,36 @@ async def check_sets(item_keys: list[str] | None = None) -> dict:
                               f"WHERE i.gone=0 AND NOT {status.DONE_SQL}")
         item_keys = [row["item_key"] for row in rows if source_enabled(row["source"])]
     totals = {"checked": 0, "applied": 0, "changed": 0, "waiting": 0, "gave_up": 0, "failed": 0}
+    following = franchise_sets.following()
+    read: set[tuple[str, str]] = set()  # sets asked for in this run: the movies of a franchise share one
     for index, key in enumerate(item_keys):
         jobs.progress(index, len(item_keys), "Checking sets…")
+        bound = binding.get(key) or {}
+        shared = (bound.get("source"), bound.get("set_key"))
         try:
-            result = await binding.check_binding(key)
+            result = await binding.check_binding(key, fresh=shared not in read, announce=not (full and key in following))
         except Exception as exc:  # noqa: BLE001
             totals["failed"] += 1
             event("warning", "set", f"Set check failed: {exc}", key)
             continue
+        if not result.get("failed"):
+            read.add(shared)
         totals["checked"] += 1
         for name in ("applied", "changed", "waiting", "gave_up", "failed"):
             totals[name] += result.get(name, 0)
+    for link in franchise_sets.links() if full else []:
+        if not source_enabled(link["source"]):
+            continue
+        jobs.progress(message=f"Checking sets… {link['title']}")
+        try:
+            result = await franchise_sets.check(link["library_key"], link["tmdb_id"],
+                                                fresh=(link["source"], link["set_key"]) not in read)
+        except Exception as exc:  # noqa: BLE001
+            totals["failed"] += 1
+            event("warning", "set", f"Set check failed: {link['title']}: {exc}")
+            continue
+        for name in ("applied", "waiting", "failed"):
+            totals[name] += result[name]
     if full:
         settings.set("last_set_check", db.now())
     jobs.progress(len(item_keys), len(item_keys), "Done")
@@ -445,7 +464,7 @@ def _slot_decided(item_key: str, slot: str, *, acknowledge: bool = False) -> Non
     reviews.resolve_for(item_key, ("new_item", "plex"))
     if slot.split(":")[0] == "S":
         reviews.resolve_for(item_key, ("new_season",), season=int(slot.split(":")[2]), any_season=False)
-        db.get().update("slots", "id", slot, {"waiting": 0})
+    db.get().update("slots", "id", slot, {"waiting": 0})
     binding.retire_slot_changes(item_key, {slot}, acknowledge=acknowledge)
 
 
@@ -469,7 +488,7 @@ async def _keep(item: dict, slot: str, plex: Plex) -> bool:
         if row["plex_state"] not in ("ok", None):
             await apply.refresh_in_plex(item, [slot], plex)
         return True
-    return await apply.keep_plex_poster(item["key"], slot, plex)
+    return await apply.keep_plex_poster(item["key"], slot, plex, origin="keep")
 
 
 async def keep_current(item_key: str, slot: str) -> dict:

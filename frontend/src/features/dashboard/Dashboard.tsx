@@ -111,7 +111,7 @@ function todos(todo: Overview["todo"]): Todo[] {
       key: "pending",
       to: "/pending",
       count: todo.pending,
-      text: todo.pending === 1 ? "season pending" : "seasons pending",
+      text: todo.pending === 1 ? "poster pending" : "posters pending",
       tone: "indigo",
       icon: ClockIcon,
     },

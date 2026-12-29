@@ -42,6 +42,11 @@ function FranchiseCard({ row, showLibrary }: { row: Franchise; showLibrary: bool
         {plural(row.count, "movie", "movies")}
         {showLibrary ? `, ${row.library}` : ""}
       </p>
+      {row.designer && (
+        <p className="truncate text-xs text-gray-500" title={`Set for the movies: ${row.designer}, ${row.source_label}`} data-testid="movie-set">
+          Set by {row.designer}
+        </p>
+      )}
     </Link>
   );
 }

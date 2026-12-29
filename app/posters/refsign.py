@@ -46,6 +46,7 @@ def poster_set(token: str) -> PosterSet:
 def image_dict(image: ImageRef) -> dict:
     """What the picker needs about one image, with its signed token."""
     token = sign_ref(image)
+    movie = str(image.extra.get("tmdb") or "")
     return {
         "token": token,
         "thumb": f"/img/ref/{token}",
@@ -61,4 +62,5 @@ def image_dict(image: ImageRef) -> dict:
         "source": image.source,
         "selected": bool(image.extra.get("selected")),
         "local": bool(image.extra.get("local")),
+        "tmdb_id": int(movie) if movie.isdigit() else None,
     }

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from . import backup, binding, catalog, detect, reviews
 from .. import db, notify, settings
+from ..collections import franchise_sets
 from .sources.base import SOURCE_NAMES, SourceError
 from ..util import event, season_label
 
@@ -59,11 +60,16 @@ async def handle_new_item(item_key: str) -> str:
     if binding.get(item_key):
         return "bound"
     # A title Plex added again (deleted and downloaded anew) gets its posters back from the backup.
-    if await backup.restore(item_key):
+    restored = await backup.restore(item_key)
+    if restored:
         try:
             await detect.relink(item_key)
         except SourceError:
             pass
+    linked = await franchise_sets.new_movie(item)
+    if linked and linked != "set_gone":
+        return linked
+    if restored:
         return "restored"
     try:
         ranked, found = await catalog.gather_ranked(item, complete_top=2)
@@ -72,7 +78,9 @@ async def handle_new_item(item_key: str) -> str:
         return "error"
     item = database.one("SELECT * FROM items WHERE key=?", (item_key,)) or item
     candidates = [entry.public() for entry in ranked[:8]]
-    if not settings.get("auto_new"):
+    if linked:
+        choice, reason = None, "The set linked to the franchise is no longer available"
+    elif not settings.get("auto_new"):
         reason = "Automation is off"
         choice = None
     else:

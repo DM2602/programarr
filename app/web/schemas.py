@@ -343,6 +343,7 @@ class ImageView(Model):
     source: str
     selected: bool = False
     local: bool = False
+    tmdb_id: int | None = None  # the movie a poster in a franchise's set is for
 
 
 class SetView(Model):
@@ -1688,6 +1689,8 @@ class FranchiseBrief(Model):
     error: str | None = None
     image: str  # the poster from here, or the one Plex shows (state plex)
     applied_at: int | None = None
+    designer: str | None = None  # of the set linked for its movies
+    source_label: str | None = None
 
 
 class FranchiseCounts(Model):
@@ -1742,6 +1745,47 @@ class FranchiseBackgrounds(Model):
     groups: list[FranchiseBackgroundGroup]
     proposal: str | None = None  # token of the proposed background
     error: str | None = None
+
+
+class FranchiseMovie(Model):
+    """A movie of the series, in the library or not."""
+    tmdb_id: int
+    title: str
+    year: int | None = None
+    date: str | None = None  # release
+    item_key: str | None = None  # None: not in the library
+    thumb: str | None = None
+    has_file: bool = False
+    origin: str | None = None  # where the poster comes from
+    linked: bool = False  # follows the franchise's set
+    pending: bool = False
+
+
+class FranchiseMovies(Model):
+    """A film series in one library: its movies and the poster set they follow."""
+    library_key: str
+    library: str
+    tmdb_id: int
+    title: str
+    count: int  # movies in the library
+    franchise_id: int | None = None  # the collection Plex made of it
+    image: str | None = None
+    movies: list[FranchiseMovie]
+    binding: BindingView | None = None
+    links: list[Link] = []
+
+
+class FranchiseLookup(Model):
+    franchise: FranchiseMovies | None = None
+    error: str | None = None
+
+
+class FranchiseSets(Model):
+    """Sets for a franchise. covers and missing of a set are TMDB ids of movies in the library."""
+    sets: list[SetView]
+    errors: dict[str, str]
+    tpdb_url: str | None = None
+    missing: dict[str, str] = {}  # how to turn on MediUX or ThePosterDB, while one is off
 
 
 class FranchiseApply(Body):

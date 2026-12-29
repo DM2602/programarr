@@ -35,6 +35,7 @@ ORIGINS = {
     "adopt": "Imported from Plex",
     "plex": "Selected in Plex",
     "plex_file": "Plex poster kept",
+    "keep": "Plex poster kept",
     "backup": "Restored from backup",
     "system": "Programarr",
 }
@@ -262,8 +263,11 @@ def add_season_posters(cards: list[dict]) -> None:
 
 def binding_view(item_key: str) -> dict | None:
     bound = binding.get(item_key)
-    if not bound:
-        return None
+    return link_view(bound) if bound else None
+
+
+def link_view(bound: dict) -> dict:
+    """The set a title or a franchise is linked to."""
     return {
         "source": bound["source"],
         "source_label": source_name(bound["source"]),
@@ -307,7 +311,8 @@ def recent_cards(limit: int = 14) -> list[dict]:
     rows = database.query(
         "SELECT h.*, i.title, i.type FROM history h JOIN items i ON i.key=h.item_key "
         # Plex posters kept as files and copies from the backup are not new posters.
-        "WHERE h.action='write' AND COALESCE(h.origin, '') NOT IN ('plex_file', 'backup') ORDER BY h.id DESC LIMIT 200")
+        "WHERE h.action='write' AND COALESCE(h.origin, '') NOT IN ('plex_file', 'keep', 'backup') "
+        "ORDER BY h.id DESC LIMIT 200")
     groups: list[dict] = []
     for row in rows:
         last = groups[-1] if groups else None
@@ -349,7 +354,6 @@ def recent_cards(limit: int = 14) -> list[dict]:
 
 def _set_view(poster_set: PosterSet, **extra) -> dict:
     return {
-        "token": refsign.sign_set(poster_set),
         "source": poster_set.source,
         "source_label": source_name(poster_set.source),
         "set_key": poster_set.set_key,
@@ -362,11 +366,12 @@ def _set_view(poster_set: PosterSet, **extra) -> dict:
     }
 
 
-def set_view(entry: catalog.Ranked, bound: dict | None = None) -> dict:
-    """One set in the picker, with coverage of the title's seasons."""
+def set_view(entry: catalog.Ranked, bound: dict | None = None, token: str | None = None) -> dict:
+    """One set in the picker, with coverage of the title's seasons or the franchise's movies."""
     poster_set = entry.set
     return _set_view(
         poster_set,
+        token=token or refsign.sign_set(poster_set),
         rank=entry.rank,
         covers=entry.covers,
         missing=entry.missing,
