@@ -119,6 +119,10 @@ certain genres, to Radarr and into a Plex collection.
 and whether a title is in Plex. Three more look at what Plex knows about the movies in a library, see below. Filters
 with rules send a title to the first branch that fits, or to all of them. **No match** takes the rest.
 
+If a **Plex library** title cannot be identified on TMDB, the run reports an incomplete source.
+MDBList stays unchanged and mirrored collections keep their members. A successfully synced empty library
+is complete, so a mirror can remove its last member. Multiple editions of a matched title count as one output.
+
 ### Plex movie filter
 
 Sorts the movies of one Plex library by plays, runtime, and date added. Put several in a row to combine
