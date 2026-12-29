@@ -91,7 +91,8 @@ def _mark_waiting(item: dict, poster_set: PosterSet) -> list[int]:
 
 
 def chosen(row: dict) -> bool:
-    """A poster picked by the user, a file from elsewhere, or one that was removed on purpose."""
+    """A poster picked by the user, one changed outside Programarr, or one removed on purpose. Not a file that was there
+    before Programarr: applying a set is the decision to replace it, now or once the set has a poster."""
     if row["mode"] == "manual":
         return not apply.kept_from_plex(row)
     return row["mode"] == "extern" and bool(row["file"])

@@ -132,6 +132,22 @@ async def test_movies_the_set_lacks_wait_unless_their_poster_was_chosen(matrix):
                                                        "Poster set: Matrix Revolutions"]
 
 
+async def test_a_file_from_before_is_replaced_once_the_set_has_a_poster(matrix):
+    """As for the seasons of a show: applying the set is the decision to replace the files that are there."""
+    world = matrix
+    own = world.plex.local(world.plex.items[world.keys["604"]]["file"]).parent / "poster.jpg"
+    own.write_bytes(poster_for("from another tool"))
+    await tasks.check_folders()
+    small = world.mediux.add_collection_set(str(SERIES), "The Matrix Collection", "trinity", MATRIX[:1])
+    assert (await link(world, small))["waiting"] == 1
+    assert pending(world) == ["604"] and own.read_bytes() == poster_for("from another tool")
+    world.mediux.add_to_collection_set(small, *MATRIX[1])
+    assert (await tasks.check_sets())["applied"] == 1 and slot(world, "604")["designer"] == "trinity"
+    archived = db.get().scalar("SELECT archived FROM history WHERE slot_id=? ORDER BY id DESC LIMIT 1",
+                               (slot(world, "604")["id"],))
+    assert Path(archived).read_bytes() == poster_for("from another tool")
+
+
 async def test_another_set_takes_over(matrix):
     world = matrix
     await link(world)

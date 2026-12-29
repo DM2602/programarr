@@ -66,8 +66,9 @@ of each of its movies, and under **Movies** on the page of the franchise in **Co
 
 - **Apply set** writes the set's posters for all movies of the series in the library. Files that were there go to
   the archive.
-- A movie that arrives in Plex later gets its poster from the set. If the set has none yet, the movie waits under
-  **Pending**.
+- A movie the set has no poster for waits under **Pending** and keeps its file until then. A poster you chose
+  yourself stays for good.
+- A movie that arrives in Plex later gets its poster from the set, or waits under **Pending** as well.
 - The set is for the movies only. The franchise's own poster in Plex stays the one
   [drawn by Programarr](collections.md#franchise-posters).
 - You can still choose another poster or set for a single movie. The set of the franchise then leaves it alone.
