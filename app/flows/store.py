@@ -86,10 +86,12 @@ def update(flow_id: int, *, name: str | None = None, graph: dict | None = None, 
             values["graph"] = db.dumps(clean)
             values["version"] = flow["version"] + 1
     if schedule_text is not UNSET:
-        values["schedule"] = schedule.normalise(schedule_text)
-    if enabled is not None:
+        normalised = schedule.normalise(schedule_text)
+        if normalised != flow["schedule"]:
+            values["schedule"] = normalised
+    if enabled is not None and int(enabled) != flow["enabled"]:
         values["enabled"] = int(enabled)
-    if dry_run is not None:
+    if dry_run is not None and int(dry_run) != flow["dry_run"]:
         values["dry_run"] = int(dry_run)
     if "schedule" in values or "enabled" in values:
         active = values.get("enabled", flow["enabled"])

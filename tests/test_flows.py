@@ -64,9 +64,14 @@ def test_schedules():
     assert schedule.describe("0 */4 * * *") == "Cron 0 */4 * * *"
     for wrong, message in (("every:5m", "Minimum interval is 15 minutes"), ("every 6h", "every:6h"),
                            ("1 2 3", "five fields"), ("61 * * * *", "0–59"), ("0 0 31 2 *", "never occurs"),
-                           ("0 0 * * funday", "not valid")):
+                           ("0 0 * * funday", "not valid"), ("0, 8 * * *", "empty entry"),
+                           (",0 8 * * *", "empty entry"), ("0,,30 8 * * *", "empty entry"),
+                           ("/5 * * * *", "missing value before '/'"), ("0 8, * * *", "empty entry")):
         with pytest.raises(schedule.ScheduleError, match=message):
             schedule.normalise(wrong)
+    assert schedule.parse_cron("0,30 8 * * *").minutes == {0, 30}
+    assert schedule.parse_cron("*/15 * * * *").minutes == {0, 15, 30, 45}
+    assert schedule.parse_cron("10-30/5 * * * *").minutes == {10, 15, 20, 25, 30}
     start = datetime(2026, 11, 24, 21, 13).timestamp()
     assert schedule.next_run("every:6h", start) == start + 6 * 3600
     assert datetime.fromtimestamp(schedule.next_run("0 6 * * *", start)) == datetime(2026, 11, 25, 6, 0)
@@ -76,6 +81,36 @@ def test_schedules():
     assert datetime.fromtimestamp(schedule.next_run("0 0 1 * 5", start)) == datetime(2026, 11, 27, 0, 0)
     assert schedule.parse_cron("0 0 * * 5-7").weekdays == {0, 5, 6}
     assert schedule.next_run(None, start) is None
+
+
+def test_update_preserves_next_run_when_schedule_unchanged(lists, client, monkeypatch):  # noqa: F811
+    now = [10_000]
+    monkeypatch.setattr(db, "now", lambda: now[0])
+    flow_id = store.create("Original", top10(), "every:6h", enabled=True)
+    assert store.get(flow_id)["next_run_at"] == 31_600
+
+    # Renaming one second before the deadline with the same schedule preserves next_run_at.
+    now[0] = 31_599
+    updated = store.update(flow_id, name="Renamed", schedule_text="every:6h", enabled=True)
+    assert updated["next_run_at"] == 31_600
+
+    # Normalised equivalent schedule also preserves next_run_at.
+    updated = store.update(flow_id, schedule_text=" EVERY:6H ")
+    assert updated["next_run_at"] == 31_600
+
+    # API PUT echoing unchanged schedule and enabled state preserves next_run_at.
+    res = client.put(f"/api/flows/{flow_id}", json={"name": "Renamed again", "schedule": "every:6h", "enabled": True})
+    assert res.status_code == 200 and res.json()["next_run_at"] == 31_600
+
+    # Changing the schedule recalculates next_run_at.
+    updated = store.update(flow_id, schedule_text="every:12h")
+    assert updated["next_run_at"] == 31_599 + 12 * 3600
+
+    # Disabling clears next_run_at; re-enabling recalculates it.
+    updated = store.update(flow_id, enabled=False)
+    assert updated["next_run_at"] is None
+    updated = store.update(flow_id, enabled=True)
+    assert updated["next_run_at"] == 31_599 + 12 * 3600
 
 
 # -- graph checks ------------------------------------------------------------------------------------
