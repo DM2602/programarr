@@ -103,9 +103,9 @@ def chosen(row: dict) -> bool:
     return row["mode"] == "extern" and bool(row["file"])
 
 
-def wait_for(item: dict, poster_set: PosterSet, origin: str) -> bool:
+def wait_for(item: dict, poster_set: PosterSet, origin: str, problem: str | None = None) -> bool:
     """Link a movie to a set that has no poster for it yet, so that it stays pending like a season. Unlike a season it
-    is left out if the user chose its poster. Returns whether it is pending now."""
+    is left out if the user chose its poster. problem: why it waits if not for the set. Returns whether it is pending."""
     database = db.get()
     slot = slot_id("movie", item["key"])
     row = database.one("SELECT * FROM slots WHERE id=?", (slot,))
@@ -118,7 +118,9 @@ def wait_for(item: dict, poster_set: PosterSet, origin: str) -> bool:
     database.update("slots", "id", slot, values)
     reviews.resolve_for(item["key"], ("new_item", "detect"))
     retire_slot_changes(item["key"], {slot})
-    event("info", "set", f"{item['title']}: not in the set \"{poster_set.title}\" yet, pending", item["key"])
+    if problem:
+        database.update("bindings", "item_key", item["key"], {"note": problem[:300]})
+    event("info", "set", f"{item['title']}: {problem or f'not in the set "{poster_set.title}" yet'}, pending", item["key"])
     return True
 
 

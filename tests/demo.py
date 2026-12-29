@@ -280,7 +280,7 @@ async def build_collections(world) -> None:
     from app.flows import engine, store
     from tests.fakes.images import poster_for
 
-    plex, tpdb, tmdb = world.plex, world.tpdb, world.tmdb
+    plex, mediux, tpdb, tmdb = world.plex, world.mediux, world.tpdb, world.tmdb
     for tmdb_id, title, date, genres in ((438631, "Dune", "2021-09-15", (878, 12)),
                                          (693134, "Dune: Part Two", "2024-02-27", (878, 12)),
                                          (872585, "Oppenheimer", "2023-07-19", (18, 36)),
@@ -327,15 +327,27 @@ async def build_collections(world) -> None:
     plex.add_collection("2", "Apple TV+", [keys["Severance"], keys["Slow Horses"]], labels=("Kometa",))
     # Franchises Plex makes itself from TMDB's movie collections. Dune gets a poster drawn here (waiting for
     # Apply: automation is off), the Lord of the Rings keeps the one uploaded in Plex.
-    tmdb.add_collection(726871, "Dune Filmreihe", [(438631, "Dune", "2021-09-15"), (693134, "Dune: Part Two", "2024-02-27")])
+    tmdb.add_collection(726871, "Dune Filmreihe", [(438631, "Dune", "2021-09-15"), (693134, "Dune: Part Two", "2024-02-27")],
+                        english=("Dune Collection", ["Dune", "Dune: Part Two"]))
     tmdb.add_collection(119, "Der Herr der Ringe Filmreihe", [
         (120, "Der Herr der Ringe: Die Gefährten", "2001-12-18"), (121, "Der Herr der Ringe: Die zwei Türme", "2002-12-18"),
-        (122, "Der Herr der Ringe: Die Rückkehr des Königs", "2003-12-17")])
+        (122, "Der Herr der Ringe: Die Rückkehr des Königs", "2003-12-17")],
+        english=("The Lord of the Rings Collection", [
+            "The Lord of the Rings: The Fellowship of the Ring", "The Lord of the Rings: The Two Towers",
+            "The Lord of the Rings: The Return of the King"]))
     plex.add_collection("1", "Dune Filmreihe", [keys["Dune"], keys["Dune: Part Two"]], automatic=True)
     lotr = plex.add_collection("1", "Der Herr der Ringe Filmreihe",
                                [keys["Der Herr der Ringe: Die Gefährten"]], automatic=True)
     plex.upload_collection_poster(lotr, poster_for("own-lotr-collection", "OWN"))
     await franchises.sync()
+    # Sets for the movies of Dune: complete or only the first one, on MediUX and on ThePosterDB. Not linked yet.
+    first, second = ("438631", "Dune", 2021), ("693134", "Dune: Part Two", 2024)
+    mediux.add_collection_set("726871", "Dune Collection", "fwlolx", [first, second], own_poster=True)
+    mediux.add_collection_set("726871", "Dune Collection", "mikenobbs", [first])
+    page = tpdb.add_item("Dune Collection", None, "collection")
+    movies = [tpdb.add_item(title, year, "movie") for _, title, year in (first, second)]
+    tpdb.add_collection_set(page, "DIIIVOY", movies)
+    tpdb.add_collection_set(page, "MrBunker", movies[:1])
     for name, designers in (("Science Fiction", ("DIIIVOY", "MrBunker")), ("Family", ("fwlolx",))):
         page = tpdb.add_item(name, None, "collection")
         for designer in designers:

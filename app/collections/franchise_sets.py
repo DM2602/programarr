@@ -85,14 +85,26 @@ async def collection_of(item: dict) -> int | None:
     return found
 
 
-async def series(collection_id: int) -> Series:
-    """The collection with its movies by release, named as Plex names them if TMDB is set up."""
+async def series(collection_id: int, member: str | None = None) -> Series:
+    """The collection with its movies by release, named as Plex names them if TMDB is set up. member: a movie that is
+    part of it. If it is not listed, the kept answer is from before TMDB added it."""
+    found = await _series(collection_id)
+    if member and str(member) not in found.ids():
+        try:
+            return await _series(collection_id, fresh=True)
+        except SourceError:
+            pass
+    return found
+
+
+async def _series(collection_id: int, fresh: bool = False) -> Series:
     async def from_tmdb() -> Series | None:
         path = f"/collection/{collection_id}"
-        english = await tmdb.cached(path, {"language": "en-US"})
+        english = await tmdb.cached(path, {"language": "en-US"}, fresh=fresh)
         if not english.get("id"):
             return None
-        local = english if tmdb.language() == "en" else await tmdb.cached(path, {"language": tmdb.language()})
+        local = (english if tmdb.language() == "en"
+                 else await tmdb.cached(path, {"language": tmdb.language()}, fresh=fresh))
         titles = {part.get("id"): part.get("title") for part in local.get("parts") or []}
         movies = [Movie(int(part["id"]), titles.get(part["id"]) or part.get("title") or "", part.get("title") or "",
                         part.get("release_date") or None, part.get("poster_path"))
@@ -101,7 +113,7 @@ async def series(collection_id: int) -> Series:
                       local.get("poster_path") or english.get("poster_path"), movies)
 
     async def from_mediux() -> Series | None:
-        info = await mediux.collection(collection_id)
+        info = await mediux.collection(collection_id, fresh)
         if info is None:
             return None
         movies = [Movie(int(movie["id"]), movie.get("title") or "", movie.get("title") or "",
@@ -316,7 +328,7 @@ async def _follow(link: dict, item: dict, poster_set: PosterSet, origin: str, re
         return {"written": 0, "failed": 0, "waiting": int(waits), "message": None, "image": None}
     result = await binding.bind(item["key"], own, origin=origin, replace_all=replace_all)
     message = next((outcome["message"] for outcome in result["outcomes"] if not outcome["ok"]), None)
-    if not result["failed"] or not _has_file(item["key"]) and binding.wait_for(item, own, origin):
+    if not result["failed"] or not _has_file(item["key"]) and binding.wait_for(item, own, origin, message):
         _reached(link, item["key"])  # after a failed write without any poster yet: the next set check tries again
     return {"written": result["written"], "failed": result["failed"], "waiting": 0, "message": message,
             "image": result["image"]}
@@ -387,9 +399,9 @@ async def _gone(link: dict) -> None:
 
 
 async def new_movie(item: dict) -> str | None:
-    """A movie appeared in Plex. If its franchise is linked to a set, it gets the set's poster or waits for one.
-    Returns what happened, or None if this is not such a movie. An unanswered question about its franchise is an error:
-    the sync asks again next time."""
+    """A movie appeared in Plex. If its franchise is linked to a set, it gets the set's poster or waits for one, also
+    while the set cannot be read. Returns what happened, or None if this is not such a movie. An unanswered question
+    about its franchise is an error: the sync asks again next time."""
     if item["type"] != "movie" or not links(item["library_key"]) or not (tmdb.configured() or mediux.configured()):
         return None
     collection_id = await collection_of(item)
@@ -400,15 +412,15 @@ async def new_movie(item: dict) -> str | None:
         if found is None or _has_file(item["key"]):
             return None  # a poster that came with the movie: Review asks
         try:
-            current = await series(collection_id)
+            current = await series(collection_id, item["tmdb_id"])
             _english_title(item, current)
             poster_set = await load(current, [item], found["source"], found["set_key"], fresh=True)
         except SourceError as exc:
-            event("warning", "set", f"{item['title']}: cannot load set ({exc}), retrying at the next set check", item["key"])
-            binding.wait_for(item, PosterSet(found["source"], found["set_key"], found["set_title"] or "",
-                                             found["designer"] or "", found["set_url"] or ""), "auto")
+            linked = PosterSet(found["source"], found["set_key"], found["set_title"] or "", found["designer"] or "",
+                               found["set_url"] or "")
+            binding.wait_for(item, linked, "auto", str(exc))
             _reached(found, item["key"])
-            return "error"
+            return "waiting"
         if poster_set is None:
             await _gone(found)
             return "set_gone"
@@ -421,8 +433,7 @@ async def new_movie(item: dict) -> str | None:
     if result["waiting"]:
         await notify.send("waiting", f"Pending: {catalog.title_of(item)}",
                           f"{name} has no poster for it yet. Checked again with every set check.", item_key=item["key"])
-        return "waiting"
-    return "error"
+    return "waiting"  # a poster that could not be written: the next set check tries again
 
 
 # -- checks ------------------------------------------------------------------------------------------

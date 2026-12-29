@@ -218,8 +218,8 @@ def _movie_view(movie: franchise_sets.Movie, item: dict | None, slot: dict | Non
     }
 
 
-async def _series_view(library_key: str, collection_id: int) -> dict:
-    current = await franchise_sets.series(collection_id)
+async def _series_view(library_key: str, collection_id: int, member: str | None = None) -> dict:
+    current = await franchise_sets.series(collection_id, member)
     link = franchise_sets.get(library_key, collection_id)
     items: dict[str, list[dict]] = {}
     for item in franchise_sets.owned(library_key, current):
@@ -245,13 +245,13 @@ async def _series_view(library_key: str, collection_id: int) -> dict:
     }
 
 
-async def _lookup(library_key: str, find) -> dict:
+async def _lookup(library_key: str, find, member: str | None = None) -> dict:
     """The series behind a movie or a franchise in Plex, or why it could not be read."""
     if not (services.ready("tmdb") or services.ready("mediux")):
         return {"error": services.missing("tmdb")}
     try:
         collection_id = await find()
-        return {"franchise": await _series_view(library_key, collection_id) if collection_id else None}
+        return {"franchise": await _series_view(library_key, collection_id, member) if collection_id else None}
     except (SourceError, PlexError) as exc:
         return {"error": str(exc)}
 
@@ -262,7 +262,7 @@ async def item_franchise(key: str):
     item = item_or_404(key)
     if item["type"] != "movie":
         return {}
-    return await _lookup(item["library_key"], lambda: franchise_sets.collection_of(item))
+    return await _lookup(item["library_key"], lambda: franchise_sets.collection_of(item), item["tmdb_id"])
 
 
 @router.get("/franchises/{franchise_id}/movies", response_model=FranchiseLookup)

@@ -12,6 +12,11 @@ export function localDay(date: Date = new Date()): string {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 }
 
+/** A day such as an air date (YYYY-MM-DD): "3 Jan 2027". */
+export function longDay(date: string): string {
+  return dateFormat.format(new Date(`${date}T00:00:00`));
+}
+
 export function timeAgo(seconds: number | null | undefined): string {
   if (!seconds) return "never";
   const then = new Date(seconds * 1000);

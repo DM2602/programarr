@@ -409,9 +409,9 @@ async def movie_collection(tmdb_id: str) -> int | None:
     return int(found["id"]) if str(found.get("id") or "").isdigit() else None
 
 
-async def collection(collection_id: int) -> dict | None:
+async def collection(collection_id: int, fresh: bool = False) -> dict | None:
     """A movie collection with its title and movies, or None if MediUX does not know it."""
-    info = await _get(f"/collections/{collection_id}")
+    info = await _get(f"/collections/{collection_id}", fresh)
     return info if isinstance(info, dict) else None
 
 

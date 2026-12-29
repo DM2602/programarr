@@ -200,6 +200,21 @@ async def test_a_new_movie_gets_its_poster_from_the_franchises_set(matrix):
     assert world.keys["605"] in franchise_sets.following()
 
 
+async def test_a_new_movie_tmdb_has_only_just_added_to_the_series(matrix):
+    world = matrix
+    parts = world.tmdb.collections[SERIES]["parts"]
+    late = parts.pop()  # the answer without it is kept for a week
+    settings.set("mediux_enabled", False)
+    page = world.tpdb.add_item("The Matrix Collection", None, "collection")
+    pages = [world.tpdb.add_item(title, year, "movie") for _, title, year in MATRIX]
+    await franchise_sets.link("1", SERIES, "tpdb", world.tpdb.add_collection_set(page, "DIIIVOY", pages))
+    parts.append(late)
+    arrive(world, "624860")
+    assert (await tasks.sync_and_process())["auto"] == {"applied": 1}
+    assert slot(world, "624860")["designer"] == "DIIIVOY"
+    assert (await franchise_sets.series(SERIES)).ids()[-1] == "624860"
+
+
 async def test_a_new_movie_the_set_lacks_is_pending(matrix):
     world = matrix
     world.mediux.add_movie_set("624860", "The Matrix Resurrections", 2021, "willtong93", popularity=99)
@@ -251,10 +266,13 @@ async def test_a_new_movie_waits_while_the_set_cannot_be_read(matrix, monkeypatc
     await link(world)
     arrive(world, "605")
     monkeypatch.setitem(world.router.transports, "mediux.test", None)  # TMDB still answers
-    assert (await tasks.sync_and_process())["auto"] == {"error": 1}
-    assert pending(world) == ["605"] and not reviews.open_items()
+    before = len(world.discord.messages)
+    assert (await tasks.sync_and_process())["auto"] == {"waiting": 1}
+    assert pending(world) == ["605"] and not reviews.open_items() and len(world.discord.messages) == before
+    assert "MediUX" in binding.get(world.keys["605"])["note"]  # shown under Pending
     monkeypatch.undo()
     assert (await tasks.check_sets())["applied"] == 1 and pending(world) == []
+    assert binding.get(world.keys["605"])["note"] is None
 
 
 async def test_review_decides_when_the_set_is_gone(matrix):
@@ -386,7 +404,8 @@ async def test_a_failed_write_is_tried_again(matrix, monkeypatch):
     await link(world)
     arrive(world, "605")
     monkeypatch.setitem(world.router.transports, "mediux-img.test", None)
-    assert (await tasks.sync_and_process())["auto"] == {"error": 1} and pending(world) == ["605"]
+    assert (await tasks.sync_and_process())["auto"] == {"waiting": 1} and pending(world) == ["605"]
+    assert binding.get(world.keys["605"])["note"]
     monkeypatch.undo()
     assert (await tasks.check_sets())["applied"] == 1 and slot(world, "605")["designer"] == "neo"
 

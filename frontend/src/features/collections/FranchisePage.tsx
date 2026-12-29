@@ -14,6 +14,7 @@ import { plural, safeHttpUrl, timeAgo } from "../../lib/format";
 import { useDebounced } from "../../lib/useDebounced";
 import { useLeaveGuard } from "../../lib/useLeaveGuard";
 import { useTitle } from "../../lib/useTitle";
+import { FranchiseMoviesSection } from "../posters/FranchiseMovies";
 import { ChosenFooter, FileTab, ImageChoice, LinkTab, type Chosen } from "../posters/Picker";
 import { FranchiseBadge } from "./Franchises";
 
@@ -357,5 +358,10 @@ export function FranchisePage() {
   if (isPending) return <Loading />;
   if (error || !data) return <Notice tone="red">{error?.message ?? "Franchise not found"}</Notice>;
   // A new poster or state starts the editor afresh; other refreshes keep what is being edited.
-  return <Editor key={`${data.id}:${data.poster ?? ""}:${data.state}`} franchise={data} />;
+  return (
+    <>
+      <Editor key={`${data.id}:${data.poster ?? ""}:${data.state}`} franchise={data} />
+      <FranchiseMoviesSection franchiseId={data.id} />
+    </>
+  );
 }

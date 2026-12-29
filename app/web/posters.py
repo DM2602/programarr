@@ -213,9 +213,10 @@ async def item_bind(key: str, body: BindBody):
 
 @router.post("/items/{key}/unbind", response_model=Ok)
 async def item_unbind(key: str):
-    item_or_404(key)
+    item = item_or_404(key)
     binding.unbind(key)
-    return {"ok": True, "message": "Unlinked. Files are kept, new seasons are no longer set automatically."}
+    seasons = ", new seasons are no longer set automatically" if item["type"] == "show" else ""
+    return {"ok": True, "message": f"Unlinked. Files are kept{seasons}."}
 
 
 @router.post("/items/{key}/check", response_model=JobStarted)

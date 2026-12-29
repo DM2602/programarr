@@ -9,7 +9,7 @@ import { dateOnly, seasonLabel, timeAgo } from "../../lib/format";
 import { useTitle } from "../../lib/useTitle";
 import { PickerDrawer } from "./Picker";
 
-/** Seasons Plex has but the linked set does not have yet. */
+/** Seasons and movies Plex has but the linked set does not have yet. */
 export function Pending() {
   useTitle("Pending");
   const { data, isPending, error } = usePending();
@@ -41,7 +41,7 @@ export function Pending() {
                     <Link to={`/item/${row.item_key}`} className="hover:underline">
                       {row.title}
                     </Link>
-                    , {seasonLabel(row.season)}
+                    {row.season !== null ? `, ${seasonLabel(row.season)}` : row.year ? ` (${row.year})` : ""}
                   </p>
                   <p className="text-sm text-gray-400">
                     {row.pending

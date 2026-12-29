@@ -75,10 +75,10 @@ async def get(path: str, params: dict | None = None) -> dict | None:
     return data
 
 
-async def cached(path: str, params: dict | None = None, ttl: int = 7 * 86400) -> dict:
+async def cached(path: str, params: dict | None = None, ttl: int = 7 * 86400, fresh: bool = False) -> dict:
     """Like get, kept for a week: what TMDB says about a movie collection and its movies."""
     key = f"tmdb:{path}:{json.dumps(params or {}, sort_keys=True)}"
-    data = cache.get(key)
+    data = None if fresh else cache.get(key)
     if data is None:
         data = await get(path, params) or {}
         cache.put(key, data, ttl)
