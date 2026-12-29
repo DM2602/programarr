@@ -10,4 +10,8 @@ asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 testpaths = ["tests"]
 # The app refuses large images itself (app/imaging.py), as it does outside the tests.
-filterwarnings = ["ignore::DeprecationWarning", "ignore::PIL.Image.DecompressionBombWarning"]
+filterwarnings = [
+  "ignore:The opentelemetry\\._logs module is deprecated:DeprecationWarning:fastapi\\.telemetry",
+  "ignore:Using `httpx` with `starlette\\.testclient` is deprecated:Warning:fastapi\\.testclient",
+  "ignore::PIL.Image.DecompressionBombWarning",
+]

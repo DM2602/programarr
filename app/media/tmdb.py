@@ -39,15 +39,15 @@ def _auth(key: str) -> tuple[dict, dict]:
     return {}, {"api_key": key}
 
 
-async def get(path: str, params: dict | None = None) -> dict | None:
-    """GET a TMDB v3 path; None on 404. Retries once when TMDB asks to slow down."""
-    if not configured():
+async def get(path: str, params: dict | None = None, *, key: str | None = None, retries: int = 2) -> dict | None:
+    """GET a TMDB v3 path; None on 404. Retries up to twice when TMDB asks to slow down (429)."""
+    if not key and not configured():
         raise TmdbError(services.missing("tmdb"))
-    headers, auth = _auth(settings.get("tmdb_key"))
+    headers, auth = _auth(key or settings.get("tmdb_key"))
     base = settings.get("tmdb_api").rstrip("/")
     query = {**auth, **{k: v for k, v in (params or {}).items() if v not in (None, "")}}
     async with _limit:
-        for attempt in range(3):
+        for attempt in range(retries + 1):
             async with http.client(timeout=30.0, headers={**headers, "Accept": "application/json"},
                                    origin=base) as client:
                 try:
@@ -56,7 +56,7 @@ async def get(path: str, params: dict | None = None) -> dict | None:
                     raise TmdbError(f"Cannot reach TMDB: {exc.__class__.__name__}") from exc
                 except http.RedirectRefused as exc:
                     raise TmdbError(f"TMDB {exc}") from exc
-            if response.status_code == 429 and attempt < 2:
+            if response.status_code == 429 and attempt < retries:
                 await asyncio.sleep(http.retry_after(response.headers.get("retry-after"), default=2.0))
                 continue
             break

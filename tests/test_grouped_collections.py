@@ -1,9 +1,6 @@
 """Tests for T04 (grouped collections preview planner) and T05 (stable child ownership & sync)."""
 from __future__ import annotations
 
-import httpx
-import pytest
-
 from app import db
 from app.collections import store as collection_store
 from app.collections import sync as collection_sync

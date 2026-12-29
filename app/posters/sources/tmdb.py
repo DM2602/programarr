@@ -1,47 +1,20 @@
 """TMDB images (own API key: v3 key or v4 read token)."""
 from __future__ import annotations
 
-import httpx
-
-from ... import cache, http, services, settings
+from ... import cache, http, settings
+from ...media import tmdb as media_tmdb
 from .base import ImageRef, SourceError
 
 
 def configured() -> bool:
-    return services.ready("tmdb")
-
-
-def _auth(key: str) -> tuple[dict, dict]:
-    if key.startswith("eyJ"):
-        return {"Authorization": f"Bearer {key}"}, {}
-    return {}, {"api_key": key}
+    return media_tmdb.configured()
 
 
 async def _get(path: str, params: dict | None = None, key: str | None = None) -> dict | None:
-    if not key and not configured():
-        raise SourceError(services.missing("tmdb"))
-    headers, auth_params = _auth(key or settings.get("tmdb_key"))
-    base = settings.get("tmdb_api").rstrip("/")
-    async with http.client(timeout=30.0, headers={**headers, "Accept": "application/json"}, origin=base) as client:
-        try:
-            response = await client.get(f"{base}{path}", params={**auth_params, **(params or {})})
-        except httpx.HTTPError as exc:
-            raise SourceError(f"Cannot reach TMDB: {exc.__class__.__name__}") from exc
-        except http.RedirectRefused as exc:
-            raise SourceError(f"TMDB {exc}") from exc
-    if response.status_code == 404:
-        return None
-    if response.status_code == 401:
-        raise SourceError("TMDB rejects the key")
-    if response.status_code >= 400:
-        raise SourceError(f"TMDB returned {response.status_code}")
     try:
-        data = response.json()
-    except ValueError as exc:
-        raise SourceError("TMDB sent no JSON") from exc
-    if not isinstance(data, dict):
-        raise SourceError("TMDB sent unexpected data")
-    return data
+        return await media_tmdb.get(path, params, key=key)
+    except media_tmdb.TmdbError as exc:
+        raise SourceError(str(exc)) from exc
 
 
 async def test(key: str | None = None) -> str:
