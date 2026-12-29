@@ -2,6 +2,7 @@
 import hashlib
 import io
 import json
+import os
 import time
 from pathlib import Path
 
@@ -13,6 +14,7 @@ from app import config, db, imaging
 from app.overlays import draw, engine, store, values
 from app.posters import apply, backup, detect, library, tasks
 from app.posters.apply import Assignment
+from app.web import overlays as overlay_api
 from tests.fakes.images import poster_for
 from tests.test_plex_files import upload_ref
 
@@ -208,6 +210,102 @@ async def test_dry_run_live_and_back(titles):
     assert not db.get().scalar("SELECT COUNT(*) FROM overlay_state") and not original.exists()
     library.scan_files()
     assert slot(f"m:{world.dune}")["mode"] == "manual"
+
+
+@pytest.mark.parametrize("change", ["replace", "delete"])
+async def test_remove_checks_the_current_file_even_before_a_scan(titles, change):
+    await engine.go_live("1")
+    poster = titles.dune_file
+    stat = poster.stat()
+    replacement = poster_for("new-artwork")
+    if change == "replace":
+        # Some sync tools preserve timestamps and the file size.
+        replacement = replacement.ljust(stat.st_size, b"\0")
+        poster.write_bytes(replacement)
+        os.utime(poster, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+    else:
+        poster.unlink()
+    result = await engine.remove("1")
+    assert result["restored"] == 2
+    current = slot(f"m:{titles.dune}")
+    if change == "replace":
+        assert poster.read_bytes() == replacement
+        assert current["mode"] == "extern" and current["file_sha1"] == hashlib.sha1(replacement).hexdigest()
+    else:
+        assert not poster.exists() and current["file"] is None
+
+
+async def test_redraw_does_not_clobber_a_replacement_during_render(titles, monkeypatch):
+    await engine.go_live("1")
+    store.save("1", {"rating": {"on": True, "corner": "bl"}})
+    replacement = poster_for("new-artwork")
+    compose = engine.compose
+
+    def replace_during_render(*args):
+        titles.dune_file.write_bytes(replacement)
+        return compose(*args)
+
+    monkeypatch.setattr(engine, "compose", replace_during_render)
+    await engine.run("1")
+    assert titles.dune_file.read_bytes() == replacement
+    assert slot(f"m:{titles.dune}")["mode"] == "extern"
+
+
+@pytest.mark.parametrize("same", [True, False])
+async def test_editions_recover_their_own_originals(titles, same):
+    first = titles.dune_file.read_bytes()
+    second = first if same else poster_for("other-edition")
+    key = titles.plex.add_movie("Dune", 2021, "438631", folder="Other edition")
+    other = titles.media / "movies" / "Other edition" / "poster.jpg"
+    other.write_bytes(second)
+    await library.sync()
+    assert (await engine.go_live("1"))["written"] == 4
+    for movie, expected in [(titles.dune, first), (key, second)]:
+        assert Path(store.state(f"m:{movie}")["original"]).read_bytes() == expected
+    assert (await engine.remove("1"))["restored"] == 4
+    assert titles.dune_file.read_bytes() == first and other.read_bytes() == second
+    assert store.stats()["files"] == 0
+
+
+async def test_missing_original_warns_and_keeps_recovery_state(titles):
+    await engine.go_live("1")
+    slot_id = f"m:{titles.dune}"
+    original = Path(store.state(slot_id)["original"])
+    clean = original.read_bytes()
+    original.unlink()
+    result = await overlay_api._remove("1")
+    assert "1 original missing" in result["message"]
+    assert result["lost"] == 1 and result["restored"] == 2
+    assert store.state(slot_id) and imaging.read_stamp_file(titles.dune_file)["ov"]
+    # Maintenance must not replace the last clean backup with the still-drawn poster.
+    await backup.run()
+    assert backup.find(item(titles.dune), "movie", None).read_bytes() == clean
+    original.parent.mkdir(parents=True, exist_ok=True)
+    original.write_bytes(clean)
+    assert (await engine.remove("1"))["restored"] == 1
+    assert titles.dune_file.read_bytes() == clean
+
+
+async def test_unreadable_poster_keeps_the_original_for_retry(titles, monkeypatch):
+    clean = titles.dune_file.read_bytes()
+    await engine.go_live("1")
+    drawn = titles.dune_file.read_bytes()
+    path_open = Path.open
+
+    def deny_read(path, *args, **kwargs):
+        if path == titles.dune_file:
+            raise PermissionError("Temporary read failure")
+        return path_open(path, *args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "open", deny_read)
+        result = await overlay_api._remove("1")
+    assert "1 failed" in result["message"]
+    assert result["failed"] == 1 and result["restored"] == 2
+    assert titles.dune_file.read_bytes() == drawn
+    assert Path(store.state(f"m:{titles.dune}")["original"]).read_bytes() == clean
+    assert (await engine.remove("1"))["restored"] == 1
+    assert titles.dune_file.read_bytes() == clean
 
 
 async def test_posters_written_while_live(titles):

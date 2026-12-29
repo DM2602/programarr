@@ -137,9 +137,12 @@ def original_in_place(slot_id: str) -> Path | None:
 
 def record(slot_id: str, item_key: str, original: Path, original_sha1: str, drawn_sha1: str, inputs: str,
            drawn: dict) -> None:
+    previous = db.get().scalar("SELECT original FROM overlay_state WHERE slot_id=?", (slot_id,))
     db.get().upsert("overlay_state", ("slot_id",), {
         "slot_id": slot_id, "item_key": item_key, "original": str(original), "original_sha1": original_sha1,
         "drawn_sha1": drawn_sha1, "inputs": inputs, "drawn": db.dumps(drawn), "drawn_at": db.now()})
+    if previous and previous != str(original):
+        _drop_unused(Path(previous))
 
 
 def forget(slot_id: str, keep_original: bool = False) -> None:
@@ -147,7 +150,7 @@ def forget(slot_id: str, keep_original: bool = False) -> None:
     row = db.get().one("SELECT original FROM overlay_state WHERE slot_id=?", (slot_id,))
     db.get().execute("DELETE FROM overlay_state WHERE slot_id=?", (slot_id,))
     if row and not keep_original:
-        _drop_originals(Path(row["original"]).parent)
+        _drop_unused(Path(row["original"]))
 
 
 # -- originals ---------------------------------------------------------------------------------------
@@ -167,20 +170,19 @@ def title_dir(item: dict) -> Path:
     return library_dir / safe_name(f"{kind}-key-{item.get('key')}")
 
 
-def _drop_originals(folder: Path, keep: Path | None = None) -> None:
-    if not folder.is_dir():
+def _drop_unused(path: Path) -> None:
+    """Two Plex editions can share a directory and even the same original."""
+    if db.get().one("SELECT 1 FROM overlay_state WHERE original=? LIMIT 1", (str(path),)):
         return
-    for path in folder.iterdir():
-        if path.is_file() and path.name.startswith("poster-") and path != keep:
-            path.unlink(missing_ok=True)
+    path.unlink(missing_ok=True)
     try:
-        folder.rmdir()
+        path.parent.rmdir()
     except OSError:
         pass  # not empty
 
 
 def keep_original(item: dict, data: bytes, ext: str) -> tuple[Path, str]:
-    """Store the clean poster (bytes as written, stamp included) and drop the one before."""
+    """Store the clean poster. Only release its predecessor after recording the new reference."""
     sha1 = hashlib.sha1(data).hexdigest()
     folder = title_dir(item)
     folder.mkdir(parents=True, exist_ok=True)
@@ -192,7 +194,6 @@ def keep_original(item: dict, data: bytes, ext: str) -> tuple[Path, str]:
             os.replace(tmp, target)
         finally:
             tmp.unlink(missing_ok=True)
-    _drop_originals(folder, keep=target)
     return target, sha1
 
 
