@@ -1,6 +1,7 @@
 """Where posters live: path mapping, Plex file names, safe writing and the archive."""
 from __future__ import annotations
 
+import hashlib
 import os
 import re
 import shutil
@@ -297,7 +298,11 @@ def _chmod(path: Path) -> None:
         pass
 
 
-def write_atomic(path: Path, data: bytes) -> None:
+class PosterChanged(PathError):
+    """An external change made an overlay write stale."""
+
+
+def write_atomic(path: Path, data: bytes, *, expected_sha1: str | None = None) -> None:
     """Write to a hidden temp file next to the target, then rename over it."""
     tmp = path.with_name(f".{path.name}.programarr-{uuid.uuid4().hex[:8]}.tmp")
     step = "create file"
@@ -309,13 +314,25 @@ def write_atomic(path: Path, data: bytes) -> None:
             os.fsync(handle.fileno())
         _chmod(tmp)
         _owner(tmp)
+        if expected_sha1 is not None:
+            # Check after rendering and staging, even when size and mtime stayed the same.
+            step = "check current poster"
+            try:
+                with path.open("rb") as current:
+                    actual = hashlib.file_digest(current, "sha1").hexdigest()
+            except FileNotFoundError:
+                actual = None
+            if actual != expected_sha1:
+                raise PosterChanged(f"Poster changed before writing: {path.name}")
         step = "replace file"
         os.replace(tmp, path)
-    except OSError as exc:
+    except (OSError, PosterChanged) as exc:
         try:
             tmp.unlink(missing_ok=True)
         except OSError:
             pass
+        if isinstance(exc, PosterChanged):
+            raise
         identity = f" (Programarr runs as UID {os.geteuid()}, GID {os.getegid()})" if os.name == "posix" else ""
         raise PathError(f"Write failed ({step}): {path}: {exc.strerror or exc}{identity}") from exc
 

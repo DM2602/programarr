@@ -48,4 +48,8 @@ Good to know:
 
 - For a title without a poster file, Programarr saves the poster Plex shows and uses it as the original.
 - When you replace a poster, the new one becomes the original. One you removed stays removed.
+- Before redrawing or removing overlays, Programarr checks the file in the folder. If it has changed or
+  disappeared since the last scan, Programarr skips the write and reads the folder again.
+- Each edition keeps its own clean artwork. Identical originals stay available until the last edition releases
+  them. If an original is missing, check the log, recover the file in `/data/originals` and retry **Remove overlays**.
 - Backups, the archive, and matching use the clean posters.

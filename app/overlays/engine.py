@@ -19,7 +19,7 @@ from pathlib import Path
 
 from .. import db, imaging, jobs
 from ..plex import Plex, PlexError
-from ..posters import apply, paths
+from ..posters import apply, library, paths
 from ..posters.sources.base import SourceError, slot_id
 from ..util import event
 from . import draw, status, store, values
@@ -127,25 +127,43 @@ def _note_file(slot: str, target: Path, data: bytes) -> str:
     return sha1
 
 
-async def _draw(item: dict, slot: dict, original: bytes, original_path: Path, original_sha1: str,
+async def _draw(item: dict, slot: dict, original: bytes, original_sha1: str,
                 badges: list[draw.Badge], shown: dict) -> None:
     target = Path(slot["file"])
     data = await asyncio.to_thread(compose, original, target.suffix.lower(), badges, shown, original_sha1)
-    paths.write_atomic(target, data)
-    sha1 = _note_file(slot["id"], target, data)
     hashes = await _hashes_of(original, original_sha1)
+    # Keep and record together. Another edition can release the same file while we await rendering.
+    original_path, _ = store.keep_original(item, original, target.suffix.lower())
+    paths.write_atomic(target, data, expected_sha1=slot["file_sha1"])
+    sha1 = _note_file(slot["id"], target, data)
+    store.record(slot["id"], item["key"], original_path, original_sha1, sha1, inputs_of(original_sha1, badges), shown)
     if hashes:  # Match existing compares the clean poster, not the overlays
         db.get().upsert("hashes", ("key",), {"key": f"file:{sha1}", **hashes, "at": db.now()})
-    store.record(slot["id"], item["key"], original_path, original_sha1, sha1, inputs_of(original_sha1, badges), shown)
 
 
-async def _restore(slot: dict, state: dict) -> None:
-    original = Path(state["original"])
-    data = original.read_bytes()
+async def _change(item: dict, slot: dict, action: str, badges: list[draw.Badge], shown: dict) -> bool:
     target = Path(slot["file"])
-    paths.write_atomic(target, data)
-    _note_file(slot["id"], target, data)
-    store.forget(slot["id"])
+    if action == "draw":
+        data = await asyncio.to_thread(target.read_bytes)
+        if hashlib.sha1(data).hexdigest() != slot["file_sha1"]:
+            raise paths.PosterChanged(f"Poster changed before drawing: {target.name}")
+        if (imaging.read_stamp(data) or {}).get("ov"):
+            return False  # never stack overlays on an unknown original
+        await _draw(item, slot, data, slot["file_sha1"], badges, shown)
+        return True
+    state = store.state(slot["id"])
+    if not state or slot["file_sha1"] != state["drawn_sha1"]:
+        return False
+    data = await asyncio.to_thread(Path(state["original"]).read_bytes)
+    if hashlib.sha1(data).hexdigest() != state["original_sha1"]:
+        raise paths.PathError("The saved original has changed")
+    if action == "restore":
+        paths.write_atomic(target, data, expected_sha1=state["drawn_sha1"])
+        _note_file(slot["id"], target, data)
+        store.forget(slot["id"])
+    else:
+        await _draw(item, slot, data, state["original_sha1"], badges, shown)
+    return True
 
 
 async def act(item: dict, slot: dict, action: str, badges: list[draw.Badge], shown: dict,
@@ -155,20 +173,17 @@ async def act(item: dict, slot: dict, action: str, badges: list[draw.Badge], sho
         # The poster Plex shows becomes the file; writing it draws the overlays (apply).
         return await apply.keep_plex_poster(item["key"], slot["id"], plex)
     async with apply.item_lock(item["key"]):
-        slot = db.get().one("SELECT * FROM slots WHERE id=?", (slot["id"],)) or slot
-        state = store.state(slot["id"])
-        if action == "restore" and state:
-            await _restore(slot, state)
-        elif action == "redraw" and state:
-            original = Path(state["original"])
-            await _draw(item, slot, original.read_bytes(), original, state["original_sha1"], badges, shown)
-        elif action == "draw":
-            data = Path(slot["file"]).read_bytes()
-            if (imaging.read_stamp(data) or {}).get("ov"):
-                return False  # drawn here before, original unknown: drawing again would stack the overlays
-            original, original_sha1 = store.keep_original(item, data, Path(slot["file"]).suffix.lower())
-            await _draw(item, slot, data, original, original_sha1, badges, shown)
-        else:
+        slot = db.get().one("SELECT * FROM slots WHERE id=?", (slot["id"],))
+        if not slot or not slot["file"] or plan(item, slot, badges) != action:
+            return False
+        try:
+            if not await _change(item, slot, action, badges, shown):
+                return False
+        except paths.PosterChanged:
+            # Bypass the size/mtime shortcut even for a replacement with identical metadata.
+            db.get().update("slots", "id", slot["id"], {"file_mtime": None})
+            library.scan_item(item["key"])
+            event("info", "overlays", f"{item['title']}: poster changed outside Programarr, skipped", item["key"])
             return False
     await apply.refresh_in_plex(item, [slot["id"]], plex)
     return True
@@ -259,7 +274,7 @@ async def remove(library_key: str) -> dict:
         "SELECT o.slot_id, o.item_key FROM overlay_state o JOIN items i ON i.key=o.item_key WHERE i.library_key=?",
         (library_key,))
     plex = Plex.from_settings()
-    restored = dropped = 0
+    restored = dropped = lost = failed = 0
     for index, row in enumerate(rows):
         if index % 20 == 0:
             jobs.progress(index, len(rows), "Taking overlays off…")
@@ -269,13 +284,23 @@ async def remove(library_key: str) -> dict:
             store.forget(row["slot_id"])
             dropped += 1
             continue
-        if plan(item, slot, []) == "restore":
-            if await act(item, slot, "restore", [], {}, plex):
+        action = plan(item, slot, [])
+        if action == "lost":
+            lost += 1
+            event("warning", "overlays", f"{item['title']}: clean original missing, kept overlay state", item["key"])
+            continue
+        try:
+            if action == "restore" and await act(item, slot, action, [], {}, plex):
                 restored += 1
-        else:
+                continue
+        except (paths.PathError, OSError) as exc:
+            failed += 1
+            event("warning", "overlays", f"{item['title']}: cannot restore poster: {exc}", item["key"])
+            continue
+        if not store.in_place(row["slot_id"]):
             store.forget(row["slot_id"])  # the file was replaced meanwhile: it stays
             dropped += 1
-    summary = {"restored": restored, "dropped": dropped}
+    summary = {"restored": restored, "dropped": dropped, "lost": lost, "failed": failed}
     lib = database.one("SELECT title FROM libraries WHERE key=?", (library_key,)) or {"title": library_key}
     event("info", "overlays", f"Overlays taken off, {lib['title']}: {restored} poster(s) back to the original")
     await run(library_key, write=False)  # counts for the dry run
