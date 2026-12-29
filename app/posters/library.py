@@ -1,13 +1,14 @@
 """Mirror of the Plex libraries and of the poster files in the media folders."""
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import os
 from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 
-from .. import db, imaging, settings
+from .. import db, imaging, jobs, settings
 from . import paths
 from ..plex import TYPE_MOVIE, TYPE_SEASON, TYPE_SHOW, Plex, PlexError, locked_fields, media_files, parse_guids, year_of
 from .sources.base import slot_id
@@ -117,7 +118,7 @@ async def sync(plex: Plex | None = None, full_scan: bool = False, also_scan: set
     settings.set("last_sync", now)
     keys = None if full_scan else changed_items | (also_scan or set())
     notes: dict[str, list[str]] = {"vanished": [], "appeared": []}
-    scan_files(keys, notes)
+    await scan_files_async(keys, notes)
     result.vanished, result.appeared = notes["vanished"], notes["appeared"]
     detect_naming()
     return result
@@ -384,31 +385,240 @@ def _sha1(path: Path) -> str:
     return digest.hexdigest()
 
 
-def scan_item(item_key: str, mp: paths.PathMapper | None = None, notes: dict | None = None) -> None:
+SCAN_BATCH_SIZE = 50
+SCAN_WORKERS = 4
+_SLOT_GUARD_FIELDS = (
+    "file", "file_sha1", "file_size", "file_mtime", "written_sha1",
+    "plex_state", "mode", "source", "applied_at",
+)
+
+
+@dataclass
+class _SlotTarget:
+    slot: dict
+    place: paths.Place
+
+
+@dataclass
+class _ScanTarget:
+    item_key: str
+    slots: list[_SlotTarget]
+
+
+@dataclass
+class _SlotProbe:
+    snapshot: dict
+    path: Path | None
+    stat_size: int | None = None
+    stat_mtime: float | None = None
+    sha1: str | None = None
+    stamp: dict | None = None
+    unchanged: bool = False
+    skipped: bool = False
+    renamed: bool = False
+    rename_event: tuple[str, str, str, str] | None = None
+
+
+def _place_from_loaded(item: dict, kind: str, season: int | None, mp: paths.PathMapper,
+                       alive_by_folder: dict[str, set[str]],
+                       season_folders: dict[tuple[str, int], str | None]) -> paths.Place:
+    if kind == "movie":
+        files = db.loads(item.get("files"), []) or []
+        if not files:
+            raise paths.PathError("Plex lists no video file for this movie")
+        folder = mp.to_local(item["folder"])
+        shared = any(key != item["key"] for key in alive_by_folder.get(item["folder"], ()))
+        return paths.Place("movie", folder, video_stem=paths.video_stem(files[0].rsplit("/", 1)[-1]), shared=shared)
+    if not item.get("folder"):
+        raise paths.PathError("Plex lists no folder for this show (wait for the next sync)")
+    folder = mp.to_local(item["folder"])
+    if kind == "show":
+        return paths.Place("show", folder)
+    raw_season_folder = season_folders.get((item["key"], season)) if season is not None else None
+    season_folder = mp.to_local(raw_season_folder) if raw_season_folder else None
+    return paths.Place("season", folder, season=season, season_folder=season_folder)
+
+
+def _load_scan_targets(keys: list[str], mp: paths.PathMapper) -> list[_ScanTarget]:
+    """Load items, slots and folder metadata in batches on the event loop thread."""
+    if not keys:
+        return []
     database = db.get()
-    item = database.one("SELECT * FROM items WHERE key=?", (item_key,))
-    if not item:
+    items_by_key = {
+        row["key"]: row
+        for row in database.query_in("SELECT * FROM items WHERE key IN ({marks})", keys)
+    }
+    slots_by_item: dict[str, list[dict]] = {}
+    for row in database.query_in("SELECT * FROM slots WHERE item_key IN ({marks})", list(items_by_key)):
+        slots_by_item.setdefault(row["item_key"], []).append(dict(row))
+    show_keys = [key for key, item in items_by_key.items() if item["type"] == "show"]
+    alive_seasons: set[tuple[str, int]] = set()
+    season_folders: dict[tuple[str, int], str | None] = {}
+    if show_keys:
+        season_rows = database.query_in(
+            "SELECT show_key, number, folder, gone FROM seasons "
+            "WHERE show_key IN ({marks}) ORDER BY show_key, number, gone ASC",
+            show_keys,
+        )
+        for row in season_rows:
+            pair = (row["show_key"], row["number"])
+            if not row["gone"]:
+                alive_seasons.add(pair)
+            if pair not in season_folders:
+                season_folders[pair] = row["folder"]
+    movie_folders = sorted({
+        item["folder"] for item in items_by_key.values() if item["type"] == "movie" and item.get("folder")
+    })
+    alive_by_folder: dict[str, set[str]] = {}
+    if movie_folders:
+        for row in database.query_in(
+            "SELECT folder, key FROM items WHERE type='movie' AND gone=0 AND folder IN ({marks})",
+            movie_folders,
+        ):
+            alive_by_folder.setdefault(row["folder"], set()).add(row["key"])
+    targets: list[_ScanTarget] = []
+    seen: set[str] = set()
+    for key in keys:
+        if key in seen:
+            continue
+        seen.add(key)
+        item = items_by_key.get(key)
+        if not item:
+            continue
+        slot_targets: list[_SlotTarget] = []
+        for slot in slots_by_item.get(key, ()):
+            if slot["kind"] == "season":
+                alive = (key, slot["season"]) in alive_seasons
+                if not alive and not slot["file"]:
+                    continue
+            try:
+                place = _place_from_loaded(
+                    item, slot["kind"], slot["season"], mp, alive_by_folder, season_folders
+                )
+            except paths.PathError:
+                continue
+            slot_targets.append(_SlotTarget(slot=slot, place=place))
+        targets.append(_ScanTarget(item_key=key, slots=slot_targets))
+    return targets
+
+
+def _probe_slot(snapshot: dict, place: paths.Place, names: dict) -> _SlotProbe:
+    """Pure filesystem probe safe to execute in worker threads (no SQLite, settings or events)."""
+    path = paths.current(place, names)
+    if path is None:
+        return _SlotProbe(snapshot, path=None)
+    renamed = False
+    rename_event: tuple[str, str, str, str] | None = None
+    if snapshot["kind"] == "season" and snapshot["season"] == 0:
+        new = paths.renamed_specials(path)
+        if new is not None and not new.exists():
+            stamp = imaging.read_stamp_file(path)
+            if stamp and stamp.get("src"):
+                try:
+                    os.rename(path, new)
+                except OSError as exc:
+                    rename_event = ("warning", "files", f"Cannot rename {path.name}: {exc}", snapshot["item_key"])
+                else:
+                    rename_event = ("info", "files", f"Renamed {path.name} to {new.name}", snapshot["item_key"])
+                    path = new
+                    renamed = True
+    try:
+        stat = path.stat()
+    except OSError:
+        return _SlotProbe(snapshot, path=path, skipped=True, renamed=renamed, rename_event=rename_event)
+    if snapshot["file"] == str(path) and snapshot["file_size"] == stat.st_size and snapshot["file_mtime"] == stat.st_mtime:
+        return _SlotProbe(snapshot, path=path, unchanged=True, renamed=renamed, rename_event=rename_event)
+    need_stamp = not snapshot["written_sha1"] and snapshot["source"] in (None, "extern")
+    for _ in range(2):
+        try:
+            sha1 = _sha1(path)
+            stamp = imaging.read_stamp_file(path) if need_stamp else None
+            post = path.stat()
+        except OSError:
+            return _SlotProbe(snapshot, path=path, skipped=True, renamed=renamed, rename_event=rename_event)
+        if (post.st_size, post.st_mtime) == (stat.st_size, stat.st_mtime):
+            return _SlotProbe(
+                snapshot,
+                path=path,
+                stat_size=stat.st_size,
+                stat_mtime=stat.st_mtime,
+                sha1=sha1,
+                stamp=stamp,
+                renamed=renamed,
+                rename_event=rename_event,
+            )
+        stat = post
+    return _SlotProbe(snapshot, path=path, skipped=True, renamed=renamed, rename_event=rename_event)
+
+
+def _probe_item(target: _ScanTarget, names: dict) -> list[_SlotProbe]:
+    return [_probe_slot(slot_target.slot, slot_target.place, names) for slot_target in target.slots]
+
+
+def _apply_slot_probe(probe: _SlotProbe, notes: dict | None = None) -> None:
+    """Apply a completed filesystem probe on the event loop after checking for intervening DB writes."""
+    if probe.rename_event is not None:
+        event(*probe.rename_event)
+    database = db.get()
+    current = database.one("SELECT * FROM slots WHERE id=?", (probe.snapshot["id"],))
+    if current is None:
         return
+    if any(current.get(field_name) != probe.snapshot.get(field_name) for field_name in _SLOT_GUARD_FIELDS):
+        return
+    if probe.skipped:
+        return
+    if probe.renamed and notes is not None and current["id"] not in notes["appeared"]:
+        notes["appeared"].append(current["id"])
+    if probe.unchanged:
+        return
+    path = probe.path
+    if path is None:
+        if current["file"]:
+            database.update("slots", "id", current["id"], {
+                "file": None, "file_sha1": None, "file_size": None, "file_mtime": None,
+                "plex_state": "no_file",
+            })
+            if notes is not None:
+                notes["vanished"].append(current["id"])
+        elif current["plex_state"] is None:
+            database.update("slots", "id", current["id"], {"plex_state": "no_file"})
+        return
+    sha1 = probe.sha1
+    if (notes is not None and current["plex_state"] is not None
+            and sha1 not in (current["file_sha1"], current["written_sha1"])
+            and current["id"] not in notes["appeared"]):
+        notes["appeared"].append(current["id"])  # new or changed in the folder: Plex has to read it again
+    updates: dict = {
+        "file": str(path),
+        "file_size": probe.stat_size,
+        "file_mtime": probe.stat_mtime,
+        "file_sha1": sha1,
+    }
+    if current["plex_state"] in (None, "no_file"):
+        updates["plex_state"] = "unknown"
+    if current["written_sha1"] and sha1 != current["written_sha1"]:
+        # Someone changed the file outside Programarr: the folder is the truth,
+        # and set updates leave this slot alone from now on.
+        updates.update({"mode": "extern", "source": "extern", "set_key": None, "image_id": None,
+                        "image_modified": None, "designer": None, "written_sha1": None})
+        event("info", "files", f"File changed outside Programarr: {path.name}", current["item_key"])
+    elif not current["written_sha1"] and current["source"] in (None, "extern"):
+        stamp = probe.stamp
+        if stamp and stamp.get("src"):
+            updates.update({"source": stamp.get("src"), "set_key": stamp.get("set"), "image_id": stamp.get("img"),
+                            "designer": stamp.get("by"), "mode": stamp.get("mode") or "detected",
+                            "written_sha1": sha1})
+        else:
+            updates.setdefault("source", "extern")
+    database.update("slots", "id", current["id"], updates)
+
+
+def scan_item(item_key: str, mp: paths.PathMapper | None = None, notes: dict | None = None) -> None:
     mp = mp or mapper()
     names = naming()
-    for slot in database.query("SELECT * FROM slots WHERE item_key=?", (item_key,)):
-        if slot["kind"] == "season":
-            alive = database.one(
-                "SELECT 1 FROM seasons WHERE show_key=? AND number=? AND gone=0", (item_key, slot["season"])
-            )
-            if not alive and not slot["file"]:
-                continue
-        try:
-            place = place_for(item, slot["kind"], slot["season"], mp)
-        except paths.PathError:
-            continue
-        path = paths.current(place, names)
-        renamed = path is not None and slot["kind"] == "season" and slot["season"] == 0
-        if renamed:
-            path, renamed = _rename_specials(slot, path)
-        _update_slot_file(slot, path, notes)
-        if renamed and notes is not None and slot["id"] not in notes["appeared"]:
-            notes["appeared"].append(slot["id"])  # Plex reads the new name with the next refresh
+    for target in _load_scan_targets([item_key], mp):
+        for probe in _probe_item(target, names):
+            _apply_slot_probe(probe, notes)
 
 
 def _rename_specials(slot: dict, path: Path) -> tuple[Path, bool]:
@@ -474,13 +684,76 @@ def _update_slot_file(slot: dict, path: Path | None, notes: dict | None = None) 
 def scan_files(item_keys: set[str] | None = None, notes: dict | None = None) -> int:
     database = db.get()
     mp = mapper()
+    names = naming()
     if item_keys is None:
         keys = [row["key"] for row in database.query("SELECT key FROM items WHERE gone=0")]
     else:
         keys = list(item_keys)
-    for key in keys:
-        scan_item(key, mp, notes)
+    for start in range(0, len(keys), SCAN_BATCH_SIZE):
+        for target in _load_scan_targets(keys[start : start + SCAN_BATCH_SIZE], mp):
+            for probe in _probe_item(target, names):
+                _apply_slot_probe(probe, notes)
     return len(keys)
+
+
+async def scan_files_async(
+    item_keys: set[str] | None = None,
+    notes: dict | None = None,
+    *,
+    progress_message: str | None = None,
+) -> int:
+    """Scan poster folders in bounded worker threads while keeping SQLite on the event loop."""
+    database = db.get()
+    mp = mapper()
+    names = naming()
+    if item_keys is None:
+        keys = [row["key"] for row in database.query("SELECT key FROM items WHERE gone=0")]
+    else:
+        keys = list(item_keys)
+    total = len(keys)
+    scanned = 0
+
+    def _report() -> None:
+        if progress_message is not None:
+            jobs.progress(scanned, total, progress_message)
+        else:
+            jobs.progress()
+
+    _report()
+    for start in range(0, total, SCAN_BATCH_SIZE):
+        batch_keys = keys[start : start + SCAN_BATCH_SIZE]
+        targets = _load_scan_targets(batch_keys, mp)
+        missing = len(batch_keys) - len(targets)
+        pending = iter(targets)
+        in_flight: set[asyncio.Task[list[_SlotProbe]]] = set()
+
+        def _fill() -> None:
+            while len(in_flight) < SCAN_WORKERS:
+                try:
+                    target = next(pending)
+                except StopIteration:
+                    break
+                in_flight.add(asyncio.create_task(asyncio.to_thread(_probe_item, target, names)))
+
+        try:
+            _fill()
+            while in_flight:
+                done, in_flight = await asyncio.wait(in_flight, return_when=asyncio.FIRST_COMPLETED)
+                for task in done:
+                    probes = task.result()
+                    for probe in probes:
+                        _apply_slot_probe(probe, notes)
+                    scanned += 1
+                    _report()
+                _fill()
+        except BaseException:
+            if in_flight:
+                await asyncio.gather(*in_flight, return_exceptions=True)
+            raise
+        if missing:
+            scanned += missing
+            _report()
+    return total
 
 
 def detect_naming() -> dict:

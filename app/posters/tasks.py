@@ -143,7 +143,7 @@ async def sync_and_process(full_scan: bool = False) -> dict:
     # Titles Radarr or Sonarr named while this sync ran
     while _named or _named_keys:
         notes: dict[str, list[str]] = {"vanished": [], "appeared": []}
-        library.scan_files(_named_items(), notes)
+        await library.scan_files_async(_named_items(), notes)
         if settings.get("automation"):
             more = await _follow_up(library.SyncResult(vanished=notes["vanished"], appeared=notes["appeared"]))
             for key, value in more.items():
@@ -221,7 +221,7 @@ async def check_folders() -> dict:
     settings.set("last_folder_check", db.now())
     jobs.progress(message="Checking folders…")
     notes: dict[str, list[str]] = {"vanished": [], "appeared": []}
-    result: dict = {"checked": library.scan_files(None, notes)}
+    result: dict = {"checked": await library.scan_files_async(None, notes, progress_message="Checking folders…")}
     if settings.get("automation"):
         try:
             result.update(await _follow_up(library.SyncResult(vanished=notes["vanished"], appeared=notes["appeared"])))
@@ -332,14 +332,14 @@ async def keep_plex_for_review(review_id: int) -> dict:
 
 async def backup_now() -> dict:
     jobs.progress(message="Checking folders…")
-    library.scan_files(None)
+    await library.scan_files_async(None, progress_message="Checking folders…")
     return await backup.run()
 
 
 async def restore_backup() -> dict:
     """Every poster that is missing in its folder and has a copy in the backup comes back."""
     jobs.progress(message="Checking folders…")
-    library.scan_files(None)
+    await library.scan_files_async(None, progress_message="Checking folders…")
     database = db.get()
     keys = [row["item_key"] for row in database.query(
         "SELECT DISTINCT s.item_key FROM slots s JOIN items i ON i.key=s.item_key WHERE s.file IS NULL AND i.gone=0")]
@@ -514,7 +514,7 @@ async def bind_set(item_key: str, poster_set: dict, replace_all: bool = True, re
 
 
 async def check_one(item_key: str) -> dict:
-    library.scan_files({item_key})
+    await library.scan_files_async({item_key})
     return await binding.check_binding(item_key, manual=True)
 
 
@@ -560,9 +560,9 @@ async def rescan(item_key: str | None = None) -> dict:
             from ..plex import Plex
 
             await library.load_show_details(Plex.from_settings(), item_key)
-        library.scan_item(item_key)
+        await library.scan_files_async({item_key})
         return {"scanned": 1}
-    count = library.scan_files(None)
+    count = await library.scan_files_async(None, progress_message="Checking folders…")
     library.detect_naming()
     return {"scanned": count}
 

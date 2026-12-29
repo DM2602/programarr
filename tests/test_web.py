@@ -223,7 +223,7 @@ def test_webhooks_need_token(world, client):
 
 
 def test_password_protects_data_but_not_the_shell_or_hooks(world, client):
-    config.APP_PASSWORD = "secret"
+    config.APP_PASSWORD = "secret"  # pragma: allowlist secret
     state = client.get("/api/auth/state").json()
     assert state == {"password_required": True, "password_missing": False, "signed_in": False,
                      "version": config.VERSION}
@@ -233,15 +233,15 @@ def test_password_protects_data_but_not_the_shell_or_hooks(world, client):
     assert client.get("/library").status_code == 200  # the web app shows its sign-in page
     token = settings.get("hook_token")
     assert client.post(f"/api/hooks/sonarr?token={token}", json={"eventType": "Test"}).status_code == 200
-    bad = client.post("/api/auth/login", json={"password": "wrong"})
+    bad = client.post("/api/auth/login", json={"password": "wrong"})  # pragma: allowlist secret
     assert bad.status_code == 401 and bad.json()["detail"] == "Incorrect password"
-    good = client.post("/api/auth/login", json={"password": "secret"})
+    good = client.post("/api/auth/login", json={"password": "secret"})  # pragma: allowlist secret
     assert good.status_code == 200 and good.json()["signed_in"] is True
     assert client.get("/api/status").status_code == 200
     assert "secret" not in client.cookies.get("programarr_session", "")
-    config.APP_PASSWORD = "new secret"  # a new password signs every browser out
+    config.APP_PASSWORD = "new secret"  # pragma: allowlist secret  # a new password signs every browser out
     assert client.get("/api/status").status_code == 401
-    assert client.post("/api/auth/login", json={"password": "new secret"}).json()["signed_in"] is True
+    assert client.post("/api/auth/login", json={"password": "new secret"}).json()["signed_in"] is True  # pragma: allowlist secret
     assert client.post("/api/auth/logout").json()["signed_in"] is False
     assert client.get("/api/status").status_code == 401
 
@@ -250,7 +250,7 @@ def test_sign_in_switched_off_lets_everyone_in(world, client):
     assert config.APP_AUTH == "off" and not config.APP_PASSWORD
     state = client.get("/api/auth/state").json()
     assert state["signed_in"] is True and state["password_required"] is False
-    assert client.post("/api/auth/login", json={"password": "anything"}).json()["signed_in"] is True
+    assert client.post("/api/auth/login", json={"password": "anything"}).json()["signed_in"] is True  # pragma: allowlist secret
 
 
 def test_without_password_the_app_stays_locked(world, client, monkeypatch):
@@ -267,23 +267,115 @@ def test_without_password_the_app_stays_locked(world, client, monkeypatch):
 
 
 def test_session_cookie_secure_only_over_https(world, client):
-    config.APP_PASSWORD = "secret"
-    plain = client.post("/api/auth/login", json={"password": "secret"})
+    config.APP_PASSWORD = "secret"  # pragma: allowlist secret
+    plain = client.post("/api/auth/login", json={"password": "secret"})  # pragma: allowlist secret
     assert "programarr_session=" in plain.headers["set-cookie"] and "secure" not in plain.headers["set-cookie"].lower()
     https = TestClient(client.app, base_url="https://testserver", headers={"X-Programarr": "1"})
-    secure = https.post("/api/auth/login", json={"password": "secret"})
+    secure = https.post("/api/auth/login", json={"password": "secret"})  # pragma: allowlist secret
     assert secure.status_code == 200 and secure.headers["set-cookie"].lower().endswith("; secure")
     assert https.get("/api/status").status_code == 200  # the browser sends it back over https
 
 
-def test_proxy_headers_count_from_private_networks_only():
+def test_proxy_headers_default_to_loopback_only():
     from uvicorn.middleware.proxy_headers import _TrustedHosts
 
-    from app.__main__ import TRUSTED_PROXIES
+    from app.__main__ import TRUSTED_PROXIES, forwarded_allow_ips
 
+    assert TRUSTED_PROXIES == "127.0.0.1,::1"
+    assert forwarded_allow_ips("") == TRUSTED_PROXIES
+    assert forwarded_allow_ips("   ") == TRUSTED_PROXIES
+    assert forwarded_allow_ips("172.28.0.2") == "172.28.0.2"
     trusted = _TrustedHosts(TRUSTED_PROXIES)
-    assert all(address in trusted for address in ("127.0.0.1", "172.18.0.4", "192.168.1.20", "10.8.0.2", "fd12::5"))
-    assert not any(address in trusted for address in ("203.0.113.9", "8.8.8.8", "2001:4860::8888"))
+    assert all(address in trusted for address in ("127.0.0.1", "::1"))
+    assert not any(
+        address in trusted
+        for address in ("172.18.0.4", "192.168.1.20", "10.8.0.2", "fd12::5", "203.0.113.9", "8.8.8.8")
+    )
+
+
+async def test_proxy_trust_direct_and_proxied_deployments(world, client):
+    import httpx
+    from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
+
+    from app.__main__ import TRUSTED_PROXIES, forwarded_allow_ips
+    from app.web import auth
+
+    config.APP_PASSWORD = "secret"  # pragma: allowlist secret
+    good = {"password": "secret"}  # pragma: allowlist secret
+    bad = {"password": "wrong"}  # pragma: allowlist secret
+    auth.reset_rate_limit()
+    default_app = ProxyHeadersMiddleware(client.app, trusted_hosts=forwarded_allow_ips(""))
+    explicit_app = ProxyHeadersMiddleware(client.app, trusted_hosts=forwarded_allow_ips("172.28.0.2"))
+
+    # Direct LAN client cannot spoof X-Forwarded-For or X-Forwarded-Proto with default loopback trust.
+    transport = httpx.ASGITransport(app=default_app, client=("192.168.1.20", 12345))
+    async with httpx.AsyncClient(transport=transport, base_url="http://testserver", headers={"X-Programarr": "1"}) as ac:
+        for attempt in range(auth.LOGIN_IP_LIMIT):
+            spoofed = {"X-Forwarded-For": f"198.51.100.{attempt + 1}", "X-Forwarded-Proto": "https"}
+            resp = await ac.post("/api/auth/login", json=bad, headers=spoofed)
+            assert resp.status_code == 401
+            assert "strict-transport-security" not in resp.headers
+        blocked = await ac.post(
+            "/api/auth/login",
+            json=good,
+            headers={"X-Forwarded-For": "198.51.100.99", "X-Forwarded-Proto": "https"},
+        )
+        assert blocked.status_code == 429
+        assert "strict-transport-security" not in blocked.headers
+
+    auth.reset_rate_limit()
+    async with httpx.AsyncClient(transport=transport, base_url="http://testserver", headers={"X-Programarr": "1"}) as ac:
+        ok = await ac.post("/api/auth/login", json=good, headers={"X-Forwarded-Proto": "https"})
+        assert ok.status_code == 200
+        assert "secure" not in ok.headers["set-cookie"].lower()
+        assert "strict-transport-security" not in ok.headers
+
+    # Loopback reverse proxy is trusted by default: client attribution, HSTS and Secure cookie apply.
+    auth.reset_rate_limit()
+    loopback_transport = httpx.ASGITransport(app=default_app, client=("127.0.0.1", 12345))
+    async with httpx.AsyncClient(
+        transport=loopback_transport, base_url="http://testserver", headers={"X-Programarr": "1"}
+    ) as ac:
+        proxied_a = {"X-Forwarded-For": "198.51.100.7", "X-Forwarded-Proto": "https"}
+        proxied_b = {"X-Forwarded-For": "198.51.100.8", "X-Forwarded-Proto": "https"}
+        for _ in range(auth.LOGIN_IP_LIMIT):
+            resp = await ac.post("/api/auth/login", json=bad, headers=proxied_a)
+            assert resp.status_code == 401
+            assert "strict-transport-security" in resp.headers
+        assert (await ac.post("/api/auth/login", json=good, headers=proxied_a)).status_code == 429
+        ok = await ac.post("/api/auth/login", json=good, headers=proxied_b)
+        assert ok.status_code == 200
+        assert ok.headers["set-cookie"].lower().endswith("; secure")
+        assert "strict-transport-security" in ok.headers
+
+    # Explicit proxy IP is trusted while an untrusted LAN peer is still ignored.
+    auth.reset_rate_limit()
+    proxy_transport = httpx.ASGITransport(app=explicit_app, client=("172.28.0.2", 12345))
+    async with httpx.AsyncClient(
+        transport=proxy_transport, base_url="http://testserver", headers={"X-Programarr": "1"}
+    ) as ac:
+        ok = await ac.post(
+            "/api/auth/login",
+            json=good,
+            headers={"X-Forwarded-For": "203.0.113.10", "X-Forwarded-Proto": "https"},
+        )
+        assert ok.status_code == 200
+        assert ok.headers["set-cookie"].lower().endswith("; secure")
+        assert "strict-transport-security" in ok.headers
+
+    untrusted_transport = httpx.ASGITransport(app=explicit_app, client=("192.168.1.50", 12345))
+    async with httpx.AsyncClient(
+        transport=untrusted_transport, base_url="http://testserver", headers={"X-Programarr": "1"}
+    ) as ac:
+        ok = await ac.post(
+            "/api/auth/login",
+            json=good,
+            headers={"X-Forwarded-For": "203.0.113.11", "X-Forwarded-Proto": "https"},
+        )
+        assert ok.status_code == 200
+        assert "secure" not in ok.headers["set-cookie"].lower()
+        assert "strict-transport-security" not in ok.headers
+    assert TRUSTED_PROXIES == "127.0.0.1,::1"
 
 
 def test_review_list_and_actions(world, client):
@@ -583,33 +675,33 @@ def test_login_rate_limits_per_ip_and_globally(world, client, monkeypatch, caplo
     async def no_sleep(_seconds):
         return None
 
-    config.APP_PASSWORD = "secret"
+    config.APP_PASSWORD = "secret"  # pragma: allowlist secret
     auth.reset_rate_limit()
     monkeypatch.setattr(auth, "_now", lambda: clock[0])
     monkeypatch.setattr(auth.asyncio, "sleep", no_sleep)
     try:
         with caplog.at_level(logging.WARNING, logger="programarr"):
             for _ in range(auth.LOGIN_IP_LIMIT):
-                res = client.post("/api/auth/login", json={"password": "wrong"})
+                res = client.post("/api/auth/login", json={"password": "wrong"})  # pragma: allowlist secret
                 assert res.status_code == 401
         assert any("Sign-in rate limit reached for" in rec.message for rec in caplog.records)
-        blocked = client.post("/api/auth/login", json={"password": "secret"})
+        blocked = client.post("/api/auth/login", json={"password": "secret"})  # pragma: allowlist secret
         assert blocked.status_code == 429
         assert blocked.headers["retry-after"] == str(int(auth.LOGIN_WINDOW))
         assert "Too many failed sign-in attempts" in blocked.json()["detail"]
 
         # Window expiry allows login again without resetting state.
         clock[0] += auth.LOGIN_WINDOW + 1
-        assert client.post("/api/auth/login", json={"password": "secret"}).status_code == 200
+        assert client.post("/api/auth/login", json={"password": "secret"}).status_code == 200  # pragma: allowlist secret
 
         # A successful login clears that IP's failure count.
         for _ in range(auth.LOGIN_IP_LIMIT - 1):
-            assert client.post("/api/auth/login", json={"password": "wrong"}).status_code == 401
-        ok = client.post("/api/auth/login", json={"password": "secret"})
+            assert client.post("/api/auth/login", json={"password": "wrong"}).status_code == 401  # pragma: allowlist secret
+        ok = client.post("/api/auth/login", json={"password": "secret"})  # pragma: allowlist secret
         assert ok.status_code == 200 and ok.json()["signed_in"] is True
         for _ in range(auth.LOGIN_IP_LIMIT):
-            assert client.post("/api/auth/login", json={"password": "wrong"}).status_code == 401
-        assert client.post("/api/auth/login", json={"password": "secret"}).status_code == 429
+            assert client.post("/api/auth/login", json={"password": "wrong"}).status_code == 401  # pragma: allowlist secret
+        assert client.post("/api/auth/login", json={"password": "secret"}).status_code == 429  # pragma: allowlist secret
 
         # Concurrent requests cannot bypass the limit because failures are recorded before sleeping.
         auth.reset_rate_limit()
@@ -623,7 +715,7 @@ def test_login_rate_limits_per_ip_and_globally(world, client, monkeypatch, caplo
             req = SimpleNamespace(client=SimpleNamespace(host="203.0.113.10"), session={}, cookies={},
                                   url=SimpleNamespace(scheme="http"))
             resp = SimpleNamespace(set_cookie=lambda *a, **kw: None)
-            body = LoginBody(password="wrong")
+            body = LoginBody(password="wrong")  # pragma: allowlist secret
             return await asyncio.gather(*(auth.login(req, resp, body) for _ in range(auth.LOGIN_IP_LIMIT + 5)),
                                         return_exceptions=True)
 
@@ -643,7 +735,7 @@ def test_login_rate_limits_per_ip_and_globally(world, client, monkeypatch, caplo
         # Known-browser cookie lets a previously signed-in browser skip the global cap (not its own IP cap).
         auth.reset_rate_limit()
         caplog.clear()
-        assert client.post("/api/auth/login", json={"password": "secret"}).status_code == 200
+        assert client.post("/api/auth/login", json={"password": "secret"}).status_code == 200  # pragma: allowlist secret
         assert auth.KNOWN_COOKIE in client.cookies
         assert client.post("/api/auth/logout").status_code == 200
         assert auth.KNOWN_COOKIE in client.cookies
@@ -652,19 +744,19 @@ def test_login_rate_limits_per_ip_and_globally(world, client, monkeypatch, caplo
                 auth._record_failure(f"198.51.100.{i}", clock[0])
         assert any("Global sign-in rate limit reached" in rec.message for rec in caplog.records)
         fresh = TestClient(client.app, headers={"X-Programarr": "1"})
-        global_blocked = fresh.post("/api/auth/login", json={"password": "secret"})
+        global_blocked = fresh.post("/api/auth/login", json={"password": "secret"})  # pragma: allowlist secret
         assert global_blocked.status_code == 429 and int(global_blocked.headers["retry-after"]) >= 1
-        assert client.post("/api/auth/login", json={"password": "secret"}).status_code == 200
+        assert client.post("/api/auth/login", json={"password": "secret"}).status_code == 200  # pragma: allowlist secret
         # Even a known browser is still limited by its own per-IP cap.
         for _ in range(auth.LOGIN_IP_LIMIT):
-            assert client.post("/api/auth/login", json={"password": "wrong"}).status_code == 401
-        assert client.post("/api/auth/login", json={"password": "secret"}).status_code == 429
+            assert client.post("/api/auth/login", json={"password": "wrong"}).status_code == 401  # pragma: allowlist secret
+        assert client.post("/api/auth/login", json={"password": "secret"}).status_code == 429  # pragma: allowlist secret
         clock[0] += auth.LOGIN_WINDOW + 1
-        assert fresh.post("/api/auth/login", json={"password": "secret"}).status_code == 200
+        assert fresh.post("/api/auth/login", json={"password": "secret"}).status_code == 200  # pragma: allowlist secret
 
         # Over HTTPS the known-browser cookie also gets the Secure flag.
         https = TestClient(client.app, base_url="https://testserver", headers={"X-Programarr": "1"})
-        secure_login = https.post("/api/auth/login", json={"password": "secret"})
+        secure_login = https.post("/api/auth/login", json={"password": "secret"})  # pragma: allowlist secret
         assert secure_login.status_code == 200
         set_cookies = [v.lower() for k, v in secure_login.headers.multi_items() if k.lower() == "set-cookie"]
         known_cookies = [v for v in set_cookies if v.startswith(f"{auth.KNOWN_COOKIE}=")]
@@ -681,7 +773,7 @@ def test_security_headers_and_hsts(world, client):
         client.get("/"),
         client.post("/api/sync", headers={"X-Programarr": ""}),
     ]
-    config.APP_PASSWORD = "secret"
+    config.APP_PASSWORD = "secret"  # pragma: allowlist secret
     responses.append(client.get("/api/status"))
     for response in responses:
         assert response.headers["x-content-type-options"] == "nosniff"
