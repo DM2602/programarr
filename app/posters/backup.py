@@ -228,7 +228,8 @@ def ref_for(path: Path, kind: str, season: int | None) -> ImageRef:
         url=str(path),
         designer=stamp.get("by"),
         set_key=stamp.get("set"),
-        extra={"src": stamp.get("src") or "backup", "img": stamp.get("img"), "mode": stamp.get("mode")},
+        extra={"src": stamp.get("src") or "backup", "img": stamp.get("img"), "mode": stamp.get("mode"),
+               "kept": stamp.get("kept")},
     )
 
 
@@ -241,7 +242,9 @@ async def restore(item_key: str, slots: list[str] | None = None) -> list[str]:
     if not item or item.get("gone") or not enabled():
         return []
     rows = database.query("SELECT * FROM slots WHERE item_key=? AND file IS NULL", (item_key,))
-    assignments = []
+    # A copy of a set image keeps following its set, and one of Plex' own poster is still only that. Anything else
+    # stays as it is.
+    groups: dict[tuple[str, str], list] = {("backup", "set"): [], ("plex_file", "manual"): [], ("backup", "manual"): []}
     for row in rows:
         if slots is not None and row["id"] not in slots:
             continue
@@ -250,16 +253,20 @@ async def restore(item_key: str, slots: list[str] | None = None) -> list[str]:
                 "SELECT 1 FROM seasons WHERE show_key=? AND number=? AND gone=0", (item_key, season)):
             continue
         path = find(item, kind, season)
-        if path is not None:
-            assignments.append(apply.Assignment(row["id"], ref_for(path, kind, season)))
-    if not assignments:
-        return []
-    # A copy of a set image keeps following its set; anything else stays as it is.
+        if path is None:
+            continue
+        ref = ref_for(path, kind, season)
+        if ref.extra["mode"] == "set":
+            group = ("backup", "set")
+        else:
+            kept = ref.extra["kept"] or apply.kept_from_plex(row)
+            group = ("plex_file", "manual") if kept else ("backup", "manual")
+        groups[group].append(apply.Assignment(row["id"], ref))
     restored: list[str] = []
-    for mode in ("set", "manual"):
-        group = [a for a in assignments if (a.ref.extra.get("mode") == "set") == (mode == "set")]
-        if group:
-            outcomes = await apply.apply(item_key, group, "backup", mode)
+    for (origin, mode), assignments in groups.items():
+        if assignments:
+            note = None if origin == "backup" else "Restored from backup"
+            outcomes = await apply.apply(item_key, assignments, origin, mode, note=note)
             restored += [o.slot_id for o in outcomes if o.ok]
     if restored:
         event("info", "backup", f"{item['title']}: {len(restored)} poster(s) restored from backup", item_key)

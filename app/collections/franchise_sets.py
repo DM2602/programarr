@@ -18,7 +18,7 @@ from typing import Any
 from .. import db, jobs, notify, services, settings
 from ..media import tmdb
 from ..plex import Plex, PlexError
-from ..posters import binding, catalog, library
+from ..posters import apply, binding, catalog, library
 from ..posters.sources import SET_SOURCES, mediux, tpdb
 from ..posters.sources.base import PosterSet, SourceError, slot_id
 from ..util import KeyedLocks, event, norm_title
@@ -318,23 +318,25 @@ def _english_title(item: dict, current: Series) -> None:
         db.get().update("items", "key", item["key"], {"search_title": movie.english, "search_year": movie.year})
 
 
-def _has_file(item_key: str) -> bool:
-    return bool(db.get().scalar("SELECT file FROM slots WHERE id=?", (slot_id("movie", item_key),)))
+def _has_poster(item_key: str) -> bool:
+    """A poster of its own: more than the one Plex shows by itself, which may be there as file."""
+    row = db.get().one("SELECT * FROM slots WHERE id=?", (slot_id("movie", item_key),))
+    return bool(row and row["file"]) and not apply.kept_from_plex(row)
 
 
-async def _follow(link: dict, item: dict, poster_set: PosterSet, origin: str, replace_all: bool) -> dict:
-    """Bind one movie to the franchise's set: its poster is written, or the movie waits for one."""
+async def _follow(item: dict, poster_set: PosterSet, origin: str) -> dict:
+    """Bind one movie to the franchise's set: its poster is written, or the movie waits for one. reached: False after a
+    failed write that left the movie as it was."""
     own = for_movie(poster_set, item["tmdb_id"])
     if not own.images:
         waits = binding.wait_for(item, own, origin)
-        _reached(link, item["key"])
-        return {"written": 0, "failed": 0, "waiting": int(waits), "message": None, "image": None}
-    result = await binding.bind(item["key"], own, origin=origin, replace_all=replace_all)
+        return {"written": 0, "failed": 0, "waiting": int(waits), "message": None, "image": None, "reached": True}
+    result = await binding.bind(item["key"], own, origin=origin, replace_all=True)
     message = next((outcome["message"] for outcome in result["outcomes"] if not outcome["ok"]), None)
-    if not result["failed"] or not _has_file(item["key"]) and binding.wait_for(item, own, origin, message):
-        _reached(link, item["key"])  # after a failed write without any poster yet: the next set check tries again
+    # Without a poster of its own the movie waits, and the next set check tries to write it again.
+    reached = not result["failed"] or not _has_poster(item["key"]) and binding.wait_for(item, own, origin, message)
     return {"written": result["written"], "failed": result["failed"], "waiting": 0, "message": message,
-            "image": result["image"]}
+            "image": result["image"], "reached": reached}
 
 
 async def link(library_key: str, collection_id: int, source: str, set_key: str) -> dict:
@@ -348,27 +350,27 @@ async def link(library_key: str, collection_id: int, source: str, set_key: str) 
         if not covered(poster_set):
             raise SourceError("This set has no posters for the movies")
         before = get(library_key, collection_id)
-        now = db.now()
-        db.get().upsert("franchise_sets", ("library_key", "tmdb_id"), {
-            "library_key": library_key, "tmdb_id": collection_id, "title": current.title, "source": source,
-            "set_key": set_key, "set_title": poster_set.title, "designer": poster_set.designer,
-            "set_url": poster_set.url, "linked_at": now, "checked_at": now, "items": "[]", "state": "ok", "note": None})
-        stored = get(library_key, collection_id)
+        reached: list[str] = []
         totals = {"written": 0, "failed": 0, "waiting": 0, "message": None}
         for index, item in enumerate(movies):
             jobs.progress(index, len(movies), "Setting posters…")
             _english_title(item, current)
-            result = await _follow(stored, item, poster_set, "manual", replace_all=True)
+            result = await _follow(item, poster_set, "manual")
+            if result["reached"]:
+                reached.append(item["key"])
             for name in ("written", "failed", "waiting"):
                 totals[name] += result[name]
             if result["message"] and not totals["message"]:
                 totals["message"] = f"{item['title']}: {result['message']}"
-        if totals["failed"] and not stored["items"]:  # not one movie follows the set: as before
-            _drop(stored)
-            if before:
-                db.get().upsert("franchise_sets", ("library_key", "tmdb_id"),
-                                {**before, "items": db.dumps(before["items"])})
+        if totals["failed"] and not reached:  # not one movie follows the set: the franchise stays as it was
             return totals
+        # Only stored now: if the job ends early, the franchise and its other movies still follow the set before.
+        now = db.now()
+        db.get().upsert("franchise_sets", ("library_key", "tmdb_id"), {
+            "library_key": library_key, "tmdb_id": collection_id, "title": current.title, "source": source,
+            "set_key": set_key, "set_title": poster_set.title, "designer": poster_set.designer,
+            "set_url": poster_set.url, "linked_at": now, "checked_at": now, "items": db.dumps(reached), "state": "ok",
+            "note": None})
         for key in before["items"] if before else []:  # movies the new set did not take over
             if (before["source"], before["set_key"]) != (source, set_key) and follows(before, key):
                 binding.unbind(key)
@@ -377,18 +379,13 @@ async def link(library_key: str, collection_id: int, source: str, set_key: str) 
         return totals
 
 
-def _drop(link: dict) -> None:
-    db.get().execute("DELETE FROM franchise_sets WHERE library_key=? AND tmdb_id=?",
-                     (link["library_key"], link["tmdb_id"]))
-
-
 async def unlink(library_key: str, collection_id: int) -> bool:
     """The franchise and the movies that follow its set let go of it. Files stay."""
     async with _locks.hold((library_key, collection_id)):
         found = get(library_key, collection_id)
         if found is None:
             return False
-        _drop(found)
+        db.get().execute("DELETE FROM franchise_sets WHERE library_key=? AND tmdb_id=?", (library_key, collection_id))
         for key in found["items"]:
             if follows(found, key):
                 binding.unbind(key)
@@ -409,13 +406,15 @@ async def new_movie(item: dict) -> str | None:
     about its franchise is an error: the sync asks again next time."""
     if item["type"] != "movie" or not links(item["library_key"]) or not (tmdb.configured() or mediux.configured()):
         return None
+    if _has_poster(item["key"]):
+        return None  # it came with the movie or from the backup
     collection_id = await collection_of(item)
     if collection_id is None:
         return None
     async with _locks.hold((item["library_key"], collection_id)):
         found = get(item["library_key"], collection_id)
-        if found is None or _has_file(item["key"]):
-            return None  # a poster that came with the movie: Review asks
+        if found is None or _has_poster(item["key"]):
+            return None
         try:
             current = await series(collection_id, item["tmdb_id"])
             _english_title(item, current)
@@ -429,7 +428,9 @@ async def new_movie(item: dict) -> str | None:
         if poster_set is None:
             await _gone(found)
             return "set_gone"
-        result = await _follow(found, item, poster_set, "auto", replace_all=False)
+        result = await _follow(item, poster_set, "auto")
+        if result["reached"]:
+            _reached(found, item["key"])
     name = f"The set \"{poster_set.title}\" by {poster_set.designer}, linked to {found['title']},"
     if result["written"]:
         await notify.send("auto", f"New: {catalog.title_of(item)}", f"{name} has its poster.", image=result["image"],
@@ -480,7 +481,9 @@ async def check(library_key: str, collection_id: int, fresh: bool = True) -> dic
                 _reached(found, item["key"])
                 continue
             _english_title(item, current)
-            done = await _follow(found, item, poster_set, "auto", replace_all=True)
+            done = await _follow(item, poster_set, "auto")
+            if done["reached"]:
+                _reached(found, item["key"])
             if done["written"]:
                 await notify.send("season", f"Poster set: {item['title']}",
                                   f"The set \"{poster_set.title}\", linked to {found['title']}, has a poster for it.",

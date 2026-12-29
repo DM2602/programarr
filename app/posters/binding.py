@@ -90,18 +90,10 @@ def _mark_waiting(item: dict, poster_set: PosterSet) -> list[int]:
     return waiting
 
 
-def _kept_from_plex(row: dict) -> bool:
-    """The file is only the poster Plex shows by itself, kept as file (setting plex_poster_files)."""
-    if not row["file"] or row["source"] != "plex":
-        return False
-    return db.get().scalar("SELECT origin FROM history WHERE slot_id=? AND action='write' ORDER BY id DESC LIMIT 1",
-                           (row["id"],)) == "plex_file"
-
-
 def chosen(row: dict) -> bool:
     """A poster picked by the user, a file from elsewhere, or one that was removed on purpose."""
     if row["mode"] == "manual":
-        return not _kept_from_plex(row)
+        return not apply.kept_from_plex(row)
     return row["mode"] == "extern" and bool(row["file"])
 
 

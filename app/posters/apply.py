@@ -101,6 +101,7 @@ async def _write_one(item: dict, assignment: Assignment, origin: str, mode: str,
             "img": ref.extra.get("img") if local_copy else (ref.image_id if ref.source != "upload" else None),
             "by": ref.designer,
             "mode": mode,
+            "kept": 1 if origin == "plex_file" else None,
             "t": db.now(),
         }
         stamped = imaging.stamp(prepared.data, prepared.ext, {k: v for k, v in info.items() if v is not None})
@@ -124,8 +125,9 @@ async def _write_one(item: dict, assignment: Assignment, origin: str, mode: str,
         stat = target.stat()
         sha1 = hashlib.sha1(written).hexdigest()
         source = info["src"]
-        # The poster Plex shows by itself, only kept as file, does not end the wait for one from the set.
-        settled = {} if origin == "plex_file" else {"waiting": 0, "wait_given_up": 0}
+        # A pending slot still waits for its set with the poster Plex shows by itself, or with one of an earlier set that
+        # came back from the backup.
+        stand_in = origin == "plex_file" or origin == "backup" and mode == "set"
         with database.transaction():  # slot and history together
             database.update(
                 "slots",
@@ -146,7 +148,8 @@ async def _write_one(item: dict, assignment: Assignment, origin: str, mode: str,
                     "applied_at": db.now(),
                     "written_sha1": sha1,
                     "plex_state": "pending",
-                    **settled,
+                    "wait_given_up": 0,
+                    **({} if stand_in else {"waiting": 0}),
                 },
             )
             database.execute(
@@ -364,8 +367,18 @@ async def take_plex_choice(item_key: str, slot: str, plex: Plex | None = None, u
     return "saved"
 
 
-async def keep_plex_poster(item_key: str, slot: str, plex: Plex | None = None) -> bool:
-    """A slot without a file gets the poster Plex shows, as file (setting plex_poster_files)."""
+def kept_from_plex(slot: dict) -> bool:
+    """The slot's last poster is only the one Plex showed by itself, saved as file without a click. One from a set may
+    replace it."""
+    if slot["source"] != "plex":
+        return False
+    return db.get().scalar("SELECT origin FROM history WHERE slot_id=? AND action='write' ORDER BY id DESC LIMIT 1",
+                           (slot["id"],)) == "plex_file"
+
+
+async def keep_plex_poster(item_key: str, slot: str, plex: Plex | None = None, origin: str = "plex_file") -> bool:
+    """A slot without a file gets the poster Plex shows, as file (setting plex_poster_files). origin: "keep" if the user
+    asked for it."""
     plex = plex or Plex.from_settings()
     database = db.get()
     item = database.one("SELECT * FROM items WHERE key=?", (item_key,))
@@ -381,7 +394,7 @@ async def keep_plex_poster(item_key: str, slot: str, plex: Plex | None = None) -
     kind, _, season = parse_slot_id(slot)
     ref = ImageRef("plex", chosen["rating_key"] or chosen["key"], kind, season, url=chosen["key"],
                    thumb_url=chosen["thumb"], label="Plex poster")
-    outcomes = await apply(item_key, [Assignment(slot, ref)], "plex_file", "manual")
+    outcomes = await apply(item_key, [Assignment(slot, ref)], origin, "manual")
     return bool(outcomes and outcomes[0].ok)
 
 

@@ -488,7 +488,7 @@ async def _keep(item: dict, slot: str, plex: Plex) -> bool:
         if row["plex_state"] not in ("ok", None):
             await apply.refresh_in_plex(item, [slot], plex)
         return True
-    return await apply.keep_plex_poster(item["key"], slot, plex)
+    return await apply.keep_plex_poster(item["key"], slot, plex, origin="keep")
 
 
 async def keep_current(item_key: str, slot: str) -> dict:

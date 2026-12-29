@@ -1,7 +1,10 @@
 """Poster sets for franchises: linking one, movies that arrive later, Pending, checks and the pages' API."""
+import shutil
+from pathlib import Path
+
 import pytest
 
-from app import db, settings
+from app import db, imaging, jobs, settings
 from app.collections import franchise_sets, franchises
 from app.posters import apply, binding, catalog, library, reviews, tasks
 from app.posters.apply import Assignment
@@ -49,7 +52,8 @@ def poster(world, tmdb_id: str) -> bytes | None:
 
 def pending(world) -> list[str]:
     keys = {key: tmdb_id for tmdb_id, key in world.keys.items()}
-    return sorted(keys[row["item_key"]] for row in db.get().query("SELECT item_key FROM slots WHERE waiting=1"))
+    return sorted(keys[row["item_key"]] for row in db.get().query(
+        "SELECT s.item_key FROM slots s JOIN items i ON i.key=s.item_key WHERE s.waiting=1 AND i.gone=0"))
 
 
 async def link(world, set_id: str | None = None) -> dict:
@@ -152,6 +156,28 @@ async def test_a_change_in_the_set_before_is_no_longer_asked_about(matrix):
     assert pending(world) == ["604"] and not reviews.open_items("set_changed")
 
 
+async def test_a_cancelled_change_leaves_the_franchise_with_the_set_before(matrix, monkeypatch):
+    world = matrix
+    await link(world)
+    other = world.mediux.add_collection_set(str(SERIES), "The Matrix Collection", "trinity", MATRIX)
+
+    def cancel(done=None, total=None, message=None):
+        if done == 1:
+            raise jobs.Cancelled()
+
+    with monkeypatch.context() as patch:
+        patch.setattr(jobs, "progress", cancel)
+        with pytest.raises(jobs.Cancelled):
+            await link(world, other)
+    assert slot(world, "603")["designer"] == "trinity" and slot(world, "604")["designer"] == "neo"
+    assert franchise_sets.get("1", SERIES)["set_key"] == f"collection:{world.set}"
+    assert franchise_sets.following() == {world.keys["604"]}  # and can still be unlinked with the franchise
+    assert (await tasks.check_sets())["applied"] == 0 and slot(world, "603")["designer"] == "trinity"
+    # Applied once more, the set is there for all movies.
+    assert (await link(world, other))["written"] == 2
+    assert franchise_sets.following() == {world.keys["603"], world.keys["604"]}
+
+
 async def test_nothing_is_linked_if_nothing_can_be_written(matrix):
     world = matrix
     await upload(world, "603")
@@ -234,6 +260,107 @@ async def test_a_new_movie_the_set_lacks_is_pending(matrix):
     world.mediux.add_to_collection_set(world.set, *MATRIX[3])
     assert (await tasks.check_sets())["applied"] == 1
     assert pending(world) == [] and slot(world, "624860")["designer"] == "neo"
+
+
+async def pending_with_plex_poster(world) -> Path:
+    """The fourth movie arrives, the set lacks it, and an hour later the poster Plex shows is kept as file."""
+    await link(world)
+    arrive(world, "624860")
+    await tasks.sync_and_process()
+    db.get().execute("UPDATE items SET added_at=added_at-7200")
+    await tasks.keep_plex_posters()
+    assert slot(world, "624860")["source"] == "plex" and pending(world) == ["624860"]
+    return Path(slot(world, "624860")["file"])
+
+
+async def test_a_pending_movie_stays_pending_through_an_upgrade(matrix):
+    """Radarr deletes the folder with the poster, which then comes back from the backup."""
+    world = matrix
+    path = await pending_with_plex_poster(world)
+    for _ in range(2):
+        path.unlink()
+        assert (await tasks.check_folders())["restored"] == 1
+        assert path.exists() and slot(world, "624860")["source"] == "plex" and pending(world) == ["624860"]
+    world.mediux.add_to_collection_set(world.set, *MATRIX[3])
+    assert (await tasks.check_sets())["applied"] == 1
+    assert pending(world) == [] and slot(world, "624860")["designer"] == "neo"
+    # The set's own poster comes back as such.
+    path.unlink()
+    assert (await tasks.check_folders())["restored"] == 1
+    assert slot(world, "624860")["designer"] == "neo" and slot(world, "624860")["mode"] == "set"
+
+
+async def test_a_poster_of_the_set_before_comes_back_without_ending_the_wait(matrix):
+    world = matrix
+    await link(world)
+    other = world.mediux.add_collection_set(str(SERIES), "The Matrix Collection", "trinity", MATRIX[:1])
+    await link(world, other)
+    assert pending(world) == ["604"] and slot(world, "604")["designer"] == "neo"
+    Path(slot(world, "604")["file"]).unlink()
+    assert (await tasks.check_folders())["restored"] == 1
+    assert pending(world) == ["604"] and slot(world, "604")["designer"] == "neo"
+    world.mediux.add_to_collection_set(other, *MATRIX[1])
+    assert (await tasks.check_sets())["applied"] == 1 and slot(world, "604")["designer"] == "trinity"
+
+
+@pytest.mark.parametrize("in_set", [False, True])
+async def test_a_pending_movie_that_plex_adds_again(matrix, in_set):
+    """Deleted and downloaded anew: another key in Plex, and the backup only has Plex' own poster."""
+    world = matrix
+    path = await pending_with_plex_poster(world)
+    del world.plex.items[world.keys["624860"]]
+    shutil.rmtree(path.parent)
+    if in_set:
+        world.mediux.add_to_collection_set(world.set, *MATRIX[3])
+    arrive(world, "624860")
+    assert (await tasks.sync_and_process())["auto"] == {"applied" if in_set else "waiting": 1}
+    assert pending(world) == ([] if in_set else ["624860"])
+    assert slot(world, "624860")["designer"] == ("neo" if in_set else None) and path.exists()
+
+
+async def test_posters_from_the_backup_win_when_they_were_chosen(matrix):
+    world = matrix
+    await link(world)
+    await upload(world, "604")
+    mine = poster(world, "604")
+    path = Path(slot(world, "604")["file"])
+    del world.plex.items[world.keys["604"]]
+    shutil.rmtree(path.parent)
+    arrive(world, "604")
+    apps = dict(world.router.transports)
+    for host in ("tmdb.test", "mediux.test"):  # nobody has to be asked for that
+        del world.router.transports[host]
+    assert (await tasks.sync_and_process())["auto"] == {"restored": 1}
+    world.router.transports.update(apps)
+    assert (await tasks.check_sets())["applied"] == 0
+    assert slot(world, "604")["mode"] == "manual"
+    assert imaging.strip_stamp(poster(world, "604")) == imaging.strip_stamp(mine)
+
+
+async def test_the_kept_plex_poster_does_not_hide_a_new_movie(matrix):
+    """The question about its franchise stayed open for hours, in the meantime Plex' own poster became the file."""
+    world = matrix
+    await link(world)
+    arrive(world, "605")
+    apps = dict(world.router.transports)
+    for host in ("tmdb.test", "mediux.test"):
+        del world.router.transports[host]
+    assert (await tasks.sync_and_process())["auto"] == {"error": 1}
+    db.get().execute("UPDATE items SET added_at=added_at-7200")
+    assert (await tasks.keep_plex_posters())["kept"] >= 1 and slot(world, "605")["source"] == "plex"
+    world.router.transports.update(apps)
+    assert (await tasks.sync_and_process())["auto"] == {"applied": 1}
+    assert slot(world, "605")["designer"] == "neo"
+
+
+async def test_a_plex_poster_kept_by_the_user_is_a_choice(matrix):
+    world = matrix
+    arrive(world, "624860")
+    await library.sync()
+    await tasks.keep_current(world.keys["624860"], f"m:{world.keys['624860']}")
+    assert (await link(world))["waiting"] == 0 and pending(world) == []
+    world.mediux.add_to_collection_set(world.set, *MATRIX[3])
+    assert (await tasks.check_sets())["applied"] == 0 and slot(world, "624860")["source"] == "plex"
 
 
 async def test_other_movies_and_libraries_are_not_affected(matrix):
@@ -356,6 +483,18 @@ async def test_a_poster_picked_for_a_pending_movie_stays(matrix):
     totals = await tasks.check_sets()
     assert totals["failed"] == totals["applied"] == 0 and poster(world, "624860") == mine
     assert binding.get(world.keys["624860"])["note"] is None
+
+
+async def test_keeping_the_file_ends_the_wait(matrix):
+    world = matrix
+    await link(world)
+    other = world.mediux.add_collection_set(str(SERIES), "The Matrix Collection", "trinity", MATRIX[:1])
+    await link(world, other)
+    assert pending(world) == ["604"]
+    kept = await tasks.keep_current(world.keys["604"], f"m:{world.keys['604']}")
+    assert kept["message"] == "File kept" and pending(world) == []
+    world.mediux.add_to_collection_set(other, *MATRIX[1])
+    assert (await tasks.check_sets())["applied"] == 0 and slot(world, "604")["designer"] == "neo"
 
 
 async def test_keep_ends_the_wait(matrix):

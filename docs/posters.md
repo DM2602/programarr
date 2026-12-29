@@ -112,7 +112,7 @@ count after your own list, and those you hide are left out.
   can unlock the poster in Plex, so that Plex uses the file.
 - **Keep Plex poster as file** saves the poster Plex shows for titles without a file, for movies by default,
   or for movies and shows. New titles get at least an hour for Plex to find a poster, and titles in **Review**
-  are left alone.
+  are left alone. A pending season or movie still gets the poster of its set later.
 - **Import from Plex** under **Match existing** adopts the posters selected in Plex and fills in missing files,
   once for the whole library.
 - **Back up all posters** keeps a copy of each poster in `/data/backup`, by library and TMDB, TVDB, or IMDb ID.

@@ -60,15 +60,17 @@ async def handle_new_item(item_key: str) -> str:
     if binding.get(item_key):
         return "bound"
     # A title Plex added again (deleted and downloaded anew) gets its posters back from the backup.
-    if await backup.restore(item_key):
+    restored = await backup.restore(item_key)
+    if restored:
         try:
             await detect.relink(item_key)
         except SourceError:
             pass
-        return "restored"
     linked = await franchise_sets.new_movie(item)
     if linked and linked != "set_gone":
         return linked
+    if restored:
+        return "restored"
     try:
         ranked, found = await catalog.gather_ranked(item, complete_top=2)
     except SourceError as exc:

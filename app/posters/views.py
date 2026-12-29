@@ -35,6 +35,7 @@ ORIGINS = {
     "adopt": "Imported from Plex",
     "plex": "Selected in Plex",
     "plex_file": "Plex poster kept",
+    "keep": "Plex poster kept",
     "backup": "Restored from backup",
     "system": "Programarr",
 }
@@ -310,7 +311,8 @@ def recent_cards(limit: int = 14) -> list[dict]:
     rows = database.query(
         "SELECT h.*, i.title, i.type FROM history h JOIN items i ON i.key=h.item_key "
         # Plex posters kept as files and copies from the backup are not new posters.
-        "WHERE h.action='write' AND COALESCE(h.origin, '') NOT IN ('plex_file', 'backup') ORDER BY h.id DESC LIMIT 200")
+        "WHERE h.action='write' AND COALESCE(h.origin, '') NOT IN ('plex_file', 'keep', 'backup') "
+        "ORDER BY h.id DESC LIMIT 200")
     groups: list[dict] = []
     for row in rows:
         last = groups[-1] if groups else None
