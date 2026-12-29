@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from app import config, main as app_main, openapi
+from app import config, openapi
 
 
 def _openapi_dirs(root: Path) -> list[Path]:
@@ -38,6 +38,7 @@ def test_schema_creates_no_temp_dir_when_data_dir_is_set(tmp_path, monkeypatch):
     monkeypatch.setenv("PROGRAMARR_DATA_DIR", str(custom))
     monkeypatch.setenv("PROGRAMARR_SCHEDULER", "0")
     original_data_dir = config.DATA_DIR
+    config.set_data_dir(custom)
 
     created = []
     orig_temp_dir = tempfile.TemporaryDirectory
@@ -46,13 +47,16 @@ def test_schema_creates_no_temp_dir_when_data_dir_is_set(tmp_path, monkeypatch):
         created.append(kwargs.get("prefix"))
         return orig_temp_dir(*args, **kwargs)
 
-    monkeypatch.setattr(tempfile, "TemporaryDirectory", spy_temp_dir)
-    doc = openapi.schema()
-    assert doc["info"]["title"] == config.APP_NAME
-    assert created == []
-    assert _openapi_dirs(tmp_path) == []
-    assert os.environ["PROGRAMARR_DATA_DIR"] == str(custom)
-    assert os.environ["PROGRAMARR_SCHEDULER"] == "0"
+    try:
+        monkeypatch.setattr(tempfile, "TemporaryDirectory", spy_temp_dir)
+        doc = openapi.schema()
+        assert doc["info"]["title"] == config.APP_NAME
+        assert created == []
+        assert _openapi_dirs(tmp_path) == []
+        assert os.environ["PROGRAMARR_DATA_DIR"] == str(custom)
+        assert os.environ["PROGRAMARR_SCHEDULER"] == "0"
+    finally:
+        config.set_data_dir(original_data_dir)
     assert config.DATA_DIR == original_data_dir
 
 
@@ -61,6 +65,12 @@ def test_schema_cleans_up_and_restores_on_error(tmp_path, monkeypatch):
     monkeypatch.delenv("PROGRAMARR_DATA_DIR", raising=False)
     monkeypatch.delenv("PROGRAMARR_SCHEDULER", raising=False)
     original_data_dir = config.DATA_DIR
+    # Import app.main only after pointing DATA_DIR at a writable folder (CI cannot create /data).
+    config.set_data_dir(tmp_path / "import-data")
+    try:
+        from app import main as app_main
+    finally:
+        config.set_data_dir(original_data_dir)
 
     def fail():
         raise RuntimeError("boom")
