@@ -182,7 +182,7 @@ async def act(item: dict, slot: dict, action: str, badges: list[draw.Badge], sho
         except paths.PosterChanged:
             # Bypass the size/mtime shortcut even for a replacement with identical metadata.
             db.get().update("slots", "id", slot["id"], {"file_mtime": None})
-            library.scan_item(item["key"])
+            await library.scan_files_async({item["key"]}, _locked=True)
             event("info", "overlays", f"{item['title']}: poster changed outside Programarr, skipped", item["key"])
             return False
     await apply.refresh_in_plex(item, [slot["id"]], plex)

@@ -31,7 +31,7 @@ def pixels(data: bytes, box: tuple[int, int, int, int]) -> list:
     img = Image.open(io.BytesIO(data)).convert("RGB")
     width = img.width
     scaled = tuple(round(v * width / 1000) for v in box)
-    return list(img.crop(scaled).resize((8, 8)).getdata())
+    return list(img.crop(scaled).resize((8, 8)).get_flattened_data())
 
 
 def differs(a: list, b: list, limit: int = 30) -> bool:

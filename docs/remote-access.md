@@ -21,10 +21,14 @@ failed attempts per minute in total** across all addresses; a restart clears the
 before keeps a signed cookie (`programarr_known`) so it is not locked out by the shared 30/min limit if another client
 floods sign-in.
 
-By default, Programarr trusts the forwarded scheme and client IP from proxies on the same machine and in private
-networks. Because private-network clients can otherwise choose the `X-Forwarded-For` address they are counted under
-(and a proxy may append behind a client-supplied header), set `FORWARDED_ALLOW_IPS` in `.env` to **only** your reverse
-proxy's address or network.
+By default, Programarr trusts `X-Forwarded-For` and `X-Forwarded-Proto` **only from loopback (`127.0.0.1`, `::1`)**,
+so clients on the same LAN or Docker network cannot spoof the address they are rate-limited under or forge HTTPS.
+
+> [!IMPORTANT]
+> **Migration for existing reverse-proxy setups:** If you upgrade from `0.1.4` or earlier and run a reverse proxy on
+> another host or Docker network without `FORWARDED_ALLOW_IPS` set, add `FORWARDED_ALLOW_IPS=<proxy-ip-or-subnet>` to
+> `.env` (for example `172.28.0.2` or `172.28.0.0/24`). Without it, `Secure` session cookies, HSTS and per-client
+> sign-in rate limiting will no longer see the forwarded scheme or client address.
 
 ## Sign-in through a proxy
 
@@ -36,7 +40,31 @@ with `APP_AUTH=off` and an empty `APP_PASSWORD`.
 > only the proxy can reach it:
 >
 > - Proxy on the Docker host: change the port to `"127.0.0.1:8796:8000"` in `docker-compose.yml`.
-> - Proxy in the same Docker network: remove the port and connect the proxy to the container.
+> - Proxy in an isolated Docker network: remove `ports:` and attach both containers to a dedicated network, setting
+>   `FORWARDED_ALLOW_IPS` strictly to the proxy's address or subnet.
+
+Example for an isolated proxy network:
+
+```yaml
+services:
+  programarr:
+    image: "ghcr.io/dm2602/programarr:0.1.5"
+    container_name: programarr
+    restart: unless-stopped
+    # No published host port: only containers on the proxy network can reach Programarr.
+    environment:
+      - APP_AUTH=off
+      - FORWARDED_ALLOW_IPS=172.28.0.2
+    networks:
+      - proxy
+    volumes:
+      - ./data:/data
+      - /mnt/media:/media
+
+networks:
+  proxy:
+    external: true # dedicated network where your reverse proxy has fixed IP 172.28.0.2
+```
 
 ## Webhooks
 

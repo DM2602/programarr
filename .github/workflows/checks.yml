@@ -36,6 +36,9 @@ jobs:
       - name: Install dependencies
         run: python -m pip install -r requirements-dev.txt
 
+      - name: Lint Python with Ruff
+        run: python -m ruff check app tests scripts
+
       - name: Run the tests
         run: python -m pytest -q
 
@@ -72,3 +75,82 @@ jobs:
       # Only the packages that end up in the web app; the build tools are not shipped.
       - name: Check the shipped packages for known vulnerabilities
         run: npm audit --omit=dev --audit-level=high
+
+  security:
+    name: Security checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+          cache: pip
+          cache-dependency-path: |
+            requirements*.txt
+            .github/security/requirements.txt
+
+      - name: Set up runtime and security environments
+        run: |
+          python -m venv .venv-runtime
+          .venv-runtime/bin/python -m pip install -r requirements.txt
+          python -m venv .venv-security
+          .venv-security/bin/python -m pip install -r .github/security/requirements.txt
+
+      - name: Audit resolved Python runtime dependencies
+        run: |
+          python - <<'PY'
+          import json
+          import subprocess
+          import sysconfig
+          from pathlib import Path
+
+          info = subprocess.check_output(
+              [".venv-runtime/bin/python", "-c",
+               "import json, sysconfig; p=sysconfig.get_paths(); "
+               "print(json.dumps(sorted({p['purelib'], p['platlib']})))"],
+              text=True,
+          )
+          cmd = [".venv-security/bin/pip-audit", "--strict", "--format", "json", "--progress-spinner", "off"]
+          for lib_path in json.loads(info):
+              cmd.extend(["--path", lib_path])
+          out_path = Path("pip-audit.json")
+          cmd.extend(["--output", str(out_path)])
+          res = subprocess.run(cmd, check=False)
+          if res.returncode not in (0, 1):
+              raise SystemExit(res.returncode)
+          if not out_path.exists() or out_path.stat().st_size == 0:
+              raise SystemExit("pip-audit did not produce a JSON report")
+          data = json.loads(out_path.read_text(encoding="utf-8"))
+          if not isinstance(data, dict) or not isinstance(data.get("dependencies"), list):
+              raise SystemExit("pip-audit produced an invalid JSON report")
+          PY
+          python scripts/ci_security.py pip-audit \
+            --input pip-audit.json \
+            --exceptions .github/security/pip-audit-exceptions.json \
+            --summary "$GITHUB_STEP_SUMMARY"
+
+      - name: Scan tracked files for secrets (redacted)
+        run: |
+          python - <<'PY'
+          import re
+          import subprocess
+
+          raw = subprocess.check_output(["git", "ls-files", "-z"])
+          paths = [p.decode("utf-8") for p in raw.split(b"\0") if p]
+          skip = re.compile(r"\.(png|jpg|jpeg|webp|ico|woff2?|ttf)$", re.IGNORECASE)
+          files = [p for p in paths if p != "frontend/package-lock.json" and not skip.search(p)]
+          with open("detect-secrets.json", "wb") as handle:
+              res = subprocess.run(
+                  [".venv-security/bin/detect-secrets", "scan", *files],
+                  stdout=handle,
+                  check=False,
+              )
+          raise SystemExit(res.returncode)
+          PY
+          python scripts/ci_security.py secrets \
+            --input detect-secrets.json \
+            --summary "$GITHUB_STEP_SUMMARY"

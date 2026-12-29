@@ -43,9 +43,9 @@ SORTS = {
 # Stored queries: name, the variable for the list, where the answer is, the hash's file at Kometa, the hash.
 STORED = {
     "list": ("TitleListMainPage", "lsConst", "list", "LIST_HASH",
-             "dc98c1b896ffcb97e619b888d27721ff40fea6985fd022bca920615ed744ee0b"),
+             "dc98c1b896ffcb97e619b888d27721ff40fea6985fd022bca920615ed744ee0b"),  # pragma: allowlist secret
     "watchlist": ("WatchListPageRefiner", "urConst", "predefinedList", "WATCHLIST_HASH",
-                  "bd16984d2dec070e278187d502321c785bdf3d7771b172cc4b72002a4a6ce715"),
+                  "bd16984d2dec070e278187d502321c785bdf3d7771b172cc4b72002a4a6ce715"),  # pragma: allowlist secret
 }
 TITLE = "id titleText { text } releaseYear { year } titleType { id }"
 SEARCH_PAGE = 250
