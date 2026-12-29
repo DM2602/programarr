@@ -1,4 +1,4 @@
-"""Ended shows and "Complete": a show that has ended and has every poster as a file."""
+"""Ended shows and "Complete": a show that has ended, has every poster as a file and no season pending."""
 from __future__ import annotations
 
 import asyncio
@@ -14,12 +14,14 @@ RUNNING = {"returning series", "in production", "planned", "pilot", "running", "
 MAX_AGE = {"running": 7 * 86400, "ended": 30 * 86400, None: 14 * 86400}
 BATCH = 40
 
-# Show slot and every season in Plex (without specials) have a file.
+# Show slot and every season in Plex (without specials) have a file. A pending season can have one too: Plex' own
+# poster or one of an earlier set. Its set is still checked.
 DONE_SQL = (
     "(i.type='show' AND COALESCE(i.show_status, '')='ended'"
     " AND EXISTS (SELECT 1 FROM slots fa WHERE fa.item_key=i.key AND fa.kind='show' AND fa.file IS NOT NULL)"
     " AND NOT EXISTS (SELECT 1 FROM seasons fs LEFT JOIN slots fz ON fz.item_key=fs.show_key AND fz.kind='season'"
-    " AND fz.season=fs.number WHERE fs.show_key=i.key AND fs.gone=0 AND fs.number<>0 AND fz.file IS NULL))"
+    " AND fz.season=fs.number WHERE fs.show_key=i.key AND fs.gone=0 AND fs.number<>0"
+    " AND (fz.file IS NULL OR fz.waiting=1)))"
 )
 
 

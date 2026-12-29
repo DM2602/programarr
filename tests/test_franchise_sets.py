@@ -6,7 +6,7 @@ import pytest
 
 from app import db, imaging, jobs, settings
 from app.collections import franchise_sets, franchises
-from app.posters import apply, binding, catalog, library, reviews, tasks
+from app.posters import apply, binding, catalog, library, reviews, status, tasks
 from app.posters.apply import Assignment
 from app.posters.sources import tpdb
 from app.posters.sources.base import ImageRef, SourceError
@@ -625,8 +625,11 @@ async def test_a_kept_plex_poster_does_not_end_the_wait_of_a_season(world, kept_
         assert (await tasks.keep_plex_posters())["kept"] == 1
     row = db.get().one("SELECT * FROM slots WHERE id=?", (f"S:{show}:2",))
     assert row["source"] == "plex" and row["waiting"] == 1
+    # The show has ended and has all files, but it is not complete: its set is still checked.
+    db.get().execute("UPDATE items SET show_status='ended'")
+    assert not status.is_done(show)
     world.mediux.add_season_to_set(raw, 2)
-    assert (await binding.check_binding(show))["applied"] == 1
+    assert (await tasks.check_sets())["applied"] == 1 and status.is_done(show)
     row = db.get().one("SELECT * FROM slots WHERE id=?", (f"S:{show}:2",))
     assert row["source"] == "mediux" and row["waiting"] == 0
 
