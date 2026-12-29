@@ -5,12 +5,12 @@ import { Link, useNavigate } from "react-router";
 import { api, errorText, unwrap, type Schemas } from "../../api/client";
 import { useSmartCollections, useSmartRuleOptions } from "../../api/queries";
 import { Button, ButtonLink } from "../../components/Button";
-import { SelectField } from "../../components/Controls";
+import { Segmented, SelectField } from "../../components/Controls";
 import { useDialogs } from "../../components/Dialogs";
 import { useToast } from "../../components/Toasts";
 import { Badge, Card, Empty, Loading, Notice } from "../../components/ui";
 import { plural, timeAgo } from "../../lib/format";
-import type { Collection } from "./common";
+import { PLAY_STATE_LABEL, PLAY_STATES, PlayStateNotice, PreviewAccount, type Collection, type PlayState } from "./common";
 
 type Condition = Schemas["SmartRuleCondition"];
 type Field = Condition["field"];
@@ -67,6 +67,7 @@ export function SmartPreview({ editId = null }: { editId?: number | null }) {
   const [conditions, setConditions] = useState<Condition[]>(DEFAULT_CONDITIONS);
   const [sort, setSort] = useState<SortKey>("added_desc");
   const [limitText, setLimitText] = useState("25");
+  const [playState, setPlayState] = useState<PlayState>("server");
   const [preview, setPreview] = useState<Preview | null>(null);
   const [previewLabel, setPreviewLabel] = useState<string | null>(null);
   const [previewCollectionId, setPreviewCollectionId] = useState<number | null>(null);
@@ -117,6 +118,7 @@ export function SmartPreview({ editId = null }: { editId?: number | null }) {
       setSort(found.smart_rule.sort ?? "added_desc");
       setLimitText(found.smart_rule.limit !== null && found.smart_rule.limit !== undefined ? String(found.smart_rule.limit) : "");
     }
+    setPlayState(found.play_state ?? "server");
     setPreview(null);
     setPreviewLabel(null);
     setPreviewCollectionId(null);
@@ -201,6 +203,7 @@ export function SmartPreview({ editId = null }: { editId?: number | null }) {
     setConditions(DEFAULT_CONDITIONS);
     setSort("added_desc");
     setLimitText("25");
+    setPlayState("server");
     invalidatePreview();
     navigate("/collections?tab=smart", { replace: true });
   };
@@ -296,12 +299,12 @@ export function SmartPreview({ editId = null }: { editId?: number | null }) {
         ? await unwrap(
           api.PUT("/api/collections/smart/{collection_id}", {
             params: { path: { collection_id: editingId } },
-            body: { library_key: selectedLibrary, title: trimmedTitle, rule },
+            body: { library_key: selectedLibrary, title: trimmedTitle, rule, play_state: playState },
           }),
         )
         : await unwrap(
           api.POST("/api/collections/smart", {
-            body: { library_key: selectedLibrary, title: trimmedTitle, rule },
+            body: { library_key: selectedLibrary, title: trimmedTitle, rule, play_state: playState },
           }),
         );
       void queryClient.invalidateQueries({ queryKey: ["smart-collections"] });
@@ -314,6 +317,7 @@ export function SmartPreview({ editId = null }: { editId?: number | null }) {
         text: result.message,
       });
       toast.show(result.message, { kind: result.changed ? "success" : "info", timeout: 3500 });
+      if (previewCollectionId === result.collection.id) void refreshSavedPreview(result.collection);
       if (!editingId) {
         loadedEditRef.current = result.collection.id;
         setEditingId(result.collection.id);
@@ -321,6 +325,10 @@ export function SmartPreview({ editId = null }: { editId?: number | null }) {
       }
     } catch (err) {
       setError(errorText(err));
+      // It can leave a pending entry, or have saved the part that Plex confirmed.
+      void queryClient.invalidateQueries({ queryKey: ["smart-collections"] });
+      void queryClient.invalidateQueries({ queryKey: ["collections"] });
+      if (editingId) void queryClient.invalidateQueries({ queryKey: ["collection", editingId] });
     } finally {
       setSaving(false);
     }
@@ -357,6 +365,7 @@ export function SmartPreview({ editId = null }: { editId?: number | null }) {
   const libraryOptions = opts.libraries.map((lib) => ({ value: lib.key, label: lib.title }));
   const sortOptions = opts.sorts;
   const smartSupported = opts.smart_supported !== false;
+  const viewerSupported = opts.viewer_supported !== false;
   const activePreviewCollection = previewCollectionId
     ? savedCollections.find((row) => row.id === previewCollectionId) ?? null
     : null;
@@ -387,6 +396,7 @@ export function SmartPreview({ editId = null }: { editId?: number | null }) {
                       {item.title}
                     </Link>
                     <Badge tone={item.plex_key ? "indigo" : "yellow"}>{item.plex_key ? "Smart" : "Pending"}</Badge>
+                    {item.plex_key && item.play_state === "viewer" && <Badge tone="blue">{PLAY_STATES.viewer.label}</Badge>}
                     <span className="text-xs text-gray-400">{item.library}</span>
                   </div>
                   {item.smart_summary && (
@@ -528,6 +538,28 @@ export function SmartPreview({ editId = null }: { editId?: number | null }) {
               </span>
             )}
           </div>
+        </div>
+
+        <div className="mt-4 flex flex-col gap-1" data-testid="smart-play-state">
+          <p className="text-xs font-semibold text-gray-400">{PLAY_STATE_LABEL}</p>
+          <Segmented
+            label={PLAY_STATE_LABEL}
+            value={playState}
+            onChange={(value) => {
+              setPlayState(value as PlayState);
+              setError(null);
+              setSaveNotice(null);
+            }}
+            options={[
+              { value: "server", label: PLAY_STATES.server.label },
+              { value: "viewer", label: PLAY_STATES.viewer.label, disabled: !viewerSupported },
+            ]}
+          />
+          <p className="text-xs text-gray-400">
+            {PLAY_STATES[playState].hint}
+            {!conditions.some((cond) => cond.field === "unplayed") && " No effect without a Watch status rule."}
+          </p>
+          {!viewerSupported && opts.viewer_note && <p className="text-xs text-yellow-200">{opts.viewer_note}</p>}
         </div>
 
         <div className="mt-5 space-y-3">
@@ -725,11 +757,9 @@ export function SmartPreview({ editId = null }: { editId?: number | null }) {
               <Badge tone="yellow">Capped to {preview.capped_total}</Badge>
             )}
             {preview.rolling_dates && <Badge tone="blue">Rolling dates</Badge>}
-            <span className="text-gray-400">
-              Evaluated by {preview.server ?? "Plex"}
-              {preview.account ? ` for account ${preview.account}` : ""}
-            </span>
+            <PreviewAccount preview={preview} />
           </div>
+          {!busy && <PlayStateNotice preview={preview} collection={activePreviewCollection} />}
 
           <p className="text-xs text-gray-400">
             Query:{" "}

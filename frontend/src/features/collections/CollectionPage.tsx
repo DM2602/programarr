@@ -14,7 +14,17 @@ import { dateOnly, plural, timeAgo } from "../../lib/format";
 import { useTitle } from "../../lib/useTitle";
 import { OutputFacts } from "../flows/common";
 import { KindIcon, POSTER_FALLBACK, Ratings } from "../lists/common";
-import { CollectionState, ORDER_LABELS, ServiceBadge, SYNC_LABELS, type CollectionDetail } from "./common";
+import {
+  CollectionState,
+  ORDER_LABELS,
+  PLAY_STATE_LABEL,
+  PLAY_STATES,
+  PlayStateNotice,
+  PreviewAccount,
+  ServiceBadge,
+  SYNC_LABELS,
+  type CollectionDetail,
+} from "./common";
 import { CollectionPosterPicker } from "./PosterPicker";
 import { MONTH_DAYS, MONTHS, WEEKDAYS, scheduleState, scheduleText } from "./schedule";
 
@@ -284,10 +294,7 @@ function SmartMatches({ collection }: { collection: CollectionDetail }) {
             <>
               <span className="font-semibold text-gray-100">{plural(data.total, "match", "matches")}</span>
               {data.rolling_dates && <Badge tone="blue">Rolling dates</Badge>}
-              <span className="text-gray-400">
-                Live from {data.server ?? "Plex"}
-                {data.account ? ` · ${data.account}` : ""}
-              </span>
+              <PreviewAccount preview={data} />
             </>
           )}
         </div>
@@ -302,6 +309,7 @@ function SmartMatches({ collection }: { collection: CollectionDetail }) {
         </Button>
       </div>
       {error && <Notice tone="red">{errorText(error)}</Notice>}
+      {data && !isFetching && <PlayStateNotice preview={data} collection={collection} />}
       {isPending ? (
         <Loading text="Reading Plex…" />
       ) : data?.items.length ? (
@@ -369,6 +377,9 @@ export function CollectionPage() {
       { label: "Library", value: collection.library },
       { label: "Type", value: "Native smart" },
       ...(collection.smart_summary ? [{ label: "Rule", value: collection.smart_summary }] : []),
+      ...(collection.plex_key && collection.play_state
+        ? [{ label: PLAY_STATE_LABEL, value: PLAY_STATES[collection.play_state].label }]
+        : []),
       ...(collection.max_items ? [{ label: "Cap", value: String(collection.max_items) }] : []),
       ...(collection.synced_at ? [{ label: "Synced", value: timeAgo(collection.synced_at) }] : []),
     ]

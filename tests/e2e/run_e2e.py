@@ -1617,6 +1617,60 @@ def run_browser(world, keep: bool, shots: Path | None) -> int:
         assert not overflow, "Smart collection detail page overflows horizontally at phone width"
         page.set_viewport_size({"width": 1360, "height": 900})
 
+        # Task 08: whose watch status counts. One collection, other titles per account, kept over a reload
+        smart = world.plex.collections[saved_plex_key]
+        flags = world.plex.hub_flags("1", "E2E Smart Thrillers")
+        friend = world.plex.viewers[world.plex.add_viewer("friend", temp_keys[1], temp_keys[2])]
+        account = page.locator("[data-testid=smart-preview-account]")
+        assert account.inner_text() == "View of the configured account (owner) on Testserver", account.inner_text()
+        page.click("[data-action=edit-smart-rule]")
+        choice = page.get_by_role("group", name="Watch status of")
+        choice.get_by_role("button", name="Server account", pressed=True).wait_for()
+        assert "Everyone sees the same titles." in page.inner_text("[data-testid=smart-play-state]")
+        choice.get_by_role("button", name="Current viewer").click()
+        page.get_by_text("Each viewer sees titles by their own watch status.").wait_for()
+        page.click("[data-action=smart-save]")
+        page.wait_for_selector("[data-action=smart-open-saved]")
+        page.locator("[data-saved-smart='E2E Smart Thrillers']").get_by_text("Current viewer").wait_for()
+        assert smart["viewer_filter"] is True and world.plex.hub_flags("1", "E2E Smart Thrillers") == flags
+        own, others = ({row["ratingKey"] for row in world.plex._smart_items(smart, who)} for who in (None, friend))
+        assert others - own == {temp_keys[0]} and own - others == set(temp_keys[1:3]), (own, others)
+        titles = [entry["title"] for entry in world.plex.collections.values()]
+        assert titles.count("E2E Smart Thrillers") == 1, titles
+        page.reload()
+        choice.get_by_role("button", name="Current viewer", pressed=True).wait_for()
+        page.set_viewport_size({"width": 390, "height": 844})
+        overflow = page.evaluate("() => document.documentElement.scrollWidth > window.innerWidth + 1")
+        assert not overflow, "The choice of the watch status overflows horizontally at phone width"
+        page.set_viewport_size({"width": 1360, "height": 900})
+
+        # The preview stays that of the configured account, and says so when Plex uses something else than saved
+        goto(page, f"/collections/{saved_id}")
+        account.wait_for()
+        assert account.inner_text().endswith("on Testserver. Other viewers can see other titles."), account.inner_text()
+        assert "24 matches" in page.inner_text("[data-testid=smart-collection-matches]")
+        smart["viewer_filter"] = False
+        page.click("[data-action=smart-refresh-preview]")
+        page.get_by_text("Plex uses the watch status of the server account, not of the current viewer as saved.").wait_for()
+
+        # A Plex too old for it offers the server account only
+        version, world.plex.version = world.plex.version, "1.25.5"
+        goto(page, f"/collections?tab=smart&edit={saved_id}")
+        page.get_by_text("1.25.6 or newer is required for Current viewer").wait_for()
+        assert choice.get_by_role("button", name="Current viewer").is_disabled()
+        choice.get_by_role("button", name="Server account").click()
+        page.click("[data-action=smart-save]")
+        wait_for(
+            lambda: db.get().scalar("SELECT play_state FROM collections WHERE id=?", (saved_id,)) == "server",
+            timeout=5,
+            what="smart collection back on the server account",
+        )
+        world.plex.version = version
+        world.plex.viewers.clear()
+        assert set(world.plex.asked_by) == {"owner"}
+        steps.ok("Smart collections: each viewer's own watch status in one collection, apart from Home", page)
+        goto(page, f"/collections/{saved_id}")
+
         # Edit rule & title in place
         page.click("[data-action=edit-smart-rule]")
         page.wait_for_selector("[data-action=smart-cancel-edit]")

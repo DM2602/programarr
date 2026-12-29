@@ -50,6 +50,7 @@ enabled movie library.
 - Enter a **Collection name** and click **Save smart collection** to create an owned native smart collection in Plex.
   Plex evaluates its rule continuously, so watch-state and library changes update the collection's matches without
   another Programarr flow run.
+- Choose [whose watch status](#whose-watch-status) the rule uses: that of the server account or of each viewer.
 - Open a saved smart collection under **Collections › Managed** to **Refresh preview**, edit its rule or name in
   place, set its poster, configure **Home** and **Recommended** visibility (where the Plex server supports it), or
   **Stop managing** while keeping the collection intact in Plex.
@@ -57,8 +58,7 @@ enabled movie library.
   owned smart collections, excludes them from the queue and **Other** bulk cleanup, refuses to overwrite unrelated
   collections with the same name, recovers lost create responses without duplicate writes, and reports unsupported
   servers or mismatched rules instead of silently creating a static collection.
-- **Not supported yet:** OR/nested rule groups, per-viewer selection and personalization (Task 08),
-  show/season/episode smart rules, and additional filter fields.
+- **Not supported yet:** OR/nested rule groups, show/season/episode smart rules, and additional filter fields.
 
 Optional manual real-Plex check (never run from pytest or the demo):
 
@@ -68,6 +68,40 @@ Optional manual real-Plex check (never run from pytest or the demo):
    a flow.
 3. Edit the rule in place, verify Plex shows the updated filter, then **Stop managing** or delete the disposable
    collection.
+
+### Whose watch status
+
+**Watch status of** decides for whom a rule such as *Unwatched* applies. Plex does the filtering, so it stays one
+collection.
+
+| Choice | Who sees what |
+| --- | --- |
+| **Server account** (default) | Everyone sees the titles that match the watch status of the server's account |
+| **Current viewer** | Each viewer sees the titles that match their own watch status |
+
+- It only has an effect in a rule with a **watch status**.
+- It does not decide who gets to see the collection. That is **Friends' Home** on the
+  [page of the collection](#one-collection), and one does not change the other.
+- Previews always show the view of the account set up under **Settings › Plex**. Programarr never asks for the watch
+  status or the sign-in of other viewers, so it cannot show what they see.
+- Programarr reads the setting back from Plex before it counts as saved. If Plex does not offer or confirm **Current
+  viewer**, you get an error: a saved collection stays as it was, a new one is removed again. Plex Media Server 1.25.6
+  or newer is required.
+- If the setting was changed in Plex, the preview of the collection says so. Save the collection again to correct it.
+
+Optional manual check with two accounts. The automated tests use a simulated Plex with two made-up viewers, so only
+this check shows what a real server does. It creates a collection on your server and marks two movies as watched:
+
+1. Take a second account that can open the movie library, a friend's or one of your Plex Home. Programarr needs
+   neither its password nor a token.
+2. Pick two movies of one genre that neither account has watched. In Plex, mark movie A as watched with the server's
+   account and movie B with the second account.
+3. Save a smart collection *Unwatched* of this genre without a cap, with **Current viewer**. Open it in Plex with both
+   accounts: the server's account sees B but not A, the second account sees A but not B.
+4. Rename the collection in Programarr and reload the page. The choice is still **Current viewer**, and Plex has the
+   same single collection.
+5. Switch to **Server account**. Both accounts now see B but not A. **Friends' Home** is the same as before.
+6. Delete the collection and mark A and B as unwatched again.
 
 ## Queue
 

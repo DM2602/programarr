@@ -3,17 +3,21 @@
 Compiles an allowlisted single-AND rule into a Plex `/library/sections/{section}/all`
 query with rolling relative dates. Preview is strictly read-only; explicit save/edit
 creates or updates an owned native Plex smart collection without writing membership.
+
+Plex applies the rule to the play state of the server account or of whoever opens the
+collection. Programarr only chooses which: every preview shows the matches of its own account.
 """
 from __future__ import annotations
 
 import json
 import math
 import unicodedata
+from collections.abc import Callable
 from typing import Any
 from urllib.parse import quote, unquote, urlsplit
 
 from .. import db
-from ..plex import MIN_SMART_VERSION, TYPE_MOVIE, Plex, PlexError, parse_version
+from ..plex import MIN_SMART_VERSION, MIN_VIEWER_VERSION, TYPE_MOVIE, Plex, PlexError, parse_version
 from ..util import KeyedLocks, event
 
 FIELDS = ("genre", "unplayed", "added_at")
@@ -45,7 +49,6 @@ SORT_KEYS: dict[str, tuple[str, str]] = {
 
 UNSUPPORTED_FEATURES = [
     "OR groups and nested rule groups (one AND group only).",
-    "Per-viewer selection and personalization (Task 08; uses the connected Plex account).",
     "Show, season, and episode smart rules (enabled movie libraries only).",
     "Additional filter fields beyond genre, unplayed status, and relative date added.",
 ]
@@ -53,6 +56,8 @@ UNSUPPORTED_FEATURES = [
 _ALWAYS_FORBIDDEN = ("://", "?", "#", "=", ";", "/", "\\", "x-plex-token")
 _SEMANTIC_QUERY_KEYS = {"type", "genre", "genre!", "unwatched", "addedAt>>", "addedAt<<", "sort", "limit"}
 _UNSUPPORTED_STATUSES = {400, 404, 405, 501}
+SERVER, VIEWER = "server", "viewer"  # whose play state the rule uses
+PLAY_STATES = {SERVER: "Server account", VIEWER: "Current viewer"}
 _create_locks = KeyedLocks()
 
 
@@ -339,17 +344,24 @@ def _resolve_genres(rule: dict[str, Any], genre_rows: list[dict]) -> dict[str, A
     return {**rule, "conditions": resolved_conditions}
 
 
-def _support_status(version: str | None) -> tuple[bool, str | None]:
+def _support_status(version: str | None, minimum: tuple[int, int, int] = MIN_SMART_VERSION,
+                    feature: str = "native smart collections") -> tuple[bool, str | None]:
     parsed = parse_version(version)
-    if parsed is not None and parsed < MIN_SMART_VERSION:
-        need = ".".join(str(part) for part in MIN_SMART_VERSION)
-        return False, f"Plex Media Server {need} or newer is required for native smart collections (found {version})."
+    if parsed is not None and parsed < minimum:
+        need = ".".join(str(part) for part in minimum)
+        return False, f"Plex Media Server {need} or newer is required for {feature} (found {version})."
     return True, None
 
 
-async def _check_server_support(plex: Plex) -> dict:
+def _viewer_support(version: str | None) -> tuple[bool, str | None]:
+    return _support_status(version, MIN_VIEWER_VERSION, PLAY_STATES[VIEWER])
+
+
+async def _check_server_support(plex: Plex, play_state: str) -> dict:
     ident = await plex.identity()
     supported, note = _support_status(ident.get("version"))
+    if supported and play_state == VIEWER:
+        supported, note = _viewer_support(ident.get("version"))
     if not supported:
         raise SmartUnsupportedError(note or "This Plex server does not support native smart collections")
     return ident
@@ -363,8 +375,9 @@ async def options(library_key: str | None = None) -> dict[str, Any]:
     server: str | None = None
     account: str | None = None
     error: str | None = None
-    smart_supported = True
+    smart_supported = viewer_supported = True
     support_note: str | None = None
+    viewer_note: str | None = None
 
     plex = Plex.from_settings()
     if libraries and selected and any(lib["key"] == selected for lib in libraries):
@@ -373,6 +386,7 @@ async def options(library_key: str | None = None) -> dict[str, Any]:
             server = ident.get("name") or None
             account = ident.get("account") or None
             smart_supported, support_note = _support_status(ident.get("version"))
+            viewer_supported, viewer_note = _viewer_support(ident.get("version"))
             genres = _genre_options(await plex.filter_values(selected, "genre"))
         except PlexError as exc:
             error = str(exc)
@@ -387,6 +401,8 @@ async def options(library_key: str | None = None) -> dict[str, Any]:
         "account": account,
         "smart_supported": smart_supported,
         "support_note": support_note,
+        "viewer_supported": viewer_supported,
+        "viewer_note": viewer_note,
         "unsupported": list(UNSUPPORTED_FEATURES),
         "error": error,
     }
@@ -566,7 +582,7 @@ def _pending_row_for(library_key: str, title: str) -> dict | None:
 
 
 def _bind_recovered(row_id: int, plex_key: str, library_key: str, title: str,
-                    clean_rule: dict, smart_query: str) -> dict:
+                    clean_rule: dict, smart_query: str, play_state: str) -> dict:
     from . import store
 
     store.update(row_id, {
@@ -577,6 +593,7 @@ def _bind_recovered(row_id: int, plex_key: str, library_key: str, title: str,
         "plex_library": library_key,
         "smart_rule": json.dumps(clean_rule),
         "smart_query": smart_query,
+        "play_state": play_state,
         "pending_create": None,
         "synced_at": db.now(),
         "error": None,
@@ -584,8 +601,88 @@ def _bind_recovered(row_id: int, plex_key: str, library_key: str, title: str,
     return store.get(row_id)
 
 
+async def _viewer_filter(plex: Plex, plex_key: str) -> bool | None:
+    """Plex.viewer_filter, where a server without settings to list also counts as one that does not offer it."""
+    try:
+        return await plex.viewer_filter(plex_key)
+    except PlexError as exc:
+        if exc.status in _UNSUPPORTED_STATUSES:
+            return None
+        raise
+
+
+async def _live_play_state(plex: Plex, plex_key: str) -> str:
+    """Whose play state Plex uses right now. Without the setting it is always the server account's."""
+    return VIEWER if await _viewer_filter(plex, plex_key) else SERVER
+
+
+async def _switch_play_state(plex: Plex, plex_key: str, play_state: str,
+                             confirmed: Callable[[str], None] = lambda live: None) -> None:
+    """Have Plex use this play state and read back that it does. Written only if Plex uses the other one.
+    `confirmed` gets each play state that Plex reports, also when it is not the wanted one."""
+    label = PLAY_STATES[play_state]
+    listed = await _viewer_filter(plex, plex_key)
+    live = VIEWER if listed else SERVER
+    confirmed(live)
+    if live == play_state:
+        return
+    if listed is None:
+        raise SmartUnsupportedError(f"This Plex server does not offer {label} for smart collections")
+    try:
+        await plex.set_viewer_filter(plex_key, play_state == VIEWER)
+    except PlexError as exc:
+        if exc.status in _UNSUPPORTED_STATUSES:
+            raise SmartUnsupportedError(f"Plex does not accept {label}: {exc}") from exc
+        raise
+    live = await _live_play_state(plex, plex_key)
+    confirmed(live)
+    if live != play_state:
+        raise SmartMismatchError(f"Plex did not switch to {label}")
+
+
+async def _switch_kept(plex: Plex, row_id: int, plex_key: str, play_state: str) -> None:
+    """The switch for a collection that exists already. The entry always holds what Plex confirmed last: whatever
+    fails here or in the rest of the same save, it never claims a play state that Plex does not use."""
+    from . import store
+
+    before = store.get(row_id)["play_state"]
+    try:
+        await _switch_play_state(plex, plex_key, play_state, lambda live: store.update(row_id, {"play_state": live}))
+    except (PlexError, SmartUnsupportedError, SmartMismatchError) as exc:
+        if isinstance(exc, PlexError) or before == play_state:  # else the entry is as before, and right
+            store.update(row_id, {"error": str(exc)})
+        raise
+
+
+async def _switch_created(plex: Plex, row_id: int, plex_key: str, play_state: str, is_new_row: bool) -> None:
+    """The switch for a collection Plex has just created. If Plex cannot honour it, the collection is removed.
+    After a failed request the entry stays pending: saving again finds the collection and goes on from there."""
+    from . import store
+
+    if play_state == SERVER:
+        return  # what Plex creates
+    try:
+        await _switch_play_state(plex, plex_key, play_state)
+    except PlexError as exc:
+        store.update(row_id, {"error": str(exc)})
+        raise
+    except (SmartUnsupportedError, SmartMismatchError) as exc:
+        try:
+            await plex.delete_collection(plex_key)
+        except PlexError as failed:
+            message = f"{exc}; the collection could not be removed: {failed}"
+            store.update(row_id, {"error": message})
+            raise type(exc)(message) from failed
+        message = f"{exc}; the collection was removed"
+        if is_new_row:
+            db.get().execute("DELETE FROM collections WHERE id=?", (row_id,))
+        else:
+            store.update(row_id, {"error": message})
+        raise type(exc)(message) from exc
+
+
 async def _verify_and_update_smart(plex: Plex, row_id: int, plex_key: str, library_key: str,
-                                   smart_query: str) -> dict:
+                                   smart_query: str, play_state: str) -> dict:
     from . import store
 
     try:
@@ -602,6 +699,7 @@ async def _verify_and_update_smart(plex: Plex, row_id: int, plex_key: str, libra
         msg = "Plex stored a different smart rule than requested"
         store.update(row_id, {"error": msg})
         raise SmartMismatchError(msg)
+    await _switch_kept(plex, row_id, plex_key, play_state)  # a new rule must not reset it
     return after
 
 
@@ -613,17 +711,20 @@ async def _finalize_recovered(
     title: str,
     clean_rule: dict,
     smart_query: str,
+    play_state: str,
 ) -> dict:
-    """Bind a recovered Plex smart collection first, then safely reconcile title and filter."""
+    """Bind a recovered Plex smart collection first, then safely reconcile play state, title and filter."""
     from . import store
 
     plex_key = str(recovered["ratingKey"])
     recovered_title = str(recovered.get("title") or "").strip()
+    live = await _live_play_state(plex, plex_key)  # the lost answer may be that of the switch
     store.update(row_id, {
         "plex_key": plex_key,
         "plex_library": library_key,
         "title": recovered_title or title,
         "name_template": recovered_title or title,
+        "play_state": live,
         "pending_create": None,
         "error": None,
     })
@@ -634,11 +735,17 @@ async def _finalize_recovered(
         if conflict:
             store.update(row_id, {"error": conflict})
             raise SmartConflictError(conflict)
+    if play_state != live:
+        try:
+            await _switch_kept(plex, row_id, plex_key, play_state)
+        except (SmartUnsupportedError, SmartMismatchError) as exc:
+            store.update(row_id, {"error": str(exc)})  # it exists, but not as the user wants it
+            raise
     if not _content_matches(recovered, library_key, smart_query):
-        await _verify_and_update_smart(plex, row_id, plex_key, library_key, smart_query)
+        await _verify_and_update_smart(plex, row_id, plex_key, library_key, smart_query, play_state)
     if title != recovered_title:
         await plex.edit_title(library_key, plex_key, title)
-    saved = _bind_recovered(row_id, plex_key, library_key, title, clean_rule, smart_query)
+    saved = _bind_recovered(row_id, plex_key, library_key, title, clean_rule, smart_query, play_state)
     event("info", "collections", f"Smart collection recovered in Plex: {title}")
     return {
         "collection": saved,
@@ -648,8 +755,10 @@ async def _finalize_recovered(
     }
 
 
-async def create_saved(library_key: str, raw_title: str, raw_rule: dict[str, Any]) -> dict:
-    """Explicitly create an owned native Plex smart collection with collision & lost-create protection."""
+async def create_saved(library_key: str, raw_title: str, raw_rule: dict[str, Any],
+                       play_state: str | None = None) -> dict:
+    """Explicitly create an owned native Plex smart collection with collision & lost-create protection.
+    Without a play state it uses the server account's, or the one of the pending entry it completes."""
     from . import store
 
     library = _library_or_none(library_key)
@@ -659,8 +768,11 @@ async def create_saved(library_key: str, raw_title: str, raw_rule: dict[str, Any
     rule = validate_rule(raw_rule, allow_ampersand=True)
 
     async with _create_locks.hold((library_key, title.casefold())):
+        if play_state is None:
+            unfinished = _pending_row_for(library_key, title)
+            play_state = unfinished["play_state"] if unfinished else SERVER
         plex = Plex.from_settings()
-        await _check_server_support(plex)
+        await _check_server_support(plex, play_state)
         if any(cond["field"] == "genre" for cond in rule["conditions"]):
             rule = _resolve_genres(rule, await plex.filter_values(library_key, "genre"))
         clean_rule = _storage_rule(rule)
@@ -678,7 +790,7 @@ async def create_saved(library_key: str, raw_title: str, raw_rule: dict[str, Any
             recovered = await recover_pending_create(plex, library_key, pending)
             if recovered is not None:
                 return await _finalize_recovered(
-                    plex, pending_row["id"], recovered, library_key, title, clean_rule, smart_query
+                    plex, pending_row["id"], recovered, library_key, title, clean_rule, smart_query, play_state
                 )
 
         conflict = await _find_title_conflict(plex, library_key, title, own_collection_id=row_id)
@@ -701,10 +813,10 @@ async def create_saved(library_key: str, raw_title: str, raw_rule: dict[str, Any
             now = db.now()
             row_id = db.get().execute(
                 "INSERT INTO collections (flow_id, node_id, in_flow, library_key, name_template, title, "
-                "sync_mode, item_order, max_items, smart, smart_rule, smart_query, pending_create, created_at) "
-                "VALUES (NULL, NULL, 0, ?, ?, ?, 'mirror', 'list', ?, 1, ?, ?, ?, ?)",
+                "sync_mode, item_order, max_items, smart, smart_rule, smart_query, play_state, pending_create, "
+                "created_at) VALUES (NULL, NULL, 0, ?, ?, ?, 'mirror', 'list', ?, 1, ?, ?, ?, ?, ?)",
                 (library_key, title, title, int(clean_rule["limit"] or 0),
-                 json.dumps(clean_rule), smart_query, pending_payload, now),
+                 json.dumps(clean_rule), smart_query, play_state, pending_payload, now),
             ).lastrowid
         else:
             store.update(row_id, {
@@ -713,6 +825,7 @@ async def create_saved(library_key: str, raw_title: str, raw_rule: dict[str, Any
                 "max_items": int(clean_rule["limit"] or 0),
                 "smart_rule": json.dumps(clean_rule),
                 "smart_query": smart_query,
+                "play_state": play_state,
                 "pending_create": pending_payload,
                 "error": None,
             })
@@ -749,7 +862,8 @@ async def create_saved(library_key: str, raw_title: str, raw_rule: dict[str, Any
                 "Plex stored a different smart rule than requested; the collection was removed"
             )
 
-        saved = _bind_recovered(row_id, rating_key, library_key, title, clean_rule, smart_query)
+        await _switch_created(plex, row_id, rating_key, play_state, is_new_row)
+        saved = _bind_recovered(row_id, rating_key, library_key, title, clean_rule, smart_query, play_state)
         event("info", "collections", f"Smart collection created in Plex: {title}")
         return {
             "collection": saved,
@@ -759,8 +873,10 @@ async def create_saved(library_key: str, raw_title: str, raw_rule: dict[str, Any
         }
 
 
-async def update_saved(collection_id: int, library_key: str, raw_title: str, raw_rule: dict[str, Any]) -> dict:
-    """Edit an owned native Plex smart collection in place without duplicate creates or static writes."""
+async def update_saved(collection_id: int, library_key: str, raw_title: str, raw_rule: dict[str, Any],
+                       play_state: str | None = None) -> dict:
+    """Edit an owned native Plex smart collection in place without duplicate creates or static writes.
+    Without a play state it keeps the saved one."""
     from . import store, sync
 
     async with sync._lock(collection_id):
@@ -771,9 +887,10 @@ async def update_saved(collection_id: int, library_key: str, raw_title: str, raw
             raise SmartRuleError("Cannot move a saved smart collection to another library")
         title = _clean_title(raw_title)
         rule = validate_rule(raw_rule, allow_ampersand=True)
+        play_state = play_state or row["play_state"]
 
         plex = Plex.from_settings()
-        await _check_server_support(plex)
+        await _check_server_support(plex, play_state)
         if any(cond["field"] == "genre" for cond in rule["conditions"]):
             rule = _resolve_genres(rule, await plex.filter_values(library_key, "genre"))
         clean_rule = _storage_rule(rule)
@@ -787,7 +904,7 @@ async def update_saved(collection_id: int, library_key: str, raw_title: str, raw
             recovered = await recover_pending_create(plex, library_key, pending)
             if recovered is not None:
                 return await _finalize_recovered(
-                    plex, collection_id, recovered, library_key, title, clean_rule, smart_query
+                    plex, collection_id, recovered, library_key, title, clean_rule, smart_query, play_state
                 )
             conflict = await _find_title_conflict(plex, library_key, title, own_collection_id=collection_id)
             if conflict:
@@ -803,6 +920,7 @@ async def update_saved(collection_id: int, library_key: str, raw_title: str, raw
                 "max_items": int(clean_rule["limit"] or 0),
                 "smart_rule": json.dumps(clean_rule),
                 "smart_query": smart_query,
+                "play_state": play_state,
                 "pending_create": json.dumps({
                     "smart": True,
                     "library_key": library_key,
@@ -834,7 +952,8 @@ async def update_saved(collection_id: int, library_key: str, raw_title: str, raw
                 raise SmartMismatchError(
                     "Plex stored a different smart rule than requested; the collection was removed"
                 )
-            saved = _bind_recovered(collection_id, rating_key, library_key, title, clean_rule, smart_query)
+            await _switch_created(plex, collection_id, rating_key, play_state, is_new_row=False)
+            saved = _bind_recovered(collection_id, rating_key, library_key, title, clean_rule, smart_query, play_state)
             event("info", "collections", f"Smart collection created in Plex: {title}")
             return {
                 "collection": saved,
@@ -854,7 +973,8 @@ async def update_saved(collection_id: int, library_key: str, raw_title: str, raw
 
         title_changed = title != (row.get("title") or "")
         query_changed = smart_query != (row.get("smart_query") or "")
-        if not title_changed and not query_changed and not row.get("error"):
+        play_state_changed = not (play_state == row["play_state"] == await _live_play_state(plex, plex_key))
+        if not title_changed and not query_changed and not play_state_changed and not row.get("error"):
             encoded_rule = json.dumps(clean_rule)
             if encoded_rule != row.get("smart_rule"):
                 store.update(collection_id, {"smart_rule": encoded_rule})
@@ -872,8 +992,10 @@ async def update_saved(collection_id: int, library_key: str, raw_title: str, raw
             if conflict:
                 raise SmartConflictError(conflict)
 
+        if play_state_changed:  # first, since Plex may refuse it: then nothing else has changed
+            await _switch_kept(plex, collection_id, plex_key, play_state)
         if query_changed or not _content_matches(meta, library_key, smart_query):
-            await _verify_and_update_smart(plex, collection_id, plex_key, library_key, smart_query)
+            await _verify_and_update_smart(plex, collection_id, plex_key, library_key, smart_query, play_state)
 
         updates: dict[str, Any] = {
             "title": title,
@@ -930,6 +1052,10 @@ async def saved_preview(collection_id: int, page: int = 1, page_size: int = 20) 
         raise SmartMismatchError("This Plex collection is no longer a smart collection")
 
     raw_items = await plex.collection_items(plex_key)
+    try:
+        play_state = await _live_play_state(plex, plex_key)
+    except PlexError:
+        play_state = None  # not known, which the page must not show as the saved choice
     total = len(raw_items)
     limit = rule.get("limit")
     capped_total = min(total, limit) if limit is not None else total
@@ -952,6 +1078,7 @@ async def saved_preview(collection_id: int, page: int = 1, page_size: int = 20) 
         "pages": pages,
         "page_size": page_size,
         "items": _preview_items(page_items),
+        "play_state": play_state,
         "unsupported": list(UNSUPPORTED_FEATURES),
     }
 

@@ -1358,6 +1358,7 @@ Overview.model_rebuild()
 
 # -- collections -------------------------------------------------------------------
 CollectionState = Literal["in_plex", "queued", "missing"]
+PlayState = Literal["server", "viewer"]  # whose: always the server account's or that of whoever opens a collection
 
 
 class CollectionCounts(Model):
@@ -1409,6 +1410,7 @@ class CollectionBrief(Model):
     smart_rule: SmartRuleBody | None = None
     smart_query: str | None = None
     smart_summary: str | None = None
+    play_state: PlayState | None = None  # as saved, of smart collections only
     pending_create: bool = False
 
 
@@ -1649,6 +1651,8 @@ class SmartRuleOptions(Model):
     account: str | None = None
     smart_supported: bool = True
     support_note: str | None = None
+    viewer_supported: bool = True  # False: this Plex is too old for the play state of the viewer
+    viewer_note: str | None = None
     unsupported: list[str]
     error: str | None = None
 
@@ -1658,6 +1662,7 @@ class SmartSaveRequest(BaseModel):
     library_key: StrictStr
     title: StrictStr
     rule: SmartRuleBody
+    play_state: PlayState | None = None  # None: as saved before, the server account's for a new collection
 
 
 class SmartSaveResponse(Model):
@@ -1696,6 +1701,7 @@ class SmartPreviewResponse(Model):
     pages: int
     page_size: int
     items: list[SmartPreviewItem]
+    play_state: PlayState | None = None  # what Plex uses for a saved collection now; None = not known or not saved
     unsupported: list[str]
 
 

@@ -2978,6 +2978,8 @@ export interface components {
             smart_query: string | null;
             /** Smart Summary */
             smart_summary: string | null;
+            /** Play State */
+            play_state: ("server" | "viewer") | null;
             /**
              * Pending Create
              * @default false
@@ -3064,6 +3066,8 @@ export interface components {
             smart_query: string | null;
             /** Smart Summary */
             smart_summary: string | null;
+            /** Play State */
+            play_state: ("server" | "viewer") | null;
             /**
              * Pending Create
              * @default false
@@ -6234,6 +6238,8 @@ export interface components {
             page_size: number;
             /** Items */
             items: components["schemas"]["SmartPreviewItem"][];
+            /** Play State */
+            play_state: ("server" | "viewer") | null;
             /** Unsupported */
             unsupported: string[];
         };
@@ -6295,6 +6301,13 @@ export interface components {
             smart_supported: boolean;
             /** Support Note */
             support_note: string | null;
+            /**
+             * Viewer Supported
+             * @default true
+             */
+            viewer_supported: boolean;
+            /** Viewer Note */
+            viewer_note: string | null;
             /** Unsupported */
             unsupported: string[];
             /** Error */
@@ -6307,6 +6320,8 @@ export interface components {
             /** Title */
             title: string;
             rule: components["schemas"]["SmartRuleBody"];
+            /** Play State */
+            play_state?: ("server" | "viewer") | null;
         };
         /** SmartSaveResponse */
         SmartSaveResponse: {
