@@ -10,13 +10,14 @@ import logging
 from dataclasses import dataclass, field, replace
 
 from .. import arr, db, jobs, notify, plex_values, plex_versions, services
+from ..arr import library as arr_library
 from ..collections import grouped as grouped_collections
 from ..collections import store as collection_store
 from ..collections import sync as collection_sync
 from ..lists import exclusions as exclusion_sync
 from ..lists import runs as list_runs
 from ..lists.flixpatrol import SECTIONS
-from ..media import mdblist
+from ..media import mdblist, normalize
 from ..media import store as media_store
 from ..media.tmdb import TmdbError
 from ..plex import MovieState, Plex, PlexError
@@ -25,6 +26,7 @@ from . import graph as graphs
 from . import mdblist_output, outputs, store
 from .nodes import (
     ArrOutput,
+    ArrSource,
     CollectionOutput,
     Filter,
     GroupedCollectionsOutput,
@@ -306,6 +308,123 @@ async def _read_plex(node_id: str, config: dict, notes: list[str], trace: dict[t
     return titles, stats
 
 
+async def _media_for_arr(kind: str, row: dict) -> int | None:
+    """The media id of a Radarr movie or Sonarr series, matching by TMDB, TVDB or IMDb ID."""
+    media_id: int | None = None
+    if row.get("tmdb_id"):
+        media_id = await media_store.ensure(kind, int(row["tmdb_id"]))
+    if media_id is None and kind == "show" and row.get("tvdb_id"):
+        media_id = await media_store.by_external("tvdb_id", int(row["tvdb_id"]), "show")
+    if media_id is None and row.get("imdb_id"):
+        media_id = await media_store.by_external("imdb_id", str(row["imdb_id"]), kind)
+    if media_id is not None and kind == "show" and row.get("tvdb_id"):
+        media_store.note_tvdb(media_id, row["tvdb_id"])
+    return media_id
+
+
+async def _read_arr(node_id: str, node_type: ArrSource, config: dict, notes: list[str],
+                    trace: dict[tuple[int, str], tuple[str | None, str]], ratings: bool,
+                    arr_catalogs: dict[str, list[dict]], arr_tags: dict[str, dict[str, int]]) -> tuple[dict[int, Title], dict]:
+    """Filtered titles from Radarr or Sonarr, resolved to media_cache via TMDB."""
+    service = node_type.service
+    name = node_type.source_name(config)
+    stats: dict = {"run": None, "in": 0, "out": {"out": 0}, "name": name, "summary": node_type.summary(config)}
+    jobs.progress(message=f"Reading {name}")
+    try:
+        if service not in arr_catalogs:
+            arr_catalogs[service] = await arr_library.catalog(service, fresh=True)
+        if config["tags_mode"] != "any" and config["tags"] and service not in arr_tags:
+            opts = await arr_library.options(service, fresh=True)
+            arr_tags[service] = {str(tag["label"]).lower(): int(tag["id"]) for tag in opts.get("tags") or []}
+            stats["summary"] = node_type.summary(config)
+    except arr.ArrError as exc:
+        notes.append(f"{node_type.label}: {exc}")
+        stats["error"] = stats["incomplete"] = str(exc)
+        return {}, stats
+
+    tag_ids = arr_tags.get(service, {})
+    filtered = [row for row in arr_catalogs[service] if node_type.matches(config, row, tag_ids)]
+    filtered.sort(key=lambda row: (row["sort_title"], row["title"].lower(), row["id"] or 0))
+    stats["in"] = len(filtered)
+    jobs.progress(0, len(filtered), f"Reading {name}")
+
+    done = 0
+    errors: list[str] = []
+    pending = iter(enumerate(filtered))
+    found: list[int | None] = [None] * len(filtered)
+
+    async def resolve() -> None:
+        nonlocal done
+        for index, row in pending:
+            try:
+                found[index] = await _media_for_arr(node_type.kind, row)
+            except TmdbError as exc:
+                errors.append(str(exc))
+            done += 1
+            if done % 25 == 0:
+                jobs.progress(done, len(filtered), f"Reading {name}")
+
+    tasks = [asyncio.create_task(resolve()) for _ in range(min(6, len(filtered)))]
+    try:
+        await asyncio.gather(*tasks)
+    except BaseException:
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        raise
+
+    chosen: dict[int, dict] = {}
+    excluded = 0
+    failed = 0
+    for row, media_id in zip(filtered, found, strict=True):
+        if media_id is None:
+            failed += 1
+            continue
+        if media_id in chosen:
+            continue
+        if normalize.excluded(media_id):
+            excluded += 1
+            trace[(media_id, node_id)] = (None, "Excluded")
+            continue
+        chosen[media_id] = row
+
+    media_ids = list(chosen)
+    if ratings and media_ids:
+        jobs.progress(len(filtered), len(filtered), "Loading ratings")
+        try:
+            await mdblist.refresh_ratings(media_ids)
+        except mdblist.MdblistError as exc:
+            notes.append(f"Ratings: {exc}")
+            stats["ratings_error"] = str(exc)
+
+    media = {row["id"]: row for row in db.get().query_in("SELECT * FROM media_cache WHERE id IN ({marks})", media_ids)}
+    titles: dict[int, Title] = {}
+    for media_id in media_ids:
+        if media_id in media:
+            titles[media_id] = Title(media_id, media[media_id], None)
+            trace[(media_id, node_id)] = ("out", f"({node_type.detail(chosen[media_id])})")
+        else:
+            failed += 1
+    if errors:
+        word = "title" if len(errors) == 1 else "titles"
+        notes.append(f"{node_type.label}: {len(errors)} {word} without TMDB details ({errors[0]})")
+    unresolved = failed - len(errors)
+    if unresolved > 0:
+        word = "title" if unresolved == 1 else "titles"
+        notes.append(f"{node_type.label}: {unresolved} {word} could not be matched on TMDB")
+    if failed > 0:
+        word = "title" if failed == 1 else "titles"
+        if failed == len(errors):
+            stats["incomplete"] = f"{len(errors)} {word} without TMDB details"
+        else:
+            stats["incomplete"] = f"{failed} {word} could not be matched on TMDB"
+    stats.update({
+        "out": {"out": len(titles)},
+        "entries": {"matched": len(titles), "uncertain": 0, "failed": failed, "excluded": excluded},
+    })
+    return titles, stats
+
+
 @dataclass
 class Listing:
     """The movies of a library as Plex listed them in this run, by item key. Plays belong to one account, so
@@ -575,6 +694,8 @@ async def _execute(run_id: int, flow_id: int, checked: graphs.Checked, infos: di
     waiting_grouped: list[tuple[str, list[Title]]] = []  # grouped collection outputs, after Radarr and Sonarr
     arr_titles: dict[int, str] = {}  # titles a Radarr or Sonarr output (would have) added in this run
     listings: dict[str, Listing] = {}  # by library, for the filters on a Plex library
+    arr_catalogs: dict[str, list[dict]] = {}
+    arr_tags: dict[str, dict[str, int]] = {}
     ratings = any(isinstance(checked.type_of(node_id), RatingFilter) for node_id in checked.order)
     for node_id in checked.order:
         node_type = checked.type_of(node_id)
@@ -582,6 +703,11 @@ async def _execute(run_id: int, flow_id: int, checked: graphs.Checked, infos: di
         info = nodes[node_id]
         if isinstance(node_type, PlexSource):
             titles, stats = await _read_plex(node_id, config, notes, trace, ratings)
+            sent[node_id] = {"out": titles}
+            info.update(stats)
+            continue
+        if isinstance(node_type, ArrSource):
+            titles, stats = await _read_arr(node_id, node_type, config, notes, trace, ratings, arr_catalogs, arr_tags)
             sent[node_id] = {"out": titles}
             info.update(stats)
             continue

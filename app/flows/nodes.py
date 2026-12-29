@@ -168,6 +168,230 @@ class PlexSource(NodeType):
         return lib["title"] if lib else "Plex library"
 
 
+ARR_MONITORED = [("any", "Any"), ("yes", "Monitored"), ("no", "Unmonitored")]
+ARR_TAG_MODES = [("any", "Any"), ("has_any", "Has any of"), ("has_all", "Has all of"), ("none", "Has none of")]
+RADARR_STATUSES = [
+    ("released", "Released"),
+    ("inCinemas", "In cinemas"),
+    ("announced", "Announced"),
+    ("tba", "TBA"),
+    ("deleted", "Deleted"),
+]
+RADARR_FILES = [("any", "Any"), ("has_file", "Downloaded"), ("missing", "Missing")]
+SONARR_STATUSES = [
+    ("ended", "Ended"),
+    ("continuing", "Continuing"),
+    ("upcoming", "Upcoming"),
+    ("deleted", "Deleted"),
+]
+SONARR_FILES = [
+    ("any", "Any"),
+    ("complete", "All episodes"),
+    ("has_files", "Has files"),
+    ("incomplete", "Missing episodes"),
+    ("no_files", "No files"),
+]
+SONARR_SERIES_TYPES = [("standard", "Standard"), ("daily", "Daily"), ("anime", "Anime")]
+
+
+def _norm_folder(path: str | None) -> str:
+    text = str(path or "").strip()
+    return text.rstrip("/\\") or text
+
+
+class ArrSource(NodeType):
+    """Movies from Radarr or shows from Sonarr, filtered before entering a flow."""
+    category: ClassVar[str] = "source"
+    inputs: ClassVar[bool] = False
+    ports: ClassVar[list[Port]] = [Port("out", "Titles")]
+    service: ClassVar[str] = ""
+    kind: ClassVar[str] = ""
+    status_labels: ClassVar[dict[str, str]] = {}
+    file_labels: ClassVar[dict[str, str]] = {}
+    all_label: ClassVar[str] = ""
+
+    def missing(self) -> str | None:
+        return services.missing(self.service) or services.missing("tmdb")
+
+    def source_name(self, config: dict) -> str:
+        return "Radarr" if self.service == "radarr" else "Sonarr"
+
+    def clean(self, config: dict) -> dict:
+        clean = super().clean(config)
+        profile = clean.get("quality_profile")
+        if profile in (None, ""):
+            clean["quality_profile"] = None
+        else:
+            try:
+                parsed = int(profile)
+            except (TypeError, ValueError):
+                raise ConfigError("Quality profile: select one") from None
+            if parsed <= 0:
+                raise ConfigError("Quality profile: select one")
+            clean["quality_profile"] = parsed
+        clean["root_folder"] = str(clean.get("root_folder") or "").strip()
+        if clean["tags_mode"] == "any":
+            clean["tags"] = []
+        else:
+            tags: list[str] = []
+            for value in clean["tags"]:
+                tag = clean_tag(value)
+                if not TAG.match(tag):
+                    raise ConfigError("Tags: use a–z, 0–9 and dashes")
+                if tag not in tags:
+                    tags.append(tag)
+            if not tags:
+                raise ConfigError("Tag names: add at least one")
+            clean["tags"] = tags
+        return clean
+
+    def _matches_extra(self, config: dict, row: dict) -> bool:
+        return True
+
+    def matches(self, config: dict, row: dict, tag_ids: dict[str, int]) -> bool:
+        if config["status"] and row["status"] not in config["status"]:
+            return False
+        if config["monitored"] == "yes" and not row["monitored"]:
+            return False
+        if config["monitored"] == "no" and row["monitored"]:
+            return False
+        if config["quality_profile"] is not None and row["quality_profile"] != config["quality_profile"]:
+            return False
+        if config["root_folder"] and _norm_folder(row["root_folder"]) != _norm_folder(config["root_folder"]):
+            return False
+        mode, wanted = config["tags_mode"], config["tags"]
+        if mode != "any" and wanted:
+            ids = [tag_ids.get(name) for name in wanted]
+            if mode == "has_any" and not any(tid is not None and tid in row["tags"] for tid in ids):
+                return False
+            if mode == "has_all" and not all(tid is not None and tid in row["tags"] for tid in ids):
+                return False
+            if mode == "none" and not all(tid is None or tid not in row["tags"] for tid in ids):
+                return False
+        return self._matches_extra(config, row)
+
+    def _summary_extra(self, config: dict) -> list[str]:
+        return []
+
+    def summary(self, config: dict) -> str:
+        parts: list[str] = []
+        statuses = config.get("status") or []
+        if statuses:
+            parts.append(" or ".join(self.status_labels.get(s, s) for s in statuses))
+        files = config.get("files") or "any"
+        if files != "any":
+            parts.append(self.file_labels.get(files, files))
+        monitored = config.get("monitored") or "any"
+        if monitored == "yes":
+            parts.append("Monitored")
+        elif monitored == "no":
+            parts.append("Unmonitored")
+        parts.extend(self._summary_extra(config))
+        profile = config.get("quality_profile")
+        if profile not in (None, ""):
+            parts.append(profile_name(self.service, profile) or f"Profile #{profile}")
+        if config.get("root_folder"):
+            parts.append(config["root_folder"])
+        tags_mode, tags = config.get("tags_mode") or "any", config.get("tags") or []
+        if tags_mode != "any" and tags:
+            prefix = {"has_any": "tags", "has_all": "all tags", "none": "without tags"}[tags_mode]
+            parts.append(f"{prefix} {', '.join(tags)}")
+        return " · ".join(parts) if parts else self.all_label
+
+    def detail(self, row: dict) -> str:
+        return ""
+
+
+class RadarrSource(ArrSource):
+    """Movies from Radarr, optionally filtered by status, download state, monitoring, profile, folder or tags."""
+    key = "radarr_library"
+    label = "Radarr library"
+    service = "radarr"
+    kind = "movie"
+    all_label = "All movies"
+    status_labels = dict(RADARR_STATUSES)
+    file_labels = dict(RADARR_FILES)
+    fields: ClassVar[list[Field]] = [
+        Field("status", "Status", "multi", options=RADARR_STATUSES, default=[], required=False,
+              hint="Leave empty for any status."),
+        Field("files", "Files", "select", options=RADARR_FILES, default="any"),
+        Field("monitored", "Monitored", "select", options=ARR_MONITORED, default="any"),
+        Field("quality_profile", "Quality profile", "select", default="", required=False, dynamic="radarr.profiles"),
+        Field("root_folder", "Root folder", "select", default="", required=False, dynamic="radarr.root_folders"),
+        Field("tags_mode", "Tags", "select", options=ARR_TAG_MODES, default="any"),
+        Field("tags", "Tag names", "tokens", default=[], required=True,
+              when={"tags_mode": ["has_any", "has_all", "none"]}, dynamic="radarr.tags", placeholder="4k"),
+    ]
+
+    def _matches_extra(self, config: dict, row: dict) -> bool:
+        files = config["files"]
+        if files == "has_file":
+            return bool(row["has_file"])
+        if files == "missing":
+            return not row["has_file"]
+        return True
+
+    def detail(self, row: dict) -> str:
+        status_label = self.status_labels.get(row["status"], row["status"] or "Unknown")
+        parts = [status_label, "Downloaded" if row["has_file"] else "Missing"]
+        if not row["monitored"]:
+            parts.append("Unmonitored")
+        return " · ".join(parts)
+
+
+class SonarrSource(ArrSource):
+    """Shows from Sonarr, optionally filtered by status, episodes, monitoring, type, profile, folder or tags."""
+    key = "sonarr_library"
+    label = "Sonarr library"
+    service = "sonarr"
+    kind = "show"
+    all_label = "All shows"
+    status_labels = dict(SONARR_STATUSES)
+    file_labels = dict(SONARR_FILES)
+    fields: ClassVar[list[Field]] = [
+        Field("status", "Status", "multi", options=SONARR_STATUSES, default=[], required=False,
+              hint="Leave empty for any status."),
+        Field("files", "Episodes", "select", options=SONARR_FILES, default="any",
+              hint="Regular seasons only (specials are ignored)."),
+        Field("monitored", "Monitored", "select", options=ARR_MONITORED, default="any"),
+        Field("series_type", "Series type", "multi", options=SONARR_SERIES_TYPES, default=[], required=False,
+              hint="Leave empty for any type."),
+        Field("quality_profile", "Quality profile", "select", default="", required=False, dynamic="sonarr.profiles"),
+        Field("root_folder", "Root folder", "select", default="", required=False, dynamic="sonarr.root_folders"),
+        Field("tags_mode", "Tags", "select", options=ARR_TAG_MODES, default="any"),
+        Field("tags", "Tag names", "tokens", default=[], required=True,
+              when={"tags_mode": ["has_any", "has_all", "none"]}, dynamic="sonarr.tags", placeholder="anime"),
+    ]
+
+    def _matches_extra(self, config: dict, row: dict) -> bool:
+        if config["series_type"] and row["series_type"] not in config["series_type"]:
+            return False
+        files = config["files"]
+        if files == "complete":
+            return bool(row["complete"])
+        if files == "has_files":
+            return row["episode_files"] > 0
+        if files == "incomplete":
+            return row["expected_episodes"] > 0 and row["episode_files"] < row["expected_episodes"]
+        if files == "no_files":
+            return row["episode_files"] == 0
+        return True
+
+    def _summary_extra(self, config: dict) -> list[str]:
+        types = config.get("series_type") or []
+        if not types:
+            return []
+        labels = dict(SONARR_SERIES_TYPES)
+        return [" or ".join(labels.get(item, item) for item in types)]
+
+    def detail(self, row: dict) -> str:
+        status_label = self.status_labels.get(row["status"], row["status"] or "Unknown")
+        parts = [status_label, f"{row['episode_files']}/{row['expected_episodes']} episodes"]
+        if not row["monitored"]:
+            parts.append("Unmonitored")
+        return " · ".join(parts)
+
+
 # -- filters ----------------------------------------------------------------------------------------
 
 MAX_RULES = 12
@@ -1196,10 +1420,10 @@ def _build() -> Registry:
     registry = Registry()
     for adapter in runs.ADAPTERS.values():
         registry.types[adapter.key] = SourceNode(adapter)
-    for node in (PlexSource(), TypeSwitch(), RatingFilter(), YearFilter(), GenreFilter(), CountryFilter(),
-                 LanguageFilter(), RankFilter(), SeasonsFilter(), PlexFilter(), PlexMovieFilter(), PlexMetadataFilter(),
-                 PlexFileFilter(), RadarrOutput(), SonarrOutput(), CollectionOutput(), GroupedCollectionsOutput(),
-                 MdblistOutput()):
+    for node in (PlexSource(), RadarrSource(), SonarrSource(), TypeSwitch(), RatingFilter(), YearFilter(), GenreFilter(),
+                 CountryFilter(), LanguageFilter(), RankFilter(), SeasonsFilter(), PlexFilter(), PlexMovieFilter(),
+                 PlexMetadataFilter(), PlexFileFilter(), RadarrOutput(), SonarrOutput(), CollectionOutput(),
+                 GroupedCollectionsOutput(), MdblistOutput()):
         assert node.key not in registry.types, node.key
         registry.types[node.key] = node
     return registry

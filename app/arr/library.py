@@ -18,11 +18,126 @@ PROFILE_NAMES_SECONDS = 365 * 86400  # names for summaries, renewed whenever the
 TAG = re.compile(r"^[a-z0-9-]+$")
 _options: dict[str, tuple[float, dict]] = {}
 _index: dict[str, tuple[float, dict[int, dict]]] = {}
+_catalog: dict[str, tuple[float, list[dict]]] = {}
 
 
 def reset() -> None:
     _options.clear()
     _index.clear()
+    _catalog.clear()
+
+
+def _int_or_none(value, *, positive: bool = False) -> int | None:
+    if isinstance(value, bool) or value in (None, ""):
+        return None
+    try:
+        parsed = int(value)
+    except (TypeError, ValueError):
+        return None
+    if positive and parsed <= 0:
+        return None
+    return parsed
+
+
+RADARR_STATUS_MAP = {
+    "released": "released",
+    "incinemas": "inCinemas",
+    "announced": "announced",
+    "tba": "tba",
+    "deleted": "deleted",
+}
+
+
+def _radarr_status(raw) -> str:
+    text = str(raw or "").strip()
+    return RADARR_STATUS_MAP.get(text.lower(), text)
+
+
+def _sonarr_episodes(row: dict) -> tuple[int, int, int]:
+    """Return (episode_files, episode_count, total_episodes) for regular seasons when per-season stats exist."""
+    seasons = row.get("seasons")
+    if isinstance(seasons, list) and any(isinstance(s, dict) and isinstance(s.get("statistics"), dict) for s in seasons):
+        files = count = total = 0
+        for season in seasons:
+            if not isinstance(season, dict):
+                continue
+            stats = season.get("statistics")
+            if not isinstance(stats, dict):
+                continue
+            number = _int_or_none(season.get("seasonNumber")) or 0
+            if number <= 0:
+                continue
+            files += int(stats.get("episodeFileCount") or 0)
+            count += int(stats.get("episodeCount") or 0)
+            total += int(stats.get("totalEpisodeCount") or 0)
+        return files, count, total
+    stats = row.get("statistics") if isinstance(row.get("statistics"), dict) else {}
+    return (
+        int(stats.get("episodeFileCount") or 0),
+        int(stats.get("episodeCount") or 0),
+        int(stats.get("totalEpisodeCount") or 0),
+    )
+
+
+async def catalog(service: str, fresh: bool = False) -> list[dict]:
+    """Every movie or series Radarr or Sonarr has, normalized for filtering and indexing."""
+    cached = _catalog.get(service)
+    if cached and not fresh and time.monotonic() - cached[0] < INDEX_SECONDS:
+        return cached[1]
+    radarr = service == "radarr"
+    rows = await request(service, "GET", "/movie" if radarr else "/series", timeout=120.0)
+    if not isinstance(rows, list):
+        raise ArrError(f"{label(service)} returned an unexpected response")
+    result: list[dict] = []
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        raw_tags = row.get("tags") if isinstance(row.get("tags"), list) else []
+        tags_set = frozenset(
+            int(t) for t in raw_tags
+            if (isinstance(t, int) and not isinstance(t, bool)) or (isinstance(t, str) and t.isdigit())
+        )
+        title = str(row.get("title") or "")
+        item: dict = {
+            "id": _int_or_none(row.get("id")),
+            "title": title,
+            "sort_title": str(row.get("sortTitle") or title).lower(),
+            "year": _int_or_none(row.get("year"), positive=True),
+            "tmdb_id": _int_or_none(row.get("tmdbId"), positive=True),
+            "imdb_id": str(row.get("imdbId") or "").strip() or None,
+            "monitored": bool(row.get("monitored")),
+            "quality_profile": _int_or_none(row.get("qualityProfileId"), positive=True),
+            "root_folder": str(row.get("rootFolderPath") or "").strip(),
+            "tags": tags_set,
+        }
+        if radarr:
+            item.update({
+                "status": _radarr_status(row.get("status")),
+                "has_file": bool(row.get("hasFile")),
+                "released": released(row),
+            })
+        else:
+            raw_status = str(row.get("status") or "").strip().lower()
+            if not raw_status and row.get("ended"):
+                raw_status = "ended"
+            episode_files, episode_count, total_episodes = _sonarr_episodes(row)
+            expected_episodes = max(total_episodes, episode_count)
+            top_stats = row.get("statistics") if isinstance(row.get("statistics"), dict) else {}
+            item.update({
+                "tvdb_id": _int_or_none(row.get("tvdbId"), positive=True),
+                "status": raw_status,
+                "ended": bool(row.get("ended")) or raw_status == "ended",
+                "series_type": str(row.get("seriesType") or "").strip().lower(),
+                "episode_files": episode_files,
+                "episode_count": episode_count,
+                "total_episodes": total_episodes,
+                "expected_episodes": expected_episodes,
+                "complete": expected_episodes > 0 and episode_files >= expected_episodes,
+                "has_file": bool((top_stats.get("episodeFileCount") or 0) > 0),
+            })
+        result.append(item)
+    _catalog[service] = (time.monotonic(), result)
+    return result
 
 
 async def index(service: str, fresh: bool = False) -> dict[int, dict]:
@@ -31,20 +146,17 @@ async def index(service: str, fresh: bool = False) -> dict[int, dict]:
     if cached and not fresh and time.monotonic() - cached[0] < INDEX_SECONDS:
         return cached[1]
     radarr = service == "radarr"
-    rows = await request(service, "GET", "/movie" if radarr else "/series", timeout=120.0)
-    field = "tmdbId" if radarr else "tvdbId"
+    rows = await catalog(service, fresh=fresh)
+    id_key = "tmdb_id" if radarr else "tvdb_id"
     result: dict[int, dict] = {}
-    for row in rows or []:
-        if not isinstance(row, dict) or not row.get(field):
+    for row in rows:
+        external = row.get(id_key)
+        if not external:
             continue
-        try:
-            external = int(row[field])
-        except (TypeError, ValueError):
-            continue
-        files = row.get("hasFile") if radarr else ((row.get("statistics") or {}).get("episodeFileCount") or 0) > 0
-        result[external] = {"id": row.get("id"), "title": row.get("title") or "", "has_file": bool(files)}
+        entry = {"id": row["id"], "title": row["title"], "has_file": row["has_file"]}
         if radarr:
-            result[external]["released"] = released(row)
+            entry["released"] = row["released"]
+        result[external] = entry
     _index[service] = (time.monotonic(), result)
     return result
 

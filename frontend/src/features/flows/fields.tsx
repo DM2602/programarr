@@ -217,11 +217,13 @@ function DynamicSelect({ field, value, onChange }: { field: NodeField; value: un
   const id = useId();
   const { options, loading, error } = useDynamic(field.dynamic);
   const current = value === null || value === undefined ? "" : String(value);
-  // A new node takes the first profile or folder, like Radarr's add dialog.
+  const allOptions = field.required ? options : [{ value: "", label: "Any" }, ...options];
+  const parse = (raw: string) => (!raw ? "" : field.dynamic?.endsWith("profiles") ? Number(raw) : raw);
+  // A required new node takes the first profile or folder, like Radarr's add dialog.
   useEffect(() => {
-    if (!current && options.length) onChange(field.dynamic?.endsWith("profiles") ? Number(options[0].value) : options[0].value);
-  }, [current, options, onChange, field.dynamic]);
-  const known = options.some((option) => option.value === current);
+    if (field.required && !current && options.length) onChange(parse(options[0].value));
+  }, [field.required, current, options, onChange, field.dynamic]);
+  const known = allOptions.some((option) => option.value === current);
   return (
     <div>
       <Label htmlFor={id}>{field.label}</Label>
@@ -230,17 +232,18 @@ function DynamicSelect({ field, value, onChange }: { field: NodeField; value: un
         className="field-input"
         value={current}
         data-field={field.key}
-        disabled={loading && !options.length}
-        onChange={(event) => onChange(field.dynamic?.endsWith("profiles") ? Number(event.target.value) : event.target.value)}
+        disabled={field.required && loading && !options.length}
+        onChange={(event) => onChange(parse(event.target.value))}
       >
         {!known && <option value={current}>{current ? (loading || error ? current : `${current} (not found)`) : loading ? "Loading…" : "Choose"}</option>}
-        {options.map((option) => (
+        {allOptions.map((option) => (
           <option key={option.value} value={option.value}>
             {option.label}
           </option>
         ))}
       </select>
       {error && <p className="mt-1 text-xs text-yellow-200">{error}</p>}
+      <Hint field={field} />
     </div>
   );
 }
@@ -283,6 +286,7 @@ export function ConfigField({ field, value, onChange }: { field: NodeField; valu
             );
           })}
         </div>
+        <Hint field={field} />
       </fieldset>
     );
   }
@@ -297,6 +301,7 @@ export function ConfigField({ field, value, onChange }: { field: NodeField; valu
             </option>
           ))}
         </select>
+        <Hint field={field} />
       </div>
     );
   }

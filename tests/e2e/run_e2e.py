@@ -1112,7 +1112,7 @@ def run_browser(world, keep: bool, shots: Path | None) -> int:
         page.wait_for_selector(".add-menu [data-add=letterboxd]")
         assert [node.get_attribute("data-add") for node in page.locator(".add-menu [data-add]").all()] == [
             "flixpatrol", "imdb", "letterboxd", "mdblist", "plex_watchlist", "tautulli", "tmdb", "tracearr", "trakt", "awards",
-            "plex_library"]
+            "plex_library", "radarr_library", "sonarr_library"]
         steps.ok("Sources for a flow", page)
         page.click(".add-menu [data-add=tautulli]")
         panel = page.locator("[data-panel=tautulli1]")
@@ -1623,6 +1623,46 @@ def run_browser(world, keep: bool, shots: Path | None) -> int:
         # Clean up temporary grouped flow
         page.request.delete(BASE + f"/api/flows/{g_flow_id}", headers={"X-Programarr": "1"})
         steps.ok("Grouped collections: dry-run preview card and phone layout", page)
+
+        # 42k2 — Complete TV Shows from Sonarr library
+        goto(page, "/flows")
+        page.click("[data-action=new-flow]")
+        page.fill("[role=dialog] input", "Complete TV Shows")
+        page.click("[role=dialog] button[type=submit]")
+        page.wait_for_url(re.compile(r".*/flows/\d+$"))
+        page.click("[data-add-menu=source]")
+        page.wait_for_selector(".add-menu [data-add=sonarr_library]")
+        page.click(".add-menu [data-add=sonarr_library]")
+        panel = page.locator("[data-panel=sonarr_library1]")
+        panel.locator("button[data-option=ended]").click()
+        panel.locator("select[data-field=files]").select_option("complete")
+        panel.locator("select[data-field=quality_profile] option[value='']").wait_for(state="attached")
+        assert panel.locator("select[data-field=quality_profile]").input_value() == ""
+        assert panel.locator("select[data-field=root_folder]").input_value() == ""
+        page.click("[data-action=close-panel]")
+        page.click("[data-add-menu=output]")
+        page.click(".add-menu [data-add=collection]")
+        panel = page.locator("[data-panel=collection1]")
+        panel.locator("select[data-field=library]").select_option("2")
+        panel.locator("input[data-field=name]").fill("Complete TV Shows")
+        page.click("[data-action=close-panel]")
+        drag(page, page.locator("[data-node=sonarr_library1] .react-flow__handle.source"),
+             page.locator("[data-node=collection1] .react-flow__handle.target"))
+        page.wait_for_selector("[data-checks=ok]")
+        page.click("[data-action=save]")
+        page.wait_for_selector("text=Unsaved", state="detached")
+        page.click("[data-action=dry-run]")
+        page.wait_for_url(re.compile(r".*/flows/runs/\d+$"))
+        page.wait_for_selector(".output-card [data-output=collection1]")
+        run_text = page.inner_text("main")
+        assert "Complete TV Shows" in run_text and "Andor" in run_text, run_text
+        assert "1 of 1 matched" in run_text, run_text
+        page.set_viewport_size({"width": 390, "height": 844})
+        assert not page.evaluate("() => document.documentElement.scrollWidth > window.innerWidth + 1"), (
+            "Sonarr library run page overflows horizontally at phone width"
+        )
+        page.set_viewport_size({"width": 1360, "height": 900})
+        steps.ok("Sonarr library: Complete TV Shows flow and dry run", page)
 
         # 42l — A set for the movies of a franchise, picked on the page of one of them
         from app.collections import franchise_sets
