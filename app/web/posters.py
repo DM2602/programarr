@@ -286,7 +286,7 @@ async def item_tpdb(key: str, body: UrlBody):
 
 @router.post("/items/{key}/slots/dismiss", response_model=Ok)
 async def dismiss_pending(key: str, body: SlotBody):
-    """A pending season stops waiting for its set."""
+    """A pending season or movie stops waiting for its set."""
     item = item_or_404(key)
     slot_of(item, body.slot)
     db.get().update("slots", "id", body.slot, {"waiting": 0, "wait_given_up": 1})
@@ -371,7 +371,7 @@ async def review_confirm_all():
 # -- pending -------------------------------------------------------------------------------------
 @router.get("/pending", response_model=PendingPage)
 async def pending_list():
-    """Seasons waiting for their set to get a poster, and those dismissed."""
+    """Seasons and movies waiting for their set to get a poster, and those dismissed."""
     rows = db.get().query(
         "SELECT s.id, s.item_key, s.season, s.waiting, s.waiting_since, s.wait_checked_at, i.title, i.year, "
         "b.set_title, b.designer, b.source, b.checked_at, b.note FROM slots s JOIN items i ON i.key=s.item_key "

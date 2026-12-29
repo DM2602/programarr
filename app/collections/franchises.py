@@ -37,7 +37,6 @@ PER_SYNC = 25  # franchises prepared per sync; the rest follow with the next one
 PARTS = 24  # movies of a series whose posters are offered
 BACKDROPS = 12
 RETRY_SECONDS = 86400  # a franchise that failed is tried again by a sync after a day
-TMDB_TTL = 7 * 86400
 STATES = ("review", "applied", "plex", "failed")
 _locks = KeyedLocks()  # one change at a time per franchise
 _draw_locks = KeyedLocks()  # one drawing at a time per franchise (also for the pages)
@@ -237,21 +236,7 @@ async def _still_ours(plex: Plex, row: dict) -> bool:
 
 # -- TMDB -------------------------------------------------------------------------------------------
 
-def _language() -> str:
-    first = str(settings.get("tmdb_languages") or "").split(",")[0].strip()
-    return first if len(first) == 2 and first.isalpha() else "en"
-
-
-async def _tmdb(path: str, params: dict | None = None) -> dict:
-    key = f"tmdb:{path}:{json.dumps(params or {}, sort_keys=True)}"
-    data = cache.get(key)
-    if data is None:
-        data = await tmdb.get(path, params) or {}
-        cache.put(key, data, TMDB_TTL)
-    return data
-
-
-async def _movie_ids(plex: Plex, row: dict) -> list[int]:
+async def movie_ids(plex: Plex, row: dict) -> list[int]:
     """TMDB ids of the movies in the collection: from the synced titles, else from Plex."""
     children = await plex.collection_items(row["plex_key"], guids=True)
     keys = [str(child.get("ratingKey")) for child in children if child.get("ratingKey")]
@@ -274,8 +259,8 @@ async def collection_id(row: dict, plex: Plex | None = None) -> int:
         raise FranchiseError(services.missing("tmdb"))
     plex = plex or Plex.from_settings()
     votes: Counter[int] = Counter()
-    for movie_id in (await _movie_ids(plex, row))[:6]:
-        data = await _tmdb(f"/movie/{movie_id}")
+    for movie_id in (await movie_ids(plex, row))[:6]:
+        data = await tmdb.cached(f"/movie/{movie_id}")
         found = (data.get("belongs_to_collection") or {}).get("id")
         if found:
             votes[int(found)] += 1
@@ -316,13 +301,13 @@ async def backgrounds(row: dict) -> list[dict]:
     if not row["tmdb_id"]:
         raise FranchiseError("The TMDB collection is not known yet")
     collection_key = int(row["tmdb_id"])
-    info = await _tmdb(f"/collection/{collection_key}", {"language": _language()})
-    images = await _tmdb(f"/collection/{collection_key}/images")
+    info = await tmdb.cached(f"/collection/{collection_key}", {"language": tmdb.language()})
+    images = await tmdb.cached(f"/collection/{collection_key}/images")
     groups = [{"key": "collection", "title": "Collection", "year": None,
                "images": _textless(images, info.get("name") or row["title"])}]
     parts = sorted((part for part in info.get("parts") or [] if part.get("id")),
                    key=lambda part: part.get("release_date") or "9999")[:PARTS]
-    found = await asyncio.gather(*(_tmdb(f"/movie/{int(part['id'])}/images") for part in parts),
+    found = await asyncio.gather(*(tmdb.cached(f"/movie/{int(part['id'])}/images") for part in parts),
                                  return_exceptions=True)
     for part, data in zip(parts, found):
         if isinstance(data, BaseException):

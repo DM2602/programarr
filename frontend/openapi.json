@@ -1649,7 +1649,7 @@
           "posters"
         ],
         "summary": "Dismiss Pending",
-        "description": "A pending season stops waiting for its set.",
+        "description": "A pending season or movie stops waiting for its set.",
         "operationId": "dismiss_pending_api_items__key__slots_dismiss_post",
         "parameters": [
           {
@@ -2054,7 +2054,7 @@
           "posters"
         ],
         "summary": "Pending List",
-        "description": "Seasons waiting for their set to get a poster, and those dismissed.",
+        "description": "Seasons and movies waiting for their set to get a poster, and those dismissed.",
         "operationId": "pending_list_api_pending_get",
         "responses": {
           "200": {
@@ -4833,6 +4833,378 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/FranchiseDetail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/items/{key}/franchise": {
+      "get": {
+        "tags": [
+          "collections"
+        ],
+        "summary": "Item Franchise",
+        "description": "The film series a movie belongs to, None if it stands alone.",
+        "operationId": "item_franchise_api_items__key__franchise_get",
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FranchiseLookup"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/franchises/{franchise_id}/movies": {
+      "get": {
+        "tags": [
+          "collections"
+        ],
+        "summary": "Franchise Movies",
+        "operationId": "franchise_movies_api_franchises__franchise_id__movies_get",
+        "parameters": [
+          {
+            "name": "franchise_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Franchise Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FranchiseLookup"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/libraries/{library_key}/franchises/{tmdb_id}/sets": {
+      "get": {
+        "tags": [
+          "collections"
+        ],
+        "summary": "Franchise Set List",
+        "operationId": "franchise_set_list_api_libraries__library_key__franchises__tmdb_id__sets_get",
+        "parameters": [
+          {
+            "name": "library_key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Library Key"
+            }
+          },
+          {
+            "name": "tmdb_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Tmdb Id"
+            }
+          },
+          {
+            "name": "fresh",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Fresh"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FranchiseSets"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/libraries/{library_key}/franchises/{tmdb_id}/sets/full": {
+      "post": {
+        "tags": [
+          "collections"
+        ],
+        "summary": "Franchise Set Full",
+        "description": "Read the movies of a ThePosterDB set (the collection's page only shows one poster of it).",
+        "operationId": "franchise_set_full_api_libraries__library_key__franchises__tmdb_id__sets_full_post",
+        "parameters": [
+          {
+            "name": "library_key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Library Key"
+            }
+          },
+          {
+            "name": "tmdb_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Tmdb Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TokenBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetView"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/libraries/{library_key}/franchises/{tmdb_id}/bind": {
+      "post": {
+        "tags": [
+          "collections"
+        ],
+        "summary": "Franchise Bind",
+        "description": "Write the set's posters for all movies of the series in the library. Movies that arrive later follow the set.",
+        "operationId": "franchise_bind_api_libraries__library_key__franchises__tmdb_id__bind_post",
+        "parameters": [
+          {
+            "name": "library_key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Library Key"
+            }
+          },
+          {
+            "name": "tmdb_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Tmdb Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TokenBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobStarted"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/libraries/{library_key}/franchises/{tmdb_id}/check": {
+      "post": {
+        "tags": [
+          "collections"
+        ],
+        "summary": "Franchise Check",
+        "operationId": "franchise_check_api_libraries__library_key__franchises__tmdb_id__check_post",
+        "parameters": [
+          {
+            "name": "library_key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Library Key"
+            }
+          },
+          {
+            "name": "tmdb_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Tmdb Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobStarted"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/libraries/{library_key}/franchises/{tmdb_id}/unbind": {
+      "post": {
+        "tags": [
+          "collections"
+        ],
+        "summary": "Franchise Unbind",
+        "operationId": "franchise_unbind_api_libraries__library_key__franchises__tmdb_id__unbind_post",
+        "parameters": [
+          {
+            "name": "library_key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Library Key"
+            }
+          },
+          {
+            "name": "tmdb_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Tmdb Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
                 }
               }
             }
@@ -9938,6 +10310,28 @@
               }
             ],
             "title": "Applied At"
+          },
+          "designer": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Designer"
+          },
+          "source_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Label"
           }
         },
         "type": "object",
@@ -9951,7 +10345,9 @@
           "state",
           "error",
           "image",
-          "applied_at"
+          "applied_at",
+          "designer",
+          "source_label"
         ],
         "title": "FranchiseBrief"
       },
@@ -10048,6 +10444,28 @@
               }
             ],
             "title": "Applied At"
+          },
+          "designer": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Designer"
+          },
+          "source_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Label"
           },
           "label": {
             "type": "string",
@@ -10170,6 +10588,8 @@
           "error",
           "image",
           "applied_at",
+          "designer",
+          "source_label",
           "label",
           "auto_title",
           "poster_title",
@@ -10218,6 +10638,266 @@
           "overflow"
         ],
         "title": "FranchiseLayout"
+      },
+      "FranchiseLookup": {
+        "properties": {
+          "franchise": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FranchiseMovies"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          }
+        },
+        "type": "object",
+        "required": [
+          "franchise",
+          "error"
+        ],
+        "title": "FranchiseLookup"
+      },
+      "FranchiseMovie": {
+        "properties": {
+          "tmdb_id": {
+            "type": "integer",
+            "title": "Tmdb Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Year"
+          },
+          "date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Date"
+          },
+          "item_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Item Key"
+          },
+          "thumb": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Thumb"
+          },
+          "has_file": {
+            "type": "boolean",
+            "title": "Has File",
+            "default": false
+          },
+          "origin": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Origin"
+          },
+          "linked": {
+            "type": "boolean",
+            "title": "Linked",
+            "default": false
+          },
+          "pending": {
+            "type": "boolean",
+            "title": "Pending",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "tmdb_id",
+          "title",
+          "year",
+          "date",
+          "item_key",
+          "thumb",
+          "has_file",
+          "origin",
+          "linked",
+          "pending"
+        ],
+        "title": "FranchiseMovie",
+        "description": "A movie of the series, in the library or not."
+      },
+      "FranchiseMovies": {
+        "properties": {
+          "library_key": {
+            "type": "string",
+            "title": "Library Key"
+          },
+          "library": {
+            "type": "string",
+            "title": "Library"
+          },
+          "tmdb_id": {
+            "type": "integer",
+            "title": "Tmdb Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "count": {
+            "type": "integer",
+            "title": "Count"
+          },
+          "franchise_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Franchise Id"
+          },
+          "image": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Image"
+          },
+          "movies": {
+            "items": {
+              "$ref": "#/components/schemas/FranchiseMovie"
+            },
+            "type": "array",
+            "title": "Movies"
+          },
+          "binding": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BindingView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "links": {
+            "items": {
+              "$ref": "#/components/schemas/Link"
+            },
+            "type": "array",
+            "title": "Links",
+            "default": []
+          }
+        },
+        "type": "object",
+        "required": [
+          "library_key",
+          "library",
+          "tmdb_id",
+          "title",
+          "count",
+          "franchise_id",
+          "image",
+          "movies",
+          "binding",
+          "links"
+        ],
+        "title": "FranchiseMovies",
+        "description": "A film series in one library: its movies and the poster set they follow."
+      },
+      "FranchiseSets": {
+        "properties": {
+          "sets": {
+            "items": {
+              "$ref": "#/components/schemas/SetView"
+            },
+            "type": "array",
+            "title": "Sets"
+          },
+          "errors": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Errors"
+          },
+          "tpdb_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tpdb Url"
+          },
+          "missing": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Missing",
+            "default": {}
+          }
+        },
+        "type": "object",
+        "required": [
+          "sets",
+          "errors",
+          "tpdb_url",
+          "missing"
+        ],
+        "title": "FranchiseSets",
+        "description": "Sets for a franchise. covers and missing of a set are TMDB ids of movies in the library."
       },
       "FranchisesPage": {
         "properties": {
@@ -11272,6 +11952,17 @@
             "type": "boolean",
             "title": "Local",
             "default": false
+          },
+          "tmdb_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tmdb Id"
           }
         },
         "type": "object",
@@ -11289,7 +11980,8 @@
           "height",
           "source",
           "selected",
-          "local"
+          "local",
+          "tmdb_id"
         ],
         "title": "ImageView"
       },

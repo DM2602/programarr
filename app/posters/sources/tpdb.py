@@ -23,6 +23,7 @@ from .base import ImageRef, PosterSet, SourceError
 
 _POSTERS_HREF = re.compile(r"/posters/(\d+)(?:[/?#]|$)")
 _SET_HREF = re.compile(r"/set/(\d+)")
+COLLECTION_PAGES = 3  # pages of one name read for a franchise
 _lock = asyncio.Lock()
 _last_request = 0.0
 _user_agent: str = http.BROWSER_UA
@@ -41,6 +42,7 @@ class Card:
     set_id: str | None
     preview: str
     item_url: str | None
+    set_size: int | None = None  # posters in the set
 
     @property
     def season(self) -> int | None:
@@ -243,6 +245,7 @@ def parse_cards(html: str) -> list[Card]:
                 set_id=set_match.group(1) if set_match else None,
                 preview=_preview(card),
                 item_url=urljoin(_base() + "/", item_el.get("href")) if item_el else None,
+                set_size=int(count) if (count := set_el.get_text(strip=True) if set_el else "").isdigit() else None,
             )
         )
     return cards
@@ -429,9 +432,8 @@ async def sets_for_item(item: dict, page_url: str) -> list[PosterSet]:
     return [s for s in groups.values() if s.images]
 
 
-async def get_set(set_key: str, item: dict, fresh: bool = False) -> PosterSet | None:
-    if set_key.startswith("poster:"):
-        return None
+async def _set_page(set_key: str, fresh: bool) -> tuple[str, str, list[Card]]:
+    """Title, designer and posters of a set."""
     cache_key = f"tpdb:set:{set_key}"
     cached = None if fresh else cache.get(cache_key)
     if cached is None:
@@ -440,15 +442,66 @@ async def get_set(set_key: str, item: dict, fresh: bool = False) -> PosterSet | 
         cache.put(cache_key, cached, 12 * 3600)
     meta = cached["meta"]
     cards = [Card(**card) for card in cached["cards"]]
-    title = _titles(item, item.get("tpdb_url"))
-    year = item.get("search_year") or item.get("year")
-    set_title = meta.get("title") or f"Set {set_key}"
-    images = cards_to_images(cards, item["type"], title, year, set_key, set_title)
-    designer = meta.get("designer") or (cards[0].uploader if cards else "")
+    return (meta.get("title") or f"Set {set_key}", meta.get("designer") or (cards[0].uploader if cards else ""), cards)
+
+
+def _full_set(set_key: str, title: str, designer: str, images: list[ImageRef], cards: list[Card]) -> PosterSet:
     for image in images:
         image.designer = image.designer or designer
-    return PosterSet("tpdb", set_key, set_title, designer, f"{_base()}/set/{set_key}", None, None, images, True,
+    return PosterSet("tpdb", set_key, title, designer, f"{_base()}/set/{set_key}", None, None, images, True,
                      extra={"cards": len(cards)})
+
+
+async def get_set(set_key: str, item: dict, fresh: bool = False) -> PosterSet | None:
+    if set_key.startswith("poster:"):
+        return None
+    set_title, designer, cards = await _set_page(set_key, fresh)
+    title = _titles(item, item.get("tpdb_url"))
+    year = item.get("search_year") or item.get("year")
+    images = cards_to_images(cards, item["type"], title, year, set_key, set_title)
+    return _full_set(set_key, set_title, designer, images, cards)
+
+
+# -- movie collections -------------------------------------------------------
+def _collection_name(title: str | None) -> str:
+    """A collection's name as compared: ThePosterDB and TMDB disagree on "The" and on "Collection" at the end."""
+    name = norm_title(split_title_year(title)[0])
+    return re.sub(r"^(the|a|an) | collection$", "", name).strip()
+
+
+async def collection_pages(title: str) -> list[str]:
+    """The pages of a movie collection. ThePosterDB has several for some names, the newest often without posters."""
+    wanted = _collection_name(title)
+    for term in dict.fromkeys((title, re.sub(r"\s+collection$", "", title, flags=re.IGNORECASE))):
+        found = [row["url"] for row in await search_section(term, "collections") if _collection_name(row["title"]) == wanted]
+        if found and wanted:
+            return found[:COLLECTION_PAGES]
+    return []
+
+
+async def collection_sets(title: str, fresh: bool = False) -> tuple[list[PosterSet], str | None]:
+    """The sets on a movie collection's pages, and the first page. A page shows only the set's poster for the
+    collection, those of its movies come with the set itself (movie_set). Sets with nothing else are left out."""
+    pages = await collection_pages(title)
+    sets: dict[str, PosterSet] = {}
+    for url in pages:
+        for card in await item_cards(url, fresh):
+            if not card.set_id or card.set_id in sets or card.set_size == 1:
+                continue
+            sets[card.set_id] = PosterSet("tpdb", card.set_id, f"Set by {card.uploader}", card.uploader,
+                                          f"{_base()}/set/{card.set_id}", images=[collection_ref(card)], complete=False)
+    return list(sets.values()), pages[0] if pages else None
+
+
+async def movie_set(set_key: str, movies: list[dict], fresh: bool = False) -> PosterSet:
+    """A set with its posters for these movies ({tmdb_id, titles, year}), in their order."""
+    set_title, designer, cards = await _set_page(set_key, fresh)
+    images = []
+    for movie in movies:
+        for image in cards_to_images(cards, "movie", movie["titles"], movie["year"], set_key, set_title):
+            image.extra["tmdb"] = str(movie["tmdb_id"])
+            images.append(image)
+    return _full_set(set_key, set_title, designer, images, cards)
 
 
 # -- downloads ---------------------------------------------------------------

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from . import backup, binding, catalog, detect, reviews
 from .. import db, notify, settings
+from ..collections import franchise_sets
 from .sources.base import SOURCE_NAMES, SourceError
 from ..util import event, season_label
 
@@ -65,6 +66,9 @@ async def handle_new_item(item_key: str) -> str:
         except SourceError:
             pass
         return "restored"
+    linked = await franchise_sets.new_movie(item)
+    if linked and linked != "set_gone":
+        return linked
     try:
         ranked, found = await catalog.gather_ranked(item, complete_top=2)
     except SourceError as exc:
@@ -72,7 +76,9 @@ async def handle_new_item(item_key: str) -> str:
         return "error"
     item = database.one("SELECT * FROM items WHERE key=?", (item_key,)) or item
     candidates = [entry.public() for entry in ranked[:8]]
-    if not settings.get("auto_new"):
+    if linked:
+        choice, reason = None, "The set linked to the franchise is no longer available"
+    elif not settings.get("auto_new"):
         reason = "Automation is off"
         choice = None
     else:

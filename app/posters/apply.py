@@ -118,6 +118,8 @@ async def _write_one(item: dict, assignment: Assignment, origin: str, mode: str,
         stat = target.stat()
         sha1 = hashlib.sha1(written).hexdigest()
         source = info["src"]
+        # The poster Plex shows by itself, only kept as file, does not end the wait for one from the set.
+        settled = {} if origin == "plex_file" else {"waiting": 0, "wait_given_up": 0}
         with database.transaction():  # slot and history together
             database.update(
                 "slots",
@@ -138,8 +140,7 @@ async def _write_one(item: dict, assignment: Assignment, origin: str, mode: str,
                     "applied_at": db.now(),
                     "written_sha1": sha1,
                     "plex_state": "pending",
-                    "waiting": 0,
-                    "wait_given_up": 0,
+                    **settled,
                 },
             )
             database.execute(

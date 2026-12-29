@@ -90,6 +90,37 @@ def _mark_waiting(item: dict, poster_set: PosterSet) -> list[int]:
     return waiting
 
 
+def _kept_from_plex(row: dict) -> bool:
+    """The file is only the poster Plex shows by itself, kept as file (setting plex_poster_files)."""
+    return bool(row["file"]) and row["source"] == "plex" and db.get().scalar(
+        "SELECT origin FROM history WHERE slot_id=? AND action='write' ORDER BY id DESC LIMIT 1", (row["id"],)) == "plex_file"
+
+
+def chosen(row: dict) -> bool:
+    """A poster picked by the user, a file from elsewhere, or one that was removed on purpose."""
+    if row["mode"] == "manual":
+        return not _kept_from_plex(row)
+    return row["mode"] == "extern" and bool(row["file"])
+
+
+def wait_for(item: dict, poster_set: PosterSet, origin: str) -> bool:
+    """Link a movie to a set that has no poster for it yet, so that it stays pending like a season. Unlike a season it
+    is left out if the user chose its poster. Returns whether it is pending now."""
+    database = db.get()
+    slot = slot_id("movie", item["key"])
+    row = database.one("SELECT * FROM slots WHERE id=?", (slot,))
+    if not row or not followable(poster_set) or (row["file"] and chosen(row)):
+        return False
+    _store(item, poster_set, origin, {"_waits": True})
+    values = {"waiting": 1, "wait_checked_at": db.now(), "wait_given_up": 0}
+    if not row["waiting"]:
+        values["waiting_since"] = db.now()
+    database.update("slots", "id", slot, values)
+    reviews.resolve_for(item["key"], ("new_item", "detect"))
+    event("info", "set", f"{item['title']}: not in the set \"{poster_set.title}\" yet, pending", item["key"])
+    return True
+
+
 def _slot_image(poster_set: PosterSet, row: dict | None, kind: str, season: int | None) -> ImageRef | None:
     preferred = None
     if row and row["source"] == poster_set.source and row["set_key"] == poster_set.set_key:
@@ -264,8 +295,13 @@ async def handle_new_season(item_key: str, number: int) -> str:
     return "review"
 
 
-async def check_binding(item_key: str, *, manual: bool = False) -> dict:
-    """Look at a bound set again: fill pending seasons, report changed images."""
+def _label(item: dict, season: int | None) -> str:
+    return item["title"] if season is None else f"{item['title']}, {season_label(season)}"
+
+
+async def check_binding(item_key: str, *, manual: bool = False, fresh: bool = True, announce: bool = True) -> dict:
+    """Look at a bound set again: fill pending seasons and movies, report changed images. fresh=False for a set that was
+    just read for another title, announce=False if someone else reports that it is gone."""
     database = db.get()
     item = database.one("SELECT * FROM items WHERE key=?", (item_key,))
     bound = get(item_key)
@@ -280,20 +316,22 @@ async def check_binding(item_key: str, *, manual: bool = False) -> dict:
         return {**result, "failed": 1, "message": message}
 
     try:
-        poster_set = await catalog.load_set(bound["source"], bound["set_key"], item, fresh=True)
+        poster_set = await catalog.load_set(bound["source"], bound["set_key"], item, fresh=fresh)
     except SourceError as exc:
         return problem(str(exc)[:300])
     if poster_set is None:
         if bound["state"] != "gone":
             database.update("bindings", "item_key", item_key, {"state": "gone", "note": "Set no longer available",
                                                                "checked_at": db.now()})
-            await notify.send("error", f"Set gone: {item['title']}",
-                              f"The linked set \"{bound['set_title']}\" is no longer available at {bound['source']}.",
-                              item_key=item_key)
+            if announce:
+                await notify.send("error", f"Set gone: {item['title']}",
+                                  f"The linked set \"{bound['set_title']}\" is no longer available at {bound['source']}.",
+                                  item_key=item_key)
         return problem("Set no longer available")
     snapshot = bound["snapshot"]
     notified = snapshot.get("_notified", {})
     to_apply: list[Assignment] = []
+    filled: set[str] = set()  # slots that had no poster of the set yet
     changes = []
     max_wait = int(settings.get("wait_max_days") or 0) * 86400
     for slot, kind, season in _alive_slots(item):
@@ -302,7 +340,7 @@ async def check_binding(item_key: str, *, manual: bool = False) -> dict:
             continue
         image = _slot_image(poster_set, row, kind, season)
         previous = snapshot.get(slot)
-        if kind == "movie" and not previous:
+        if kind == "movie" and not previous and not snapshot.get("_waits"):
             # Older versions could store a link after skipping a protected poster in Review.
             if not image:
                 return problem("The linked set has no matching movie poster.")
@@ -313,8 +351,7 @@ async def check_binding(item_key: str, *, manual: bool = False) -> dict:
                 return problem("Set linked without applying a poster. Use Check set to apply it.")
             to_apply.append(Assignment(slot, image))
             continue
-        # Chosen by hand, or removed on purpose. A season marked as pending has no poster of either kind.
-        if row["mode"] == "manual" and not (row["waiting"] and not row["file"]) or row["mode"] == "extern" and row["file"]:
+        if chosen(row) and not (row["waiting"] and not row["file"]):  # pending: there is no poster of either kind
             continue
         if image is None:
             if row["waiting"]:
@@ -322,7 +359,7 @@ async def check_binding(item_key: str, *, manual: bool = False) -> dict:
                 if max_wait and row["waiting_since"] and row["waiting_since"] < db.now() - max_wait:
                     database.update("slots", "id", slot, {"waiting": 0, "wait_given_up": 1})
                     result["gave_up"] += 1
-                    await notify.send("waiting", f"No longer pending: {item['title']}, {season_label(season)}",
+                    await notify.send("waiting", f"No longer pending: {_label(item, season)}",
                                       f"The set still has no poster after {settings.get('wait_max_days')} days. "
                                       "Select one manually.", item_key=item_key)
                 else:
@@ -330,6 +367,7 @@ async def check_binding(item_key: str, *, manual: bool = False) -> dict:
             continue
         if row["waiting"] or not row["file"]:
             to_apply.append(Assignment(slot, image))
+            filled.add(slot)
         elif previous and not image.same_version(previous) and row["set_key"] == poster_set.set_key:
             if settings.get("set_changes") == "apply":
                 to_apply.append(Assignment(slot, image))
@@ -345,9 +383,8 @@ async def check_binding(item_key: str, *, manual: bool = False) -> dict:
             if outcome.ok:
                 snapshot[assignment.slot_id] = assignment.ref.version()
                 result["applied"] += 1
-                if assignment.ref.kind == "season":
-                    await notify.send("season", f"Poster set: {item['title']}, "
-                                                f"{season_label(assignment.ref.season)}",
+                if assignment.ref.kind == "season" or assignment.slot_id in filled and assignment.ref.kind == "movie":
+                    await notify.send("season", f"Poster set: {_label(item, assignment.ref.season)}",
                                       f"The set \"{poster_set.title}\" now has a poster for it.",
                                       image=outcome.image, item_key=item_key)
     if changes:

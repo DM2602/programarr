@@ -10,7 +10,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Iterable
 
-SCHEMA_VERSION = 17
+SCHEMA_VERSION = 18
 IN_CHUNK = 500  # values per IN (...) in query_in; SQLite allows 32766 variables (999 before 3.32)
 
 SCHEMA_V1 = """
@@ -467,6 +467,21 @@ CREATE UNIQUE INDEX IF NOT EXISTS collections_grouped_owner
   WHERE flow_id IS NOT NULL AND group_dimension IS NOT NULL;
 """
 
+SCHEMA_V18 = """
+-- The poster set a franchise is linked to, for its movies in one library. The franchise is TMDB's movie collection,
+-- so the link also holds while Plex has too few of its movies to make a collection.
+CREATE TABLE franchise_sets (
+  library_key TEXT NOT NULL,
+  tmdb_id INTEGER NOT NULL,
+  title TEXT NOT NULL DEFAULT '',
+  source TEXT NOT NULL, set_key TEXT NOT NULL, set_title TEXT, designer TEXT, set_url TEXT,
+  linked_at INTEGER, checked_at INTEGER,
+  items TEXT NOT NULL DEFAULT '[]',  -- JSON: keys of the movies the link has reached; what became of each is the user's
+  state TEXT NOT NULL DEFAULT 'ok', note TEXT,
+  PRIMARY KEY (library_key, tmdb_id)
+);
+"""
+
 
 class Database:
     def __init__(self, path: Path):
@@ -544,6 +559,8 @@ class Database:
                 script += SCHEMA_V16
             if current < 17:
                 script += SCHEMA_V17
+            if current < 18:
+                script += SCHEMA_V18
             # executescript commits on its own, so the whole migration is one script.
             # PRAGMA foreign_keys=OFF must run outside the transaction so DROP TABLE collections
             # during SCHEMA_V17 does not cascade-delete collection_items.

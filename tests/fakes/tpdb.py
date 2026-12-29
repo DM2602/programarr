@@ -67,6 +67,16 @@ class FakeTpdb:
         self.add_poster(item_id, item["title"], uploader, set_id, kind="movie")
         return set_id
 
+    def add_collection_set(self, item_id: str, uploader: str, movies: list[str], own_poster: bool = True) -> str:
+        """A set for a film series: its poster for the collection's page item_id, and those of the movies' pages."""
+        set_id = self._id()
+        self.sets[set_id] = {"title": self.items[item_id]["title"], "uploader": uploader, "posters": []}
+        if own_poster:
+            self.add_poster(item_id, self.items[item_id]["title"], uploader, set_id, kind="collection")
+        for movie in movies:
+            self.add_poster(movie, self.items[movie]["title"], uploader, set_id, kind="movie")
+        return set_id
+
     def image_name(self, poster_id: str) -> str:
         return f"tpdb-{poster_id}"
 

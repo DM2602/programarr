@@ -178,10 +178,13 @@ class FakeMediux:
         movie["movie_sets"].append(raw)
         return raw
 
-    def add_collection_set(self, collection_id: str, name: str, designer: str, movies: list[tuple[str, str, int]]) -> str:
+    def add_collection_set(self, collection_id: str, name: str, designer: str, movies: list[tuple[str, str, int]],
+                           own_poster: bool = False) -> str:
+        """Posters for the movies of a series. own_poster: one for the collection itself as well."""
         collection = self.collections.setdefault(collection_id, {"id": collection_id, "title": name, "movies": {},
                                                                  "collection_sets": []})
-        raw = {**self._set(f"Set #{self.next_id + 1}", designer, 3), "posters": {}}
+        raw = {**self._set(f"Set #{self.next_id + 1}", designer, 3), "posters": {},
+               "collection_poster": self.image(f"{designer}-{collection_id}-own") if own_poster else None}
         for tmdb, title, year in movies:
             collection["movies"][tmdb] = {"id": tmdb, "title": title, "year": year}
             raw["posters"][tmdb] = self.image(f"{designer}-{tmdb}-coll")
@@ -190,6 +193,18 @@ class FakeMediux:
             movie["collection"] = collection_id
         collection["collection_sets"].append(raw)
         return raw["id"]
+
+    def add_to_collection_set(self, set_id: str, tmdb: str, title: str, year: int) -> dict:
+        """The designer adds the poster of another movie."""
+        collection, raw = self._find("collections", set_id)
+        collection["movies"][tmdb] = {"id": tmdb, "title": title, "year": year}
+        raw["posters"][tmdb] = self.image(f"{raw['user_created']['username']}-{tmdb}-coll")
+        raw["date_updated"] = _stamp()
+        return raw["posters"][tmdb]
+
+    def drop_set(self, family: str, set_id: str) -> None:
+        owner, raw = self._find(family, set_id)
+        owner[f"{family[:-1]}_sets"].remove(raw)
 
     def _all_sets(self):
         for show in self.shows.values():
@@ -205,6 +220,8 @@ class FakeMediux:
         yield from raw.get("season_posters") or []
         yield from raw.get("movie_poster") or []
         yield from (raw.get("posters") or {}).values()
+        if raw.get("collection_poster"):
+            yield raw["collection_poster"]
 
     # -- answers in the new API's shapes -------------------------------------
     @staticmethod
@@ -247,8 +264,8 @@ class FakeMediux:
                    "poster": self._image(raw["posters"].get(tmdb)), "backdrop": None}
                   for tmdb, movie in collection["movies"].items()]
         return {"kind": "collectionSet", **self._summary(raw), "group": None, "collection": {
-            "id": int(collection["id"]), "title": collection["title"], "year": 2001, "poster": None, "backdrop": None,
-            "movies": movies}}
+            "id": int(collection["id"]), "title": collection["title"], "year": 2001,
+            "poster": self._image(raw.get("collection_poster")), "backdrop": None, "movies": movies}}
 
     def _find(self, family: str, set_id: str):
         for owner in getattr(self, family).values():
@@ -299,7 +316,9 @@ class FakeMediux:
                         "collection": {"id": int(collection["id"]), "title": collection["title"],
                                        "movies": [{"id": int(t), "title": m["title"], "year": m["year"]}
                                                   for t, m in collection["movies"].items()]} if collection else None}
-            return {"kind": "collection", "id": int(owner["id"]), "title": owner["title"]}
+            return {"kind": "collection", "id": int(owner["id"]), "title": owner["title"],
+                    "movies": [{"id": int(t), "title": m["title"], "year": m["year"], "releaseDate": f"{m['year']}-05-01"}
+                               for t, m in owner["movies"].items()]}
         if len(parts) == 2 and parts[0] in ("show-set", "movie-set", "collection-set"):
             family = {"show-set": "shows", "movie-set": "movies", "collection-set": "collections"}[parts[0]]
             owner, raw = self._find(family, parts[1])

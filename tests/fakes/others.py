@@ -43,9 +43,10 @@ class FakeTmdb:
         }
 
     def add_collection(self, collection_id: int, name: str, parts: list[tuple[int, str, str]],
-                       textless: bool = True) -> None:
-        """A movie collection (series): its movies belong to it; textless posters unless told otherwise."""
-        self.collections[collection_id] = {"name": name, "parts": parts, "textless": textless}
+                       textless: bool = True, english: tuple[str, list[str]] | None = None) -> None:
+        """A movie collection (series): its movies belong to it; textless posters unless told otherwise. english: its
+        name and its movies' titles in English, if they differ."""
+        self.collections[collection_id] = {"name": name, "parts": parts, "textless": textless, "english": english}
         for movie_id, _, _ in parts:
             self.belongs[movie_id] = collection_id
 
@@ -163,13 +164,16 @@ class FakeTmdb:
             return fake._collection_images(collection_id)
 
         @app.get("/3/collection/{collection_id}")
-        async def collection(collection_id: int):
+        async def collection(collection_id: int, language: str = ""):
             entry = fake.collections.get(collection_id)
             if entry is None:
                 return JSONResponse({"status_message": "not found"}, status_code=404)
+            name, titles = entry["name"], [title for _, title, _ in entry["parts"]]
+            if entry["english"] and language.startswith("en"):
+                name, titles = entry["english"]
             parts = [{"id": movie_id, "title": title, "release_date": date, "poster_path": f"/pmovie{movie_id}.jpg"}
-                     for movie_id, title, date in entry["parts"]]
-            return {"id": collection_id, "name": entry["name"], "parts": parts}
+                     for title, (movie_id, _, date) in zip(titles, entry["parts"])]
+            return {"id": collection_id, "name": name, "parts": parts, "poster_path": f"/pcollection{collection_id}.jpg"}
 
         @app.get("/3/{kind}/{tmdb}/images")
         async def images(kind: str, tmdb: str):
