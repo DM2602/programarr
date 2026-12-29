@@ -605,6 +605,49 @@ async def _verify_and_update_smart(plex: Plex, row_id: int, plex_key: str, libra
     return after
 
 
+async def _finalize_recovered(
+    plex: Plex,
+    row_id: int,
+    recovered: dict,
+    library_key: str,
+    title: str,
+    clean_rule: dict,
+    smart_query: str,
+) -> dict:
+    """Bind a recovered Plex smart collection first, then safely reconcile title and filter."""
+    from . import store
+
+    plex_key = str(recovered["ratingKey"])
+    recovered_title = str(recovered.get("title") or "").strip()
+    store.update(row_id, {
+        "plex_key": plex_key,
+        "plex_library": library_key,
+        "title": recovered_title or title,
+        "name_template": recovered_title or title,
+        "pending_create": None,
+        "error": None,
+    })
+    if title != recovered_title and title.casefold() != recovered_title.casefold():
+        conflict = await _find_title_conflict(
+            plex, library_key, title, own_collection_id=row_id, own_plex_key=plex_key
+        )
+        if conflict:
+            store.update(row_id, {"error": conflict})
+            raise SmartConflictError(conflict)
+    if not _content_matches(recovered, library_key, smart_query):
+        await _verify_and_update_smart(plex, row_id, plex_key, library_key, smart_query)
+    if title != recovered_title:
+        await plex.edit_title(library_key, plex_key, title)
+    saved = _bind_recovered(row_id, plex_key, library_key, title, clean_rule, smart_query)
+    event("info", "collections", f"Smart collection recovered in Plex: {title}")
+    return {
+        "collection": saved,
+        "changed": True,
+        "recovered": True,
+        "message": "Recovered smart collection in Plex",
+    }
+
+
 async def create_saved(library_key: str, raw_title: str, raw_rule: dict[str, Any]) -> dict:
     """Explicitly create an owned native Plex smart collection with collision & lost-create protection."""
     from . import store
@@ -634,17 +677,9 @@ async def create_saved(library_key: str, raw_title: str, raw_rule: dict[str, Any
                 pending = {}
             recovered = await recover_pending_create(plex, library_key, pending)
             if recovered is not None:
-                plex_key = str(recovered["ratingKey"])
-                if not _content_matches(recovered, library_key, smart_query):
-                    await _verify_and_update_smart(plex, pending_row["id"], plex_key, library_key, smart_query)
-                saved = _bind_recovered(pending_row["id"], plex_key, library_key, title, clean_rule, smart_query)
-                event("info", "collections", f"Smart collection recovered in Plex: {title}")
-                return {
-                    "collection": saved,
-                    "changed": True,
-                    "recovered": True,
-                    "message": "Recovered smart collection in Plex",
-                }
+                return await _finalize_recovered(
+                    plex, pending_row["id"], recovered, library_key, title, clean_rule, smart_query
+                )
 
         conflict = await _find_title_conflict(plex, library_key, title, own_collection_id=row_id)
         if conflict:
@@ -751,17 +786,9 @@ async def update_saved(collection_id: int, library_key: str, raw_title: str, raw
                 pending = {}
             recovered = await recover_pending_create(plex, library_key, pending)
             if recovered is not None:
-                plex_key = str(recovered["ratingKey"])
-                if not _content_matches(recovered, library_key, smart_query):
-                    await _verify_and_update_smart(plex, collection_id, plex_key, library_key, smart_query)
-                saved = _bind_recovered(collection_id, plex_key, library_key, title, clean_rule, smart_query)
-                event("info", "collections", f"Smart collection recovered in Plex: {title}")
-                return {
-                    "collection": saved,
-                    "changed": True,
-                    "recovered": True,
-                    "message": "Recovered smart collection in Plex",
-                }
+                return await _finalize_recovered(
+                    plex, collection_id, recovered, library_key, title, clean_rule, smart_query
+                )
             conflict = await _find_title_conflict(plex, library_key, title, own_collection_id=collection_id)
             if conflict:
                 raise SmartConflictError(conflict)

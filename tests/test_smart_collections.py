@@ -338,3 +338,116 @@ async def test_visibility_hub_guards_sync_queue_and_dry_run_safety(world, client
     assert client.delete(f"/api/collections/smart/{col_id}").status_code == 200
     assert plex_key in world.plex.collections
     assert db.get().scalar("SELECT COUNT(*) FROM hub_order WHERE entry=?", (f"collection:{col_id}",)) == 0
+
+
+def test_recovery_applies_title_rename_and_rejects_conflicting_rename(world, client):  # noqa: F811
+    m1, _, _, _ = _setup_library(world, client)
+    thriller = _genre_id(client, "Thriller")
+    comedy = _genre_id(client, "Comedy")
+    rule = {
+        "conditions": [{"field": "genre", "op": "is", "value": thriller}],
+        "sort": "added_desc",
+        "limit": 10,
+    }
+    edited_rule = {
+        "conditions": [{"field": "genre", "op": "is", "value": comedy}],
+        "sort": "title_asc",
+        "limit": 5,
+    }
+
+    # Case 1: rename + rule edit during recovery after a lost create response and restart.
+    world.plex.smart_create_mode = "drop_create_response"
+    world.plex.collection_calls.clear()
+    first = client.post("/api/collections/smart", json={"library_key": "1", "title": "Original Smart", "rule": rule})
+    assert first.status_code == 502
+    pending_id = db.get().scalar("SELECT id FROM collections WHERE smart=1 AND title='Original Smart'")
+    assert pending_id is not None
+
+    db.init(db.get().path)
+    world.plex.collection_calls.clear()
+    recovered = client.put(f"/api/collections/smart/{pending_id}", json={
+        "library_key": "1",
+        "title": "Renamed On Recovery",
+        "rule": edited_rule,
+    })
+    assert recovered.status_code == 200, recovered.text
+    data = recovered.json()
+    assert data["recovered"] is True
+    plex_key = data["collection"]["plex_key"]
+    assert data["collection"]["title"] == "Renamed On Recovery"
+    assert world.plex.collections[plex_key]["title"] == "Renamed On Recovery"
+    assert f"title {plex_key}" in world.plex.collection_calls
+    assert f"smart-update {plex_key}" in world.plex.collection_calls
+    assert not [c for c in world.plex.collection_calls if c.startswith("smart-create ")]
+
+    # Subsequent identical save makes zero Plex writes.
+    world.plex.collection_calls.clear()
+    noop = client.put(f"/api/collections/smart/{pending_id}", json={
+        "library_key": "1",
+        "title": "Renamed On Recovery",
+        "rule": edited_rule,
+    })
+    assert noop.status_code == 200 and noop.json()["changed"] is False
+    assert world.plex.collection_calls == []
+
+    # Case 2: conflicting rename during recovery binds under original title and leaves manual collection intact.
+    manual_key = world.plex.add_collection("1", "My Picks", [m1], smart=False)
+    world.plex.smart_create_mode = "drop_create_response"
+    second = client.post("/api/collections/smart", json={"library_key": "1", "title": "Pending Conflict", "rule": rule})
+    assert second.status_code == 502
+    pending_id_2 = db.get().scalar("SELECT id FROM collections WHERE smart=1 AND title='Pending Conflict'")
+    assert pending_id_2 is not None
+
+    db.init(db.get().path)
+    world.plex.collection_calls.clear()
+    conflict_resp = client.put(f"/api/collections/smart/{pending_id_2}", json={
+        "library_key": "1",
+        "title": "My Picks",
+        "rule": rule,
+    })
+    assert conflict_resp.status_code == 409
+    assert world.plex.collections[manual_key]["smart"] is False
+    assert world.plex.collections[manual_key]["items"] == [m1]
+    assert world.plex.collection_calls == []
+    bound = db.get().one("SELECT plex_key, title, pending_create FROM collections WHERE id=?", (pending_id_2,))
+    assert bound["plex_key"] and bound["title"] == "Pending Conflict" and bound["pending_create"] is None
+
+
+async def test_plex_client_smart_collection_round_trip_on_fake(world, client):  # noqa: F811
+    from app.collections import smart
+    from app.plex import TYPE_MOVIE, Plex
+
+    _setup_library(world, client)
+    plex = Plex.from_settings()
+    ident = await plex.identity()
+    supported, note = smart._support_status(ident.get("version"))
+    assert supported, note
+
+    rule_1 = smart.validate_rule({
+        "conditions": [{"field": "unplayed", "op": "is", "value": True}],
+        "sort": "added_desc",
+        "limit": 5,
+    })
+    query_1 = smart.compile_smart_query(rule_1)
+    created = await plex.create_smart_collection("1", TYPE_MOVIE, "Fake Round Trip", query_1)
+    rating_key = str(created["ratingKey"])
+    try:
+        meta_1 = await plex.collection(rating_key)
+        assert meta_1 is not None and smart._content_matches(meta_1, "1", query_1)
+        items_1 = await plex.collection_items(rating_key)
+        assert len(items_1) == 4
+
+        rule_2 = smart.validate_rule({
+            "conditions": [{"field": "unplayed", "op": "is", "value": True}],
+            "sort": "title_asc",
+            "limit": 2,
+        })
+        query_2 = smart.compile_smart_query(rule_2)
+        await plex.update_smart_collection(rating_key, "1", query_2)
+        meta_2 = await plex.collection(rating_key)
+        assert meta_2 is not None and smart._content_matches(meta_2, "1", query_2)
+        items_2 = await plex.collection_items(rating_key)
+        assert len(items_2) == 2
+    finally:
+        await plex.delete_collection(rating_key)
+    assert rating_key not in world.plex.collections

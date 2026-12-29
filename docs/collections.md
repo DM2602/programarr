@@ -60,10 +60,14 @@ enabled movie library.
 - **Not supported yet:** OR/nested rule groups, per-viewer selection and personalization (Task 08),
   show/season/episode smart rules, and additional filter fields.
 
-An optional real-Plex smoke test lives in `tests/test_smart_real_plex.py` and stays skipped unless
-`PROGRAMARR_REAL_PLEX_URL`, `PROGRAMARR_REAL_PLEX_TOKEN`, `PROGRAMARR_REAL_PLEX_SECTION`, and
-`PROGRAMARR_REAL_PLEX_ALLOW_WRITE=1` are explicitly set. It creates a disposable smart collection, verifies it,
-edits its rule in place, and always deletes it in cleanup.
+Optional manual real-Plex check (never run from pytest or the demo):
+
+1. Save a disposable smart collection from **Collections › Smart rules** and confirm Plex shows it as a smart
+   collection.
+2. Mark one matching movie watched in Plex, click **Refresh preview**, and confirm the list updates without running
+   a flow.
+3. Edit the rule in place, verify Plex shows the updated filter, then **Stop managing** or delete the disposable
+   collection.
 
 ## Queue
 
