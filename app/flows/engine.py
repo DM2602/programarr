@@ -282,16 +282,18 @@ async def _read_plex(node_id: str, config: dict, notes: list[str], trace: dict[t
         if media_id:
             copies.setdefault(media_id, []).append(PlexItem(config["library"], row["key"]))
     media_ids = list(copies)
-    if ratings and media_ids:
+    excluded_set = normalize.excluded_ids(media_ids)
+    kept_ids = [media_id for media_id in media_ids if media_id not in excluded_set]
+    if ratings and kept_ids:
         jobs.progress(len(rows), len(rows), "Loading ratings")
         try:
-            await mdblist.refresh_ratings(media_ids)
+            await mdblist.refresh_ratings(kept_ids)
         except mdblist.MdblistError as exc:
             notes.append(f"Ratings: {exc}")
             stats["ratings_error"] = str(exc)
     media = {row["id"]: row for row in database.query_in("SELECT * FROM media_cache WHERE id IN ({marks})", media_ids)}
     # Count source rows, not unique titles. Several editions can resolve to the same media id.
-    failed = sum(media_id not in media for media_id in found)
+    failed = sum(not media_id or media_id not in media for media_id in found)
     if failed:
         reason = f"{failed} title{'s' if failed != 1 else ''} without TMDB details"
         stats["incomplete"] = reason
@@ -300,14 +302,20 @@ async def _read_plex(node_id: str, config: dict, notes: list[str], trace: dict[t
         stats["incomplete"] = "library not found"
     elif lib["baseline_at"] is None:
         stats["incomplete"] = "library has not been synced"
+    excluded = 0
     titles: dict[int, Title] = {}
     for media_id in media_ids:
-        if media_id in media:
-            titles[media_id] = Title(media_id, media[media_id], None, in_plex=True,
-                                     copies=tuple(sorted(copies[media_id])))
-            trace[(media_id, node_id)] = ("out", "")
-    stats.update({"out": {"out": len(titles)}, "entries": {"matched": len(rows) - failed, "uncertain": 0,
-                                                         "failed": failed, "excluded": 0}})
+        if media_id not in media:
+            continue
+        if media_id in excluded_set:
+            excluded += 1
+            trace[(media_id, node_id)] = (None, "Excluded")
+            continue
+        titles[media_id] = Title(media_id, media[media_id], None, in_plex=True,
+                                 copies=tuple(sorted(copies[media_id])))
+        trace[(media_id, node_id)] = ("out", "")
+    stats.update({"out": {"out": len(titles)}, "entries": {"matched": len(titles), "uncertain": 0,
+                                                         "failed": failed, "excluded": excluded}})
     return titles, stats
 
 

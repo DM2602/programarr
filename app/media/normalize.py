@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import difflib
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 
 from .. import cache, db
@@ -78,6 +79,37 @@ def excluded(media_id: int | None, scope: str = "global") -> bool:
         "SELECT 1 FROM media_cache m JOIN arr_exclusions a ON a.state!='remove' AND ("
         "(a.service='radarr' AND m.kind='movie' AND a.external_id=m.tmdb_id) OR "
         "(a.service='sonarr' AND m.kind='show' AND a.external_id=m.tvdb_id)) WHERE m.id=?", (media_id,)))
+
+
+def excluded_ids(media_ids: Iterable[int], scope: str = "global") -> set[int]:
+    """Which of these media ids are excluded (own exclusion, or Radarr/Sonarr import list exclusion)."""
+    ids = [int(media_id) for media_id in dict.fromkeys(media_ids) if media_id]
+    if not ids:
+        return set()
+    database = db.get()
+    found = {
+        row["media_id"]
+        for row in database.query_in(
+            "SELECT media_id FROM exclusions WHERE scope=? AND media_id IN ({marks})",
+            ids, before=[scope],
+        )
+    }
+    if scope != "global":
+        return found
+    remaining = [media_id for media_id in ids if media_id not in found]
+    if not remaining:
+        return found
+    found.update(
+        row["id"]
+        for row in database.query_in(
+            "SELECT m.id FROM media_cache m JOIN arr_exclusions a ON a.state!='remove' AND ("
+            "(a.service='radarr' AND m.kind='movie' AND a.external_id=m.tmdb_id) OR "
+            "(a.service='sonarr' AND m.kind='show' AND a.external_id=m.tvdb_id)) "
+            "WHERE m.id IN ({marks})",
+            remaining,
+        )
+    )
+    return found
 
 
 # -- resolving -------------------------------------------------------------------------------------
