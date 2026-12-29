@@ -515,3 +515,94 @@ async def test_a_library_plex_cannot_list_does_not_stop_the_others(world):
     world.plex.broken[f"GET /library/sections/{shows}/all"] = 500
     with pytest.raises(PlexError):
         await tasks.sync_and_process()
+
+
+async def test_rebind_and_unbind_retire_stale_set_changed_review(world):
+    show, set_a = await setup_show(world, seasons=(1, 2), designer="designer_a", set_seasons=(1, 2))
+    set_b = world.mediux.add_show_set("95396", "Severance", 2022, "designer_b", [1, 2])
+    item = db.get().one("SELECT * FROM items WHERE key=?", (show,))
+    loaded_a = await catalog.load_set("mediux", f"show:{set_a['id']}", item)
+    loaded_b = await catalog.load_set("mediux", f"show:{set_b['id']}", item)
+
+    await binding.bind(show, loaded_a)
+    world.mediux.change_image(set_a["season_posters"][0], "designer_a-95396-s1-v2")
+    assert (await binding.check_binding(show))["changed"] == 1
+    stale_review = reviews.open_items("set_changed")[0]
+    stale_data = stale_review["data"]
+
+    # Rebinding to set B retires the open set_changed review from set A.
+    await binding.bind(show, loaded_b)
+    assert not reviews.open_items("set_changed")
+    b_slot = db.get().one("SELECT * FROM slots WHERE id=?", (f"S:{show}:1",))
+    b_bytes = (world.media / "tv" / "Severance (2022)" / "Season 01" / "Season01.jpg").read_bytes()
+    b_snapshot = binding.get(show)["snapshot"]
+
+    # Even if a stale set A review stays open, accepting it writes nothing and leaves set B intact.
+    reopened = reviews.add(show, "set_changed", "Stale change", data=stale_data)
+    result = await binding.accept_changes(reopened, take=True)
+    assert result["written"] == 0 and result["stale"] is True
+    assert not reviews.open_items("set_changed")
+    assert db.get().one("SELECT * FROM slots WHERE id=?", (f"S:{show}:1",))["image_id"] == b_slot["image_id"]
+    assert (world.media / "tv" / "Severance (2022)" / "Season 01" / "Season01.jpg").read_bytes() == b_bytes
+    assert binding.get(show)["snapshot"] == b_snapshot
+
+    # Accepting an already closed review is also a stale no-op.
+    closed_again = await binding.accept_changes(reopened, take=True)
+    assert closed_again["written"] == 0 and closed_again["stale"] is True
+
+    # Manual choice on one slot retires only that slot from an open set_changed review.
+    world.mediux.change_image(set_b["season_posters"][0], "designer_b-95396-s1-v2")
+    world.mediux.change_image(set_b["season_posters"][1], "designer_b-95396-s2-v2")
+    assert (await binding.check_binding(show))["changed"] == 2
+    from app.posters import sources
+    from app.posters.sources.base import ImageRef
+
+    upload = sources.store_upload(poster_for("manual-s1", "MAN1"))
+    await tasks.apply_image(show, f"S:{show}:1", ImageRef("upload", upload, "season", 1).to_dict())
+    remaining = reviews.open_items("set_changed")
+    assert len(remaining) == 1
+    assert [c["slot"] for c in remaining[0]["data"]["changes"]] == [f"S:{show}:2"]
+
+    # Unbinding resolves the remaining open set_changed review.
+    binding.unbind(show)
+    assert not reviews.open_items("set_changed")
+
+
+async def test_sequential_set_changes_merge_slots_and_clear_notified(world):
+    show, raw = await setup_show(world, seasons=(1, 2), set_seasons=(1, 2))
+    await bind_first_set(show)
+
+    world.mediux.change_image(raw["season_posters"][0], "willtong93-95396-s1-v2")
+    assert (await binding.check_binding(show))["changed"] == 1
+    first = reviews.open_items("set_changed")[0]
+    assert [c["slot"] for c in first["data"]["changes"]] == [f"S:{show}:1"]
+
+    world.mediux.change_image(raw["season_posters"][1], "willtong93-95396-s2-v2")
+    s2_v2 = raw["season_posters"][1]["id"]
+    assert (await binding.check_binding(show))["changed"] == 1
+    merged = reviews.open_items("set_changed")
+    assert len(merged) == 1 and merged[0]["id"] == first["id"]
+    assert [c["slot"] for c in merged[0]["data"]["changes"]] == [f"S:{show}:1", f"S:{show}:2"]
+
+    # A newer update for season 1 replaces season 1's proposal while keeping season 2.
+    world.mediux.change_image(raw["season_posters"][0], "willtong93-95396-s1-v3")
+    s1_v3 = raw["season_posters"][0]["id"]
+    assert (await binding.check_binding(show))["changed"] == 1
+    updated = reviews.open_items("set_changed")[0]
+    by_slot = {c["slot"]: c for c in updated["data"]["changes"]}
+    assert list(by_slot) == [f"S:{show}:1", f"S:{show}:2"]
+    assert by_slot[f"S:{show}:1"]["new"]["image_id"] == s1_v3
+    assert by_slot[f"S:{show}:2"]["new"]["image_id"] == s2_v2
+
+    result = await binding.accept_changes(updated["id"], take=True)
+    assert result["written"] == 2
+    assert not reviews.open_items("set_changed")
+    bound = binding.get(show)
+    assert f"S:{show}:1" not in bound["snapshot"].get("_notified", {})
+    assert f"S:{show}:2" not in bound["snapshot"].get("_notified", {})
+    assert db.get().one("SELECT image_id FROM slots WHERE id=?", (f"S:{show}:1",))["image_id"] == s1_v3
+    assert db.get().one("SELECT image_id FROM slots WHERE id=?", (f"S:{show}:2",))["image_id"] == s2_v2
+
+    # After acceptance, another change on season 1 is detected cleanly.
+    world.mediux.change_image(raw["season_posters"][0], "willtong93-95396-s1-v4")
+    assert (await binding.check_binding(show))["changed"] == 1

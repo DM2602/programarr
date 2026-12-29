@@ -446,6 +446,7 @@ def _slot_decided(item_key: str, slot: str) -> None:
     if slot.split(":")[0] == "S":
         reviews.resolve_for(item_key, ("new_season",), season=int(slot.split(":")[2]), any_season=False)
         db.get().update("slots", "id", slot, {"waiting": 0})
+    binding.retire_slot_changes(item_key, {slot})
 
 
 async def apply_image(item_key: str, slot: str, ref: dict, mode: str = "manual") -> dict:
@@ -515,11 +516,17 @@ async def force_local(item_key: str, slot: str) -> dict:
 
 
 async def remove_file(item_key: str, slot: str) -> dict:
-    return {"message": await apply.remove_file(item_key, slot)}
+    message = await apply.remove_file(item_key, slot)
+    binding.retire_slot_changes(item_key, {slot})
+    return {"message": message}
 
 
 async def restore(history_id: int) -> dict:
     outcomes = await apply.restore(history_id)
+    entry = db.get().one("SELECT item_key FROM history WHERE id=?", (history_id,))
+    written = {o.slot_id for o in outcomes if o.ok}
+    if entry and written:
+        binding.retire_slot_changes(entry["item_key"], written)
     return {"outcomes": [o.public() for o in outcomes]}
 
 
