@@ -277,6 +277,9 @@ async def test_missing_original_warns_and_keeps_recovery_state(titles):
     assert "1 original missing" in result["message"]
     assert result["lost"] == 1 and result["restored"] == 2
     assert store.state(slot_id) and imaging.read_stamp_file(titles.dune_file)["ov"]
+    # Maintenance must not replace the last clean backup with the still-drawn poster.
+    await backup.run()
+    assert backup.find(item(titles.dune), "movie", None).read_bytes() == clean
     original.parent.mkdir(parents=True, exist_ok=True)
     original.write_bytes(clean)
     assert (await engine.remove("1"))["restored"] == 1

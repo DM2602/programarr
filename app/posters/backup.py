@@ -166,8 +166,9 @@ def _plan(item: dict, slot: dict) -> tuple[Path, str, str, Path] | None:
         return None
     kind, _, season = parse_slot_id(slot["id"])
     name = _write_name(item, folder, kind, season)
-    drawn = overlays.in_place(slot["id"])
-    if drawn:
+    # Even a missing original must not let a drawn file replace the last clean backup.
+    drawn = overlays.state(slot["id"])
+    if drawn and drawn["drawn_sha1"] == slot["file_sha1"]:
         return folder, name, drawn["original_sha1"], Path(drawn["original"])
     return folder, name, slot["file_sha1"], path
 
