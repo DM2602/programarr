@@ -6,7 +6,7 @@ import secrets
 import tempfile
 from pathlib import Path
 
-VERSION = "0.1.3"
+VERSION = "0.1.4"
 APP_NAME = "Programarr"
 
 DATA_DIR = Path(os.environ.get("PROGRAMARR_DATA_DIR", "/data")).resolve()
