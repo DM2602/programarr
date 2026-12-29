@@ -178,6 +178,18 @@ async def test_a_cancelled_change_leaves_the_franchise_with_the_set_before(matri
     assert franchise_sets.following() == {world.keys["603"], world.keys["604"]}
 
 
+async def test_a_failed_write_when_applied_again_keeps_the_movie_linked(matrix):
+    world = matrix
+    await link(world)
+    _, raw = world.mediux._find("collections", world.set)
+    del world.mediux.images[raw["posters"]["604"]["id"]]
+    result = await link(world)
+    assert (result["written"], result["failed"]) == (1, 1)
+    assert franchise_sets.following() == set(world.keys.values())
+    assert await franchise_sets.unlink("1", SERIES)  # right away, no set check in between
+    assert all(binding.get(key) is None for key in world.keys.values())
+
+
 async def test_nothing_is_linked_if_nothing_can_be_written(matrix):
     world = matrix
     await upload(world, "603")
@@ -241,6 +253,7 @@ async def test_a_new_movie_tmdb_has_only_just_added_to_the_series(matrix):
     assert (await tasks.sync_and_process())["auto"] == {"applied": 1}
     assert slot(world, "624860")["designer"] == "DIIIVOY"
     assert (await franchise_sets.series(SERIES)).ids()[-1] == "624860"
+    assert world.keys["624860"] in franchise_sets.following()
 
 
 async def test_a_new_movie_the_set_lacks_is_pending(matrix):
@@ -316,6 +329,19 @@ async def test_a_pending_movie_that_plex_adds_again(matrix, in_set):
     assert (await tasks.sync_and_process())["auto"] == {"applied" if in_set else "waiting": 1}
     assert pending(world) == ([] if in_set else ["624860"])
     assert slot(world, "624860")["designer"] == ("neo" if in_set else None) and path.exists()
+
+
+async def test_a_movie_back_from_the_backup_follows_the_set_again(matrix):
+    world = matrix
+    await link(world)
+    path = Path(slot(world, "604")["file"])
+    del world.plex.items[world.keys["604"]]
+    shutil.rmtree(path.parent)
+    arrive(world, "604")
+    assert (await tasks.sync_and_process())["auto"] == {"restored": 1}
+    assert slot(world, "604")["designer"] == "neo" and world.keys["604"] in franchise_sets.following()
+    assert await franchise_sets.unlink("1", SERIES)
+    assert binding.get(world.keys["604"]) is None
 
 
 async def test_posters_from_the_backup_win_when_they_were_chosen(matrix):
@@ -542,6 +568,34 @@ async def test_one_set_is_asked_for_once_per_check(matrix):
     assert world.mediux.requests.count(f"/collection-set/{world.set}") == 1
 
 
+@pytest.mark.parametrize("change", ["other set", "unlink"])
+async def test_a_change_during_a_set_check_wins(matrix, monkeypatch, change):
+    """Set checks run in the background, Apply set and Unlink next to them."""
+    world = matrix
+    arrive(world, "624860")
+    await library.sync()
+    await link(world)
+    world.mediux.add_to_collection_set(world.set, *MATRIX[3])  # what the check is about to find
+    other = world.mediux.add_collection_set(str(SERIES), "The Matrix Collection", "trinity", MATRIX[:2])
+    load_set, done = catalog.load_set, []
+
+    async def slow(*args, **kwargs):
+        poster_set = await load_set(*args, **kwargs)
+        if not done:
+            done.append(await (link(world, other) if change == "other set" else franchise_sets.unlink("1", SERIES)))
+        return poster_set
+
+    monkeypatch.setattr(catalog, "load_set", slow)
+    await binding.check_binding(world.keys["624860"])
+    bound = binding.get(world.keys["624860"])
+    assert slot(world, "624860")["file"] is None
+    if change == "other set":
+        assert bound["designer"] == "trinity" and bound["set_key"] == f"collection:{other}"
+        assert pending(world) == ["624860"] and "m:" not in " ".join(bound["snapshot"])
+    else:
+        assert bound is None and pending(world) == []
+
+
 async def test_a_failed_write_is_tried_again(matrix, monkeypatch):
     world = matrix
     await link(world)
@@ -553,18 +607,22 @@ async def test_a_failed_write_is_tried_again(matrix, monkeypatch):
     assert (await tasks.check_sets())["applied"] == 1 and slot(world, "605")["designer"] == "neo"
 
 
-async def test_a_kept_plex_poster_does_not_end_the_wait_of_a_season(world):
-    """With Plex posters kept as files for shows as well, pending seasons used to leave Pending for good."""
+@pytest.mark.parametrize("kept_first", [False, True])
+async def test_a_kept_plex_poster_does_not_end_the_wait_of_a_season(world, kept_first):
+    """With Plex posters kept as files for shows as well, seasons used to leave Pending for good or never got there."""
     show = world.plex.add_show("Severance", 2022, "95396", "371980", seasons=[1, 2])
     raw = world.mediux.add_show_set("95396", "Severance", 2022, "willtong93", [1])
     await world.enable_libraries()
     await library.sync()
+    settings.set("plex_poster_files", "all")
+    db.get().execute("UPDATE items SET added_at=added_at-7200")
+    if kept_first:
+        assert (await tasks.keep_plex_posters())["kept"] == 3
     item = db.get().one("SELECT * FROM items WHERE key=?", (show,))
     ranked, _ = await catalog.gather_ranked(item)
     assert (await binding.bind(show, ranked[0].set))["waiting"] == [2]
-    settings.set("plex_poster_files", "all")
-    db.get().execute("UPDATE items SET added_at=added_at-7200")
-    assert (await tasks.keep_plex_posters())["kept"] == 1
+    if not kept_first:
+        assert (await tasks.keep_plex_posters())["kept"] == 1
     row = db.get().one("SELECT * FROM slots WHERE id=?", (f"S:{show}:2",))
     assert row["source"] == "plex" and row["waiting"] == 1
     world.mediux.add_season_to_set(raw, 2)
@@ -642,6 +700,22 @@ async def test_sets_from_theposterdb(matrix):
     assert (await tasks.check_sets())["applied"] == 1
     assert world.tpdb.page_requests.count(f"/set/{preferred}") == 1
     assert slot(world, "605")["designer"] == "DIIIVOY" and pending(world) == []
+
+
+async def test_one_set_for_two_franchises(matrix):
+    """On ThePosterDB, a set can have the posters of several series."""
+    world = matrix
+    world.tmdb.add_collection(945, "John Wick Filmreihe", [(245891, "John Wick", "2014-10-22")],
+                              english=("John Wick Collection", ["John Wick"]))
+    wick = world.plex.add_movie("John Wick", 2014, "245891")
+    await library.sync()
+    pages = [world.tpdb.add_item(title, year, "movie") for title, year in (("The Matrix", 1999), ("John Wick", 2014))]
+    both = world.tpdb.add_collection_set(world.tpdb.add_item("The Matrix Collection", None, "collection"), "keanu", pages)
+    assert (await franchise_sets.link("1", SERIES, "tpdb", both))["written"] == 1
+    assert (await franchise_sets.link("1", 945, "tpdb", both))["written"] == 1
+    assert franchise_sets.followers(franchise_sets.get("1", 945)) == [wick]
+    assert await franchise_sets.unlink("1", 945)
+    assert binding.get(wick) is None and binding.get(world.keys["603"])["designer"] == "keanu"
 
 
 async def test_only_a_few_sets_are_read_from_theposterdb(matrix):

@@ -79,7 +79,7 @@ def _mark_waiting(item: dict, poster_set: PosterSet) -> list[int]:
             continue
         if number in have:
             continue
-        if row["mode"] in ("manual", "extern") and row["file"]:
+        if row["file"] and chosen(row):
             continue
         if not row["waiting"]:
             database.update("slots", "id", slot, {"waiting": 1, "waiting_since": db.now(), "wait_checked_at": db.now(),
@@ -388,6 +388,9 @@ async def check_binding(item_key: str, *, manual: bool = False, fresh: bool = Tr
         poster_set = await catalog.load_set(bound["source"], bound["set_key"], item, fresh=fresh)
     except SourceError as exc:
         return problem(str(exc)[:300])
+    current = get(item_key)
+    if not current or (current["source"], current["set_key"]) != (bound["source"], bound["set_key"]):
+        return result  # unlinked or linked to another set while this one was read
     if poster_set is None:
         if bound["state"] != "gone":
             database.update("bindings", "item_key", item_key, {"state": "gone", "note": "Set no longer available",

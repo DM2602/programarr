@@ -476,6 +476,7 @@ CREATE TABLE franchise_sets (
   title TEXT NOT NULL DEFAULT '',
   source TEXT NOT NULL, set_key TEXT NOT NULL, set_title TEXT, designer TEXT, set_url TEXT,
   linked_at INTEGER, checked_at INTEGER,
+  movies TEXT NOT NULL DEFAULT '[]',  -- JSON: TMDB ids of the series' movies
   items TEXT NOT NULL DEFAULT '[]',  -- JSON: keys of the movies the link has reached; what became of each is the user's
   state TEXT NOT NULL DEFAULT 'ok', note TEXT,
   PRIMARY KEY (library_key, tmdb_id)

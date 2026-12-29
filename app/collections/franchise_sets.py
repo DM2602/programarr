@@ -5,8 +5,8 @@ Plex makes a collection of them. The set is for the movies only: the franchise's
 in franchises.py, even if the set has one.
 
 Every movie the link reaches is bound to the set itself (posters/binding.py), so set checks, changed posters and Pending
-work as for any other title. The link keeps note of these movies. What happens to them after that is up to the user: one
-that is unlinked or gets another poster is not taken back.
+work as for any other title. Which movies follow the set is read from there. The link keeps note of those it has reached:
+what happens to them after that is up to the user, one that is unlinked or gets another poster is not taken back.
 """
 from __future__ import annotations
 
@@ -178,7 +178,7 @@ async def in_plex(library_key: str, current: Series) -> dict | None:
 # -- links -------------------------------------------------------------------------------------------
 
 def _row(row: dict | None) -> dict | None:
-    return {**row, "items": db.loads(row["items"], [])} if row else None
+    return {**row, "movies": db.loads(row["movies"], []), "items": db.loads(row["items"], [])} if row else None
 
 
 def get(library_key: str, collection_id: int) -> dict | None:
@@ -202,15 +202,19 @@ def _reached(link: dict, item_key: str) -> None:
         _update(link, {"items": db.dumps(link["items"])})
 
 
-def follows(link: dict, item_key: str) -> bool:
-    """Whether a movie is (still) bound to the franchise's set."""
-    bound = binding.get(item_key)
-    return bool(bound and (bound["source"], bound["set_key"]) == (link["source"], link["set_key"]))
+def followers(link: dict) -> list[str]:
+    """The movies bound to the franchise's set, also if the link has not reached them itself: one that came back from the
+    backup, or one the set was picked for on its own page. The set may belong to other franchises as well."""
+    rows = db.get().query_in(
+        "SELECT i.key FROM bindings b JOIN items i ON i.key=b.item_key WHERE b.source=? AND b.set_key=? "
+        "AND i.type='movie' AND i.library_key=? AND i.tmdb_id IN ({marks})", link["movies"],
+        before=(link["source"], link["set_key"], link["library_key"]))
+    return [row["key"] for row in rows]
 
 
 def following() -> set[str]:
     """Every movie that follows the set of its franchise."""
-    return {key for link in links() for key in link["items"] if follows(link, key)}
+    return {key for link in links() for key in followers(link)}
 
 
 # -- sets --------------------------------------------------------------------------------------------
@@ -364,16 +368,16 @@ async def link(library_key: str, collection_id: int, source: str, set_key: str) 
                 totals["message"] = f"{item['title']}: {result['message']}"
         if totals["failed"] and not reached:  # not one movie follows the set: the franchise stays as it was
             return totals
+        if before and (before["source"], before["set_key"]) != (source, set_key):
+            for key in followers(before):
+                binding.unbind(key)  # the new set did not take it over
         # Only stored now: if the job ends early, the franchise and its other movies still follow the set before.
         now = db.now()
         db.get().upsert("franchise_sets", ("library_key", "tmdb_id"), {
             "library_key": library_key, "tmdb_id": collection_id, "title": current.title, "source": source,
             "set_key": set_key, "set_title": poster_set.title, "designer": poster_set.designer,
-            "set_url": poster_set.url, "linked_at": now, "checked_at": now, "items": db.dumps(reached), "state": "ok",
-            "note": None})
-        for key in before["items"] if before else []:  # movies the new set did not take over
-            if (before["source"], before["set_key"]) != (source, set_key) and follows(before, key):
-                binding.unbind(key)
+            "set_url": poster_set.url, "linked_at": now, "checked_at": now, "movies": db.dumps(current.ids()),
+            "items": db.dumps(reached), "state": "ok", "note": None})
         event("info", "set", f"{current.title}: linked to set \"{poster_set.title}\" by {poster_set.designer} "
                              f"({source}), {totals['written']} poster(s) set, {totals['waiting']} pending")
         return totals
@@ -385,10 +389,9 @@ async def unlink(library_key: str, collection_id: int) -> bool:
         found = get(library_key, collection_id)
         if found is None:
             return False
+        for key in followers(found):
+            binding.unbind(key)
         db.get().execute("DELETE FROM franchise_sets WHERE library_key=? AND tmdb_id=?", (library_key, collection_id))
-        for key in found["items"]:
-            if follows(found, key):
-                binding.unbind(key)
         event("info", "set", f"{found['title']}: unlinked from set")
         return True
 
@@ -415,6 +418,8 @@ async def new_movie(item: dict) -> str | None:
         found = get(item["library_key"], collection_id)
         if found is None or _has_poster(item["key"]):
             return None
+        if str(item["tmdb_id"]) not in found["movies"]:
+            _update(found, {"movies": db.dumps([*found["movies"], str(item["tmdb_id"])])})
         try:
             current = await series(collection_id, item["tmdb_id"])
             _english_title(item, current)
@@ -493,8 +498,8 @@ async def check(library_key: str, collection_id: int, fresh: bool = True) -> dic
             result["failed"] += done["failed"]
             message = message or done["message"]
         _update(found, {"set_title": poster_set.title, "designer": poster_set.designer or found["designer"],
-                        "set_url": poster_set.url or found["set_url"], "title": current.title, "state": "ok",
-                        "note": message, "checked_at": db.now()})
+                        "set_url": poster_set.url or found["set_url"], "title": current.title,
+                        "movies": db.dumps(current.ids()), "state": "ok", "note": message, "checked_at": db.now()})
     return {**result, "message": message} if message else result
 
 
@@ -503,7 +508,7 @@ async def check_now(library_key: str, collection_id: int) -> dict:
     found = get(library_key, collection_id)
     if found is None:
         raise SourceError("Not linked to a set")
-    keys = [key for key in found["items"] if follows(found, key)]
+    keys = followers(found)
     library.scan_files(set(keys))
     totals = {"checked": 1, "applied": 0, "changed": 0, "waiting": 0, "failed": 0}
     message = None

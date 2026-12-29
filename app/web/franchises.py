@@ -199,7 +199,7 @@ async def franchise_keep(franchise_id: int):
 
 
 # -- the movies and their poster set ----------------------------------------------------------------
-def _movie_view(movie: franchise_sets.Movie, item: dict | None, slot: dict | None, link: dict | None) -> dict:
+def _movie_view(movie: franchise_sets.Movie, item: dict | None, slot: dict | None, linked: set[str]) -> dict:
     if item is None or slot is None:
         return {"tmdb_id": movie.tmdb_id, "title": movie.title, "year": movie.year, "date": movie.date,
                 "thumb": tmdb.poster_url(movie.poster)}
@@ -213,7 +213,7 @@ def _movie_view(movie: franchise_sets.Movie, item: dict | None, slot: dict | Non
         "thumb": views.slot_thumb(slot["id"], slot["file_sha1"]),
         "has_file": bool(slot["file"]),
         "origin": ", ".join(filter(None, (source, slot["designer"]))) or None,
-        "linked": bool(link and franchise_sets.follows(link, item["key"])),
+        "linked": item["key"] in linked,
         "pending": bool(slot["waiting"]),
     }
 
@@ -221,6 +221,7 @@ def _movie_view(movie: franchise_sets.Movie, item: dict | None, slot: dict | Non
 async def _series_view(library_key: str, collection_id: int, member: str | None = None) -> dict:
     current = await franchise_sets.series(collection_id, member)
     link = franchise_sets.get(library_key, collection_id)
+    linked = set(franchise_sets.followers(link)) if link else set()
     items: dict[str, list[dict]] = {}
     for item in franchise_sets.owned(library_key, current):
         items.setdefault(str(item["tmdb_id"]), []).append(item)
@@ -238,7 +239,7 @@ async def _series_view(library_key: str, collection_id: int, member: str | None 
         "count": len(keys),
         "franchise_id": row["id"] if row else None,
         "image": _image(row, franchises.state(row)) if row else tmdb.poster_url(current.poster),
-        "movies": [_movie_view(movie, item, slots.get(item["key"]) if item else None, link)
+        "movies": [_movie_view(movie, item, slots.get(item["key"]) if item else None, linked)
                    for movie in current.movies for item in items.get(str(movie.tmdb_id)) or [None]],
         "binding": views.link_view({**link, "bound_at": link["linked_at"]}) if link else None,
         "links": links,
