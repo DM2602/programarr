@@ -280,8 +280,9 @@ async def update_collection(collection_id: int, body: CollectionUpdate):
         try:
             await sync.apply_visibility(collection_id)
         except PlexError as exc:
-            store.update(collection_id, rollback)
             status = 501 if exc.status == 501 else 502
+            if status == 501:
+                store.update(collection_id, rollback)
             detail = (
                 f"Plex does not support Home or Recommended controls for this collection: {exc}"
                 if status == 501

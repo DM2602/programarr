@@ -41,6 +41,14 @@ function preferredGenreValue(genres: Schemas["SmartOption"][]): string {
   return genres.find((g) => g.label.toLowerCase() === "thriller")?.value ?? genres[0]?.value ?? "Thriller";
 }
 
+function defaultConditions(genres: Schemas["SmartOption"][]): Condition[] {
+  return [
+    { field: "unplayed", op: "is", value: true, amount: null, unit: null },
+    { field: "genre", op: "is", value: preferredGenreValue(genres), amount: null, unit: null },
+    { field: "added_at", op: "in_last", value: null, amount: 30, unit: "d" },
+  ];
+}
+
 function cloneConditions(conditions: Condition[]): Condition[] {
   return conditions.map((cond) => ({
     field: cond.field,
@@ -81,7 +89,9 @@ export function SmartPreview({ editId = null }: { editId?: number | null }) {
   const abortRef = useRef<AbortController | null>(null);
 
   const selectedLibrary = library || opts?.selected_library || "";
-  const genres = opts?.genres ?? [];
+  const genresMatchLibrary = Boolean(opts && opts.selected_library === selectedLibrary);
+  const activeGenres = genresMatchLibrary ? (opts?.genres ?? null) : null;
+  const genres = activeGenres ?? [];
   const units = opts?.units ?? [
     { value: "d", label: "days" },
     { value: "w", label: "weeks" },
@@ -125,22 +135,29 @@ export function SmartPreview({ editId = null }: { editId?: number | null }) {
   }, [editingId, savedCollections]);
 
   // Resolve genre conditions to the active library's Plex filter keys (preferring Thriller on initial load).
+  // Keep saved genres intact when editing even if they are not listed in the current library's options.
   useEffect(() => {
-    if (!genres.length) return;
+    if (!activeGenres?.length) return;
     setConditions((prev) => {
       let changed = false;
       const next = prev.map((cond) => {
         if (cond.field !== "genre" || typeof cond.value !== "string") return cond;
-        if (genres.some((g) => g.value === cond.value)) return cond;
-        const byLabel = genres.find((g) => g.label.toLowerCase() === String(cond.value).toLowerCase());
-        const target = byLabel?.value ?? preferredGenreValue(genres);
+        if (activeGenres.some((g) => g.value === cond.value)) return cond;
+        const byLabel = activeGenres.find((g) => g.label.toLowerCase() === String(cond.value).toLowerCase());
+        if (byLabel) {
+          if (byLabel.value === cond.value) return cond;
+          changed = true;
+          return { ...cond, value: byLabel.value };
+        }
+        if (editingId !== null) return cond;
+        const target = preferredGenreValue(activeGenres);
         if (target === cond.value) return cond;
         changed = true;
         return { ...cond, value: target };
       });
       return changed ? next : prev;
     });
-  }, [genres]);
+  }, [activeGenres, editingId]);
 
   const invalidatePreview = () => {
     requestSeqRef.current += 1;
@@ -198,7 +215,7 @@ export function SmartPreview({ editId = null }: { editId?: number | null }) {
     loadedEditRef.current = null;
     setEditingId(null);
     setTitle("");
-    setConditions(DEFAULT_CONDITIONS);
+    setConditions(defaultConditions(genres));
     setSort("added_desc");
     setLimitText("25");
     invalidatePreview();
@@ -581,24 +598,28 @@ export function SmartPreview({ editId = null }: { editId?: number | null }) {
                     <option value="is">is</option>
                     <option value="is_not">is not</option>
                   </select>
-                  {genres.length > 0 ? (
-                    <select
-                      aria-label={`Rule ${index + 1} genre`}
-                      value={
-                        typeof cond.value === "string" && genres.some((g) => g.value === cond.value)
-                          ? cond.value
-                          : preferredGenreValue(genres)
-                      }
-                      onChange={(event) => updateCondition(index, { ...cond, value: event.target.value })}
-                      className="min-w-0 flex-1 rounded-md border border-gray-600 bg-gray-800 px-3 py-2 text-sm text-gray-100 focus:border-indigo-500 focus:outline-none"
-                    >
-                      {genres.map((genre) => (
-                        <option key={genre.value} value={genre.value}>
-                          {genre.label}
-                        </option>
-                      ))}
-                    </select>
-                  ) : (
+                  {genres.length > 0 ? (() => {
+                    const currentGenre = typeof cond.value === "string" ? cond.value : "";
+                    const hasCurrentGenre = genres.some((g) => g.value === currentGenre);
+                    const selectGenres =
+                      currentGenre && !hasCurrentGenre
+                        ? [{ value: currentGenre, label: currentGenre }, ...genres]
+                        : genres;
+                    return (
+                      <select
+                        aria-label={`Rule ${index + 1} genre`}
+                        value={currentGenre || preferredGenreValue(genres)}
+                        onChange={(event) => updateCondition(index, { ...cond, value: event.target.value })}
+                        className="min-w-0 flex-1 rounded-md border border-gray-600 bg-gray-800 px-3 py-2 text-sm text-gray-100 focus:border-indigo-500 focus:outline-none"
+                      >
+                        {selectGenres.map((genre) => (
+                          <option key={genre.value} value={genre.value}>
+                            {genre.label}
+                          </option>
+                        ))}
+                      </select>
+                    );
+                  })() : (
                     <input
                       type="text"
                       aria-label={`Rule ${index + 1} genre`}

@@ -666,9 +666,25 @@ async def delete(collection_id: int, keep_in_plex: bool = False) -> bool:
         collection = store.get(collection_id)
         if collection is None:
             return False
-        if collection["plex_key"] and not keep_in_plex:
+        plex_key = collection["plex_key"]
+        plex = None
+        if not plex_key and not keep_in_plex and collection.get("pending_create"):
+            plex = Plex.from_settings()
+            if collection.get("smart"):
+                from . import smart
+
+                try:
+                    pending = json.loads(collection["pending_create"] or "{}")
+                except ValueError:
+                    pending = {}
+                recovered = await smart.recover_pending_create(plex, collection["library_key"], pending)
+                if recovered is not None:
+                    plex_key = str(recovered["ratingKey"])
+            else:
+                plex_key = await recover_pending_create(plex, collection["library_key"], collection)
+        if plex_key and not keep_in_plex:
             try:
-                await Plex.from_settings().delete_collection(collection["plex_key"])
+                await (plex or Plex.from_settings()).delete_collection(plex_key)
             except PlexError as exc:
                 if exc.status != 404:
                     raise

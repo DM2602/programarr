@@ -649,3 +649,321 @@ def test_partial_write_and_plex_drift_reconcile_on_save(world, client, monkeypat
     assert drift_fix.json()["changed"] is True
     assert f"smart-update {plex_key}" in world.plex.collection_calls
     assert smart._content_matches(world.plex.collections[plex_key], "1", query_1)
+
+
+async def test_visibility_rollback_only_on_501(world, client, monkeypatch):  # noqa: F811
+    import pytest
+
+    from app.collections import home
+    from app.plex import Plex, PlexError
+
+    _setup_library(world, client)
+    thriller = _genre_id(client, "Thriller")
+    rule = {
+        "conditions": [{"field": "genre", "op": "is", "value": thriller}],
+        "sort": "added_desc",
+        "limit": 10,
+    }
+    created = client.post("/api/collections/smart", json={"library_key": "1", "title": "Vis Rollback", "rule": rule})
+    assert created.status_code == 200
+    col_id = created.json()["collection"]["id"]
+
+    # Temporary 500 keeps saved DB flags so scheduled retry can send them later.
+    async def fail_500(self, *args, **kwargs):
+        raise PlexError("temporary error", status=500)
+
+    monkeypatch.setattr(Plex, "set_visibility", fail_500)
+    res_500 = client.put(f"/api/collections/{col_id}", json={"show_home": True, "show_recommended": True})
+    assert res_500.status_code == 502
+    row = db.get().one("SELECT show_home, show_recommended, visibility_applied FROM collections WHERE id=?", (col_id,))
+    assert row["show_home"] == 1 and row["show_recommended"] == 1 and row["visibility_applied"] is None
+
+    with pytest.raises(PlexError):
+        await home.set_visibility("1", f"collection:{col_id}", False, True, True)
+    row_after_home_500 = db.get().one("SELECT show_home, show_shared FROM collections WHERE id=?", (col_id,))
+    assert row_after_home_500["show_home"] == 1 and row_after_home_500["show_shared"] == 1
+
+    # 501 rolls back saved DB flags on both routes.
+    async def fail_501(self, *args, **kwargs):
+        raise PlexError("not supported", status=501)
+
+    monkeypatch.setattr(Plex, "set_visibility", fail_501)
+    res_501 = client.put(f"/api/collections/{col_id}", json={"show_home": False, "show_shared": False})
+    assert res_501.status_code == 501
+    row_after_501 = db.get().one("SELECT show_home, show_shared FROM collections WHERE id=?", (col_id,))
+    assert row_after_501["show_home"] == 1 and row_after_501["show_shared"] == 1
+
+    with pytest.raises(PlexError):
+        await home.set_visibility("1", f"collection:{col_id}", False, False, False)
+    row_after_home_501 = db.get().one("SELECT show_home, show_shared FROM collections WHERE id=?", (col_id,))
+    assert row_after_home_501["show_home"] == 1 and row_after_home_501["show_shared"] == 1
+
+
+def test_content_matches_detects_extra_filters_and_or_groups(world, client):  # noqa: F811
+    from app.collections import smart
+
+    _setup_library(world, client)
+    thriller = _genre_id(client, "Thriller")
+    rule = {
+        "conditions": [
+            {"field": "unplayed", "op": "is", "value": True},
+            {"field": "genre", "op": "is", "value": thriller},
+        ],
+        "sort": "added_desc",
+        "limit": 10,
+    }
+    created = client.post("/api/collections/smart", json={"library_key": "1", "title": "Strict Filter", "rule": rule})
+    assert created.status_code == 200
+    col_id = created.json()["collection"]["id"]
+    plex_key = created.json()["collection"]["plex_key"]
+    expected_query = created.json()["collection"]["smart_query"]
+
+    # Known technical keys are ignored.
+    base_content = world.plex.collections[plex_key]["content"]
+    assert smart._content_matches(
+        {**world.plex.collections[plex_key], "content": f"{base_content}&includeGuids=1"},
+        "1",
+        expected_query,
+    )
+
+    # Extra unknown filter (resolution=4k) is treated as a mismatch and reconciled on save.
+    world.plex.collections[plex_key]["content"] = f"{base_content}&resolution=4k"
+    assert not smart._content_matches(world.plex.collections[plex_key], "1", expected_query)
+    world.plex.collection_calls.clear()
+    fix_extra = client.put(f"/api/collections/smart/{col_id}", json={
+        "library_key": "1",
+        "title": "Strict Filter",
+        "rule": rule,
+    })
+    assert fix_extra.status_code == 200 and fix_extra.json()["changed"] is True
+    assert f"smart-update {plex_key}" in world.plex.collection_calls
+
+    # OR-group operators (push/or/pop) are treated as a mismatch and reconciled on save.
+    or_query = f"type=1&push=1&unwatched=1&or=1&genre={thriller}&pop=1&sort=addedAt%3Adesc&limit=10"
+    world.plex.collections[plex_key]["content"] = (
+        f"server://fake-machine/com.plexapp.plugins.library/library/sections/1/all?{or_query}"
+    )
+    assert not smart._content_matches(world.plex.collections[plex_key], "1", expected_query)
+    world.plex.collection_calls.clear()
+    fix_or = client.put(f"/api/collections/smart/{col_id}", json={
+        "library_key": "1",
+        "title": "Strict Filter",
+        "rule": rule,
+    })
+    assert fix_or.status_code == 200 and fix_or.json()["changed"] is True
+    assert f"smart-update {plex_key}" in world.plex.collection_calls
+
+
+def test_deferred_setting_failures_do_not_block_save_or_other_settings(world, client, monkeypatch):  # noqa: F811
+    from app.plex import Plex, PlexError
+    from tests.fakes.images import poster_for
+
+    _setup_library(world, client)
+    thriller = _genre_id(client, "Thriller")
+    rule = {
+        "conditions": [{"field": "genre", "op": "is", "value": thriller}],
+        "sort": "added_desc",
+        "limit": 10,
+    }
+
+    def create_pending_with_settings(title: str, label: str) -> int:
+        orig_create = Plex.create_smart_collection
+
+        async def fail_create(self, *args, **kwargs):
+            raise PlexError("temporary outage", status=503)
+
+        monkeypatch.setattr(Plex, "create_smart_collection", fail_create)
+        res = client.post("/api/collections/smart", json={"library_key": "1", "title": title, "rule": rule})
+        assert res.status_code == 502
+        monkeypatch.setattr(Plex, "create_smart_collection", orig_create)
+        row_id = db.get().scalar("SELECT id FROM collections WHERE smart=1 AND title=?", (title,))
+        assert client.put(f"/api/collections/{row_id}", json={"show_home": True}).status_code == 200
+        upload = client.post(
+            "/api/upload",
+            files={"file": ("smart.png", poster_for(label, "Smart"), "image/png")},
+        )
+        assert upload.status_code == 200
+        job = run(client, "POST", f"/api/collections/{row_id}/poster", json={"token": upload.json()["token"]})
+        assert job["status"] == "done"
+        return row_id
+
+    # Case 1: 501 on visibility resets flags, still uploads poster, and returns 200 with created collection.
+    row_501 = create_pending_with_settings("No Home Controls", "no-home-501")
+    world.plex.smart_hub_supported = False
+    saved_501 = client.put(f"/api/collections/smart/{row_501}", json={
+        "library_key": "1",
+        "title": "No Home Controls",
+        "rule": rule,
+    })
+    world.plex.smart_hub_supported = True
+    assert saved_501.status_code == 200, saved_501.text
+    col_501 = saved_501.json()["collection"]
+    assert col_501["plex_key"]
+    assert col_501["error"]
+    db_501 = db.get().one("SELECT show_home, poster_applied FROM collections WHERE id=?", (row_501,))
+    assert db_501["show_home"] == 0
+    assert db_501["poster_applied"] == col_501["plex_key"]
+    # Subsequent identical save succeeds and clears error instead of looping on 501.
+    retry_501 = client.put(f"/api/collections/smart/{row_501}", json={
+        "library_key": "1",
+        "title": "No Home Controls",
+        "rule": rule,
+    })
+    assert retry_501.status_code == 200
+    assert db.get().scalar("SELECT error FROM collections WHERE id=?", (row_501,)) is None
+
+    # Case 2: 502 on poster upload still returns 200 with the created collection and records error.
+    row_poster_err = create_pending_with_settings("Poster Fails", "poster-fails-502")
+    orig_upload = Plex.upload_poster
+
+    async def fail_upload(self, *args, **kwargs):
+        raise PlexError("upload failed", status=502)
+
+    monkeypatch.setattr(Plex, "upload_poster", fail_upload)
+    saved_err = client.put(f"/api/collections/smart/{row_poster_err}", json={
+        "library_key": "1",
+        "title": "Poster Fails",
+        "rule": rule,
+    })
+    monkeypatch.setattr(Plex, "upload_poster", orig_upload)
+    assert saved_err.status_code == 200, saved_err.text
+    assert saved_err.json()["collection"]["plex_key"]
+    assert "poster" in (saved_err.json()["collection"]["error"] or "").lower()
+    assert "settings could not be applied" in saved_err.json()["message"].lower()
+
+
+def test_cleanup_failure_reported_honestly(world, client, monkeypatch):  # noqa: F811
+    from app.plex import Plex, PlexError
+
+    _setup_library(world, client)
+    thriller = _genre_id(client, "Thriller")
+    rule = {
+        "conditions": [{"field": "genre", "op": "is", "value": thriller}],
+        "sort": "added_desc",
+        "limit": 10,
+    }
+
+    async def fail_delete(self, *args, **kwargs):
+        raise PlexError("delete refused", status=500)
+
+    monkeypatch.setattr(Plex, "delete_collection", fail_delete)
+
+    world.plex.smart_create_mode = "static_fallback"
+    res_static = client.post("/api/collections/smart", json={"library_key": "1", "title": "Sticky Static", "rule": rule})
+    assert res_static.status_code == 501
+    detail_static = res_static.json()["detail"].lower()
+    assert "failed" in detail_static and "was removed" not in detail_static
+    assert world.plex.find_collection("Sticky Static") is not None
+
+    world.plex.smart_create_mode = "content_mismatch"
+    res_mismatch = client.post(
+        "/api/collections/smart", json={"library_key": "1", "title": "Sticky Mismatch", "rule": rule}
+    )
+    assert res_mismatch.status_code == 502
+    detail_mismatch = res_mismatch.json()["detail"].lower()
+    assert "failed" in detail_mismatch and "was removed" not in detail_mismatch
+    assert world.plex.find_collection("Sticky Mismatch") is not None
+
+
+def test_saved_preview_random_single_page_and_clamp_out_of_range(world, client):  # noqa: F811
+    added = []
+    for idx in range(21):
+        key = world.plex.add_movie(f"Unwatched Film {idx:02d}", 2024, str(6000 + idx))
+        world.plex.set_genres(key, "Thriller")
+        added.append(key)
+    libs = client.post("/api/libraries/refresh").json()["libraries"]
+    client.post("/api/libraries", json={"enabled": [lib["key"] for lib in libs]})
+    assert run(client, "POST", "/api/setup/finish")["status"] == "done"
+
+    # Random sort returns a single page and rejects page > 1.
+    random_rule = {
+        "conditions": [{"field": "unplayed", "op": "is", "value": True}],
+        "sort": "random",
+        "limit": None,
+    }
+    rand_created = client.post("/api/collections/smart", json={
+        "library_key": "1",
+        "title": "Random Unwatched",
+        "rule": random_rule,
+    })
+    assert rand_created.status_code == 200
+    rand_id = rand_created.json()["collection"]["id"]
+    rand_p1 = client.get(f"/api/collections/smart/{rand_id}/preview?page=1&page_size=20")
+    assert rand_p1.status_code == 200
+    assert rand_p1.json()["pages"] == 1
+    assert client.get(f"/api/collections/smart/{rand_id}/preview?page=2&page_size=20").status_code == 400
+
+    # Non-random preview clamps page when matches shrink below the requested page.
+    ordered_rule = {
+        "conditions": [{"field": "unplayed", "op": "is", "value": True}],
+        "sort": "title_asc",
+        "limit": None,
+    }
+    ord_created = client.post("/api/collections/smart", json={
+        "library_key": "1",
+        "title": "Ordered Unwatched",
+        "rule": ordered_rule,
+    })
+    assert ord_created.status_code == 200
+    ord_id = ord_created.json()["collection"]["id"]
+    assert client.get(f"/api/collections/smart/{ord_id}/preview?page=2&page_size=20").json()["pages"] == 2
+    world.plex.set_movie(added[-1], viewCount=1)
+    clamped = client.get(f"/api/collections/smart/{ord_id}/preview?page=2&page_size=20")
+    assert clamped.status_code == 200
+    assert clamped.json()["total"] == 20
+    assert clamped.json()["page"] == 1
+    assert clamped.json()["pages"] == 1
+    assert len(clamped.json()["items"]) == 20
+
+
+def test_recreate_deleted_smart_collection_and_delete_pending_recovery(world, client):  # noqa: F811
+    from tests.fakes.images import poster_for
+
+    _setup_library(world, client)
+    thriller = _genre_id(client, "Thriller")
+    rule = {
+        "conditions": [{"field": "genre", "op": "is", "value": thriller}],
+        "sort": "added_desc",
+        "limit": 10,
+    }
+
+    # Recreate a smart collection that was deleted in Plex, restoring visibility & poster.
+    created = client.post("/api/collections/smart", json={"library_key": "1", "title": "Gone In Plex", "rule": rule})
+    assert created.status_code == 200
+    col_id = created.json()["collection"]["id"]
+    old_key = created.json()["collection"]["plex_key"]
+    assert client.put(f"/api/collections/{col_id}", json={"show_recommended": True, "show_home": True}).status_code == 200
+    upload = client.post("/api/upload", files={"file": ("smart.png", poster_for("recreate", "Smart"), "image/png")})
+    assert upload.status_code == 200
+    assert run(client, "POST", f"/api/collections/{col_id}/poster", json={"token": upload.json()["token"]})["status"] == "done"
+
+    world.plex.collections.pop(old_key)
+    world.plex.hub_order["1"] = [i for i in world.plex.hub_order["1"] if i != f"custom.collection.1.{old_key}"]
+    recreated = client.put(f"/api/collections/smart/{col_id}", json={
+        "library_key": "1",
+        "title": "Gone In Plex",
+        "rule": rule,
+    })
+    assert recreated.status_code == 200, recreated.text
+    assert recreated.json()["changed"] is True
+    new_key = recreated.json()["collection"]["plex_key"]
+    assert new_key and new_key != old_key
+    assert world.plex.hub_flags("1", "Gone In Plex") == (True, True, False)
+    assert len(world.plex.collections[new_key]["uploads"]) == 1
+
+    # Delete in Plex on a pending smart row recovers and removes the orphaned Plex collection.
+    world.plex.smart_create_mode = "drop_create_response"
+    lost = client.post("/api/collections/smart", json={"library_key": "1", "title": "Orphan Pending", "rule": rule})
+    assert lost.status_code == 502
+    pending_id = db.get().scalar("SELECT id FROM collections WHERE smart=1 AND title='Orphan Pending'")
+    assert pending_id is not None
+    assert world.plex.find_collection("Orphan Pending") is not None
+
+    deleted = client.delete(f"/api/collections/{pending_id}?keep=false")
+    assert deleted.status_code == 200, deleted.text
+    assert world.plex.find_collection("Orphan Pending") is None
+    assert db.get().scalar("SELECT COUNT(*) FROM collections WHERE id=?", (pending_id,)) == 0
+
+    world.plex.smart_create_mode = "ok"
+    after = client.post("/api/collections/smart", json={"library_key": "1", "title": "Orphan Pending", "rule": rule})
+    assert after.status_code == 200, after.text

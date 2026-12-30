@@ -1,6 +1,6 @@
 import { ArrowPathIcon, PhotoIcon } from "@heroicons/react/24/outline";
 import { useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { api, errorText, unwrap, type Schemas } from "../../api/client";
 import { useRunJob } from "../../api/jobs";
@@ -273,6 +273,11 @@ function Titles({ collection }: { collection: CollectionDetail }) {
 function SmartMatches({ collection }: { collection: CollectionDetail }) {
   const [page, setPage] = useState(1);
   const { data, isPending, isFetching, error, refetch } = useSmartCollectionPreview(collection.id, page, !!collection.plex_key);
+  useEffect(() => {
+    if (data && page > data.pages) {
+      setPage(data.pages);
+    }
+  }, [data, page]);
   if (!collection.plex_key) {
     return <Empty title="Not created in Plex yet">Open Edit rule to retry creating this smart collection in Plex.</Empty>;
   }
