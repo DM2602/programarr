@@ -40,9 +40,14 @@ class FakeArr:
         return [row["external"] for row in self.exclusions]
 
     def add_movie(self, tmdb: int, title: str, slug: str, has_file: bool = True, monitored: bool = True,
-                  tags: list[int] = (), digital: str | None = None, physical: str | None = None) -> None:
+                  tags: list[int] = (), digital: str | None = None, physical: str | None = None,
+                  status: str = "released", root_folder: str = "/data/movies", quality_profile: int = 1,
+                  imdb: str | None = None) -> None:
         row = {"id": len(self.titles) + 1, "tmdbId": tmdb, "title": title, "titleSlug": slug, "hasFile": has_file,
-               "monitored": monitored, "tags": list(tags), "qualityProfileId": 1}
+               "monitored": monitored, "tags": list(tags), "qualityProfileId": quality_profile,
+               "status": status, "rootFolderPath": root_folder}
+        if imdb:
+            row["imdbId"] = imdb
         if digital:
             row["digitalRelease"] = f"{digital}T00:00:00Z"
         if physical:
@@ -62,10 +67,23 @@ class FakeArr:
         self.episodes.append(row)
 
     def add_series(self, tvdb: int, title: str, slug: str, episodes: int = 10, files: int = 10,
-                   seasons: list[dict] = (), tags: list[int] = ()) -> None:
-        self.titles.append({"id": len(self.titles) + 1, "tvdbId": tvdb, "title": title, "titleSlug": slug,
-                            "monitored": True, "statistics": {"episodeCount": episodes, "episodeFileCount": files},
-                            "seasons": list(seasons), "tags": list(tags), "qualityProfileId": 1})
+                   seasons: list[dict] = (), tags: list[int] = (), status: str = "continuing",
+                   ended: bool | None = None, monitored: bool = True, series_type: str = "standard",
+                   root_folder: str = "/data/tv", quality_profile: int = 1, tmdb: int | None = None,
+                   imdb: str | None = None, total_episodes: int | None = None) -> None:
+        statistics: dict = {"episodeCount": episodes, "episodeFileCount": files}
+        if total_episodes is not None:
+            statistics["totalEpisodeCount"] = total_episodes
+        row = {"id": len(self.titles) + 1, "tvdbId": tvdb, "title": title, "titleSlug": slug,
+               "monitored": monitored, "statistics": statistics, "seasons": list(seasons), "tags": list(tags),
+               "qualityProfileId": quality_profile, "status": status,
+               "ended": (status.lower() == "ended") if ended is None else ended,
+               "seriesType": series_type, "rootFolderPath": root_folder}
+        if tmdb is not None:
+            row["tmdbId"] = tmdb
+        if imdb:
+            row["imdbId"] = imdb
+        self.titles.append(row)
 
     def know(self, external: int, title: str, year: int, tmdb: int | None = None, imdb: str | None = None) -> None:
         """A title the service's metadata lookup finds; for Sonarr also by TMDB or IMDb ID, as TVDB links them."""
@@ -99,14 +117,20 @@ class FakeArr:
 
         @app.get("/api/v3/qualityprofile")
         async def profiles():
+            if fake.down:
+                return JSONResponse({"message": "Unavailable"}, status_code=503)
             return fake.profiles
 
         @app.get("/api/v3/rootfolder")
         async def root_folders():
+            if fake.down:
+                return JSONResponse({"message": "Unavailable"}, status_code=503)
             return fake.root_folders
 
         @app.get("/api/v3/tag")
         async def tags():
+            if fake.down:
+                return JSONResponse({"message": "Unavailable"}, status_code=503)
             return fake.tags
 
         @app.post("/api/v3/tag")
@@ -198,6 +222,8 @@ class FakeArr:
         if self.service == "radarr":
             @app.get("/api/v3/movie")
             async def movies(request: Request):
+                if fake.down:
+                    return JSONResponse({"message": "Unavailable"}, status_code=503)
                 return matching(request)
 
             @app.get("/api/v3/movie/lookup/tmdb")
@@ -218,6 +244,8 @@ class FakeArr:
         else:
             @app.get("/api/v3/series")
             async def series(request: Request):
+                if fake.down:
+                    return JSONResponse({"message": "Unavailable"}, status_code=503)
                 return matching(request)
 
             @app.get("/api/v3/series/lookup")

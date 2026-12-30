@@ -34,6 +34,7 @@ const AUTO_OUTCOMES: Record<string, string> = {
   review: "Added to Review",
   bound: "Already linked",
   missing: "Title not found",
+  waiting: "Pending, checked again with every set check",
   error: "Sources not reachable, see Review",
 };
 
@@ -54,6 +55,12 @@ export function jobMessage(job: Job): string {
       if (waiting) text += `, ${plural(waiting, "season", "seasons")} pending`;
       const bad = r.outcomes?.find((outcome) => !outcome.ok);
       return bad ? `${text}: ${bad.message}` : text;
+    }
+    case "franchise_bind": {
+      let text = `${plural(r.written ?? 0, "poster", "posters")} set`;
+      if (r.failed) text += `, ${r.failed} failed`;
+      if (typeof r.waiting === "number" && r.waiting) text += `, ${plural(r.waiting, "movie", "movies")} pending`;
+      return r.message ? `${text}: ${r.message}` : text;
     }
     case "sync": {
       if (r.items === null || r.items === undefined) return "Sync done";
@@ -142,7 +149,7 @@ export async function waitForJob(id: number, onProgress?: (job: Job) => void): P
 }
 
 // Picker data is expensive to load (online sources) and settings forms keep their own edits.
-const KEEP = new Set(["sets", "plex-images", "online-images", "settings", "auth", "franchise-backgrounds", "franchise-layout"]);
+const KEEP = new Set(["sets", "franchise-sets", "plex-images", "online-images", "settings", "auth", "franchise-backgrounds", "franchise-layout"]);
 
 /** Start an action; for jobs, show progress in a toast, then refresh what is on screen. */
 export function useRunJob() {

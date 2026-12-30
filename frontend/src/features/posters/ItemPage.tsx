@@ -1,5 +1,5 @@
 import { CheckBadgeIcon, FilmIcon, Squares2X2Icon, TvIcon } from "@heroicons/react/20/solid";
-import { ArrowPathIcon, ArrowTopRightOnSquareIcon } from "@heroicons/react/24/outline";
+import { ArrowPathIcon } from "@heroicons/react/24/outline";
 import { useEffect, useState } from "react";
 import { siRadarr, siSonarr } from "simple-icons";
 import { Link, useLocation, useNavigate, useParams } from "react-router";
@@ -10,9 +10,11 @@ import { BrandIcon } from "../../components/BrandIcon";
 import { Button, ButtonLink, ExternalButton, buttonClass } from "../../components/Button";
 import { useDialogs } from "../../components/Dialogs";
 import { Badge, Card, Empty, Loading, Notice, Section, type Tone } from "../../components/ui";
-import { dateOnly, localDay, safeHttpUrl, seasonLabel, timeAgo } from "../../lib/format";
+import { dateOnly, localDay, longDay, safeHttpUrl, seasonLabel } from "../../lib/format";
 import { useTitle } from "../../lib/useTitle";
+import { ItemFranchise } from "./FranchiseMovies";
 import { HistoryList } from "./HistoryList";
+import { LinkedSet } from "./LinkedSet";
 import { Picker } from "./Picker";
 import { ShowStatus } from "./ShowStatus";
 
@@ -101,20 +103,16 @@ function SlotCard({ detail, slot, onPick }: { detail: Detail; slot: Slot; onPick
 
 type Missing = Schemas["MissingSeason"];
 
-function airDate(date: string): string {
-  return new Date(`${date}T00:00:00`).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
-}
-
 /** A season TMDB or Sonarr knows that Plex does not have yet: greyed out, no poster to set. */
 function MissingSeasonCard({ season }: { season: Missing }) {
-  const today = localDay(); // airDate() reads the date in the browser's time zone too
+  const today = localDay(); // longDay() reads the date in the browser's time zone too
   const upcoming = !season.air_date || season.air_date > today;
   const facts = [season.episodes ? `${season.episodes} ${season.episodes === 1 ? "episode" : "episodes"}` : null, season.air_date && !upcoming ? season.air_date.slice(0, 4) : null]
     .filter(Boolean)
     .join(", ");
   const state = upcoming
     ? season.air_date
-      ? `Airs ${airDate(season.air_date)}`
+      ? `Airs ${longDay(season.air_date)}`
       : "Not aired yet"
     : season.sonarr === "monitored"
       ? "Monitored in Sonarr"
@@ -142,46 +140,21 @@ function SetCard({ detail, onPick }: { detail: Detail; onPick: () => void }) {
   const key = detail.item.key;
   const binding = detail.binding;
   const unlink = async () => {
-    const ok = await confirm({ title: "Unlink the set?", body: "Files are kept. New seasons are no longer set automatically.", confirm: "Unlink", danger: true });
+    const body = detail.item.type === "show" ? "Files are kept. New seasons are no longer set automatically." : "The file is kept.";
+    const ok = await confirm({ title: "Unlink the set?", body, confirm: "Unlink", danger: true });
     if (ok) await run(() => unwrap(api.POST("/api/items/{key}/unbind", { params: { path: { key } } })), "Unlinking…");
   };
 
   if (binding) {
-    const state =
-      binding.state === "gone" ? (
-        <span className="font-semibold text-red-300">The set is no longer available.</span>
-      ) : detail.complete ? (
-        "Show complete, the set is no longer checked."
-      ) : (
-        `Checked ${timeAgo(binding.checked_at)}.`
-      );
     return (
       <Card className={`set-card p-4 ${binding.state === "gone" ? "border-red-500/60" : ""}`}>
-        <p className="text-xs font-semibold text-gray-400">Linked set</p>
-        <h2 className="mt-1 font-bold text-gray-100" data-testid="linked-set">
-          {binding.set_title}
-        </h2>
-        <p className="mt-1 text-sm text-gray-300">
-          {binding.designer}, {binding.source_label}
-        </p>
-        <p className="mt-1 text-sm text-gray-400">{state}</p>
-        {binding.note && binding.state !== "gone" && <p className="mt-1 text-sm text-amber-300">{binding.note}</p>}
-        <div className="mt-4 flex flex-wrap gap-2">
-          <Button size="sm" variant="primary" onClick={onPick}>
-            Change set
-          </Button>
-          <Button size="sm" onClick={() => run(() => unwrap(api.POST("/api/items/{key}/check", { params: { path: { key } } })), "Checking set…")}>
-            Check set
-          </Button>
-          {binding.set_url && (
-            <ExternalButton href={binding.set_url} icon={<ArrowTopRightOnSquareIcon className="h-4 w-4" />}>
-              {binding.source_label}
-            </ExternalButton>
-          )}
-          <Button size="sm" variant="ghost" onClick={unlink}>
-            Unlink
-          </Button>
-        </div>
+        <LinkedSet
+          binding={binding}
+          done={detail.complete ? "Show complete, the set is no longer checked." : undefined}
+          onPick={onPick}
+          onCheck={() => run(() => unwrap(api.POST("/api/items/{key}/check", { params: { path: { key } } })), "Checking set…")}
+          onUnlink={unlink}
+        />
       </Card>
     );
   }
@@ -424,6 +397,7 @@ export function ItemPage() {
               )}
             </div>
           </Section>
+          {data.item.type === "movie" && <ItemFranchise itemKey={key} collection={data.item.collection_name} />}
           <Section title="History" id="item-history">
             {data.history.length ? <HistoryList rows={data.history} /> : <p className="text-sm text-gray-400">No changes yet.</p>}
           </Section>

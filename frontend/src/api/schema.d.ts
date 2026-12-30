@@ -708,7 +708,7 @@ export interface paths {
         put?: never;
         /**
          * Dismiss Pending
-         * @description A pending season stops waiting for its set.
+         * @description A pending season or movie stops waiting for its set.
          */
         post: operations["dismiss_pending_api_items__key__slots_dismiss_post"];
         delete?: never;
@@ -862,7 +862,7 @@ export interface paths {
         };
         /**
          * Pending List
-         * @description Seasons waiting for their set to get a poster, and those dismissed.
+         * @description Seasons and movies waiting for their set to get a poster, and those dismissed.
          */
         get: operations["pending_list_api_pending_get"];
         put?: never;
@@ -1733,6 +1733,74 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/collections/smart": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Smart Collections
+         * @description Owned native Plex smart collections.
+         */
+        get: operations["smart_collections_api_collections_smart_get"];
+        put?: never;
+        /**
+         * Create Smart Collection
+         * @description Explicitly save a validated smart rule as an owned native Plex smart collection.
+         */
+        post: operations["create_smart_collection_api_collections_smart_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/collections/smart/{collection_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Update Smart Collection
+         * @description Edit an owned native Plex smart collection in place.
+         */
+        put: operations["update_smart_collection_api_collections_smart__collection_id__put"];
+        post?: never;
+        /**
+         * Stop Managing Smart Collection
+         * @description Stop managing an owned smart collection while keeping it intact in Plex.
+         */
+        delete: operations["stop_managing_smart_collection_api_collections_smart__collection_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/collections/smart/{collection_id}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Smart Collection Preview
+         * @description Read live membership directly from Plex for an owned native smart collection.
+         */
+        get: operations["smart_collection_preview_api_collections_smart__collection_id__preview_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/collections/{collection_id}": {
         parameters: {
             query?: never;
@@ -2023,6 +2091,134 @@ export interface paths {
          * @description Leave the poster Plex shows.
          */
         post: operations["franchise_keep_api_franchises__franchise_id__keep_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/items/{key}/franchise": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Item Franchise
+         * @description The film series a movie belongs to, None if it stands alone.
+         */
+        get: operations["item_franchise_api_items__key__franchise_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/franchises/{franchise_id}/movies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Franchise Movies */
+        get: operations["franchise_movies_api_franchises__franchise_id__movies_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/libraries/{library_key}/franchises/{tmdb_id}/sets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Franchise Set List */
+        get: operations["franchise_set_list_api_libraries__library_key__franchises__tmdb_id__sets_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/libraries/{library_key}/franchises/{tmdb_id}/sets/full": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Franchise Set Full
+         * @description Read the movies of a ThePosterDB set (the collection's page only shows one poster of it).
+         */
+        post: operations["franchise_set_full_api_libraries__library_key__franchises__tmdb_id__sets_full_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/libraries/{library_key}/franchises/{tmdb_id}/bind": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Franchise Bind
+         * @description Write the set's posters for all movies of the series in the library. Movies that arrive later follow the set.
+         */
+        post: operations["franchise_bind_api_libraries__library_key__franchises__tmdb_id__bind_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/libraries/{library_key}/franchises/{tmdb_id}/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Franchise Check */
+        post: operations["franchise_check_api_libraries__library_key__franchises__tmdb_id__check_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/libraries/{library_key}/franchises/{tmdb_id}/unbind": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Franchise Unbind */
+        post: operations["franchise_unbind_api_libraries__library_key__franchises__tmdb_id__unbind_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2772,6 +2968,23 @@ export interface components {
             group_name: string | null;
             /** Group Note */
             group_note: string | null;
+            /**
+             * Smart
+             * @default false
+             */
+            smart: boolean;
+            smart_rule: components["schemas"]["SmartRuleBody"] | null;
+            /** Smart Query */
+            smart_query: string | null;
+            /** Smart Summary */
+            smart_summary: string | null;
+            /** Play State */
+            play_state: ("server" | "viewer") | null;
+            /**
+             * Pending Create
+             * @default false
+             */
+            pending_create: boolean;
         };
         /** CollectionCounts */
         CollectionCounts: {
@@ -2843,6 +3056,23 @@ export interface components {
             group_name: string | null;
             /** Group Note */
             group_note: string | null;
+            /**
+             * Smart
+             * @default false
+             */
+            smart: boolean;
+            smart_rule: components["schemas"]["SmartRuleBody"] | null;
+            /** Smart Query */
+            smart_query: string | null;
+            /** Smart Summary */
+            smart_summary: string | null;
+            /** Play State */
+            play_state: ("server" | "viewer") | null;
+            /**
+             * Pending Create
+             * @default false
+             */
+            pending_create: boolean;
             /** Titles */
             titles: components["schemas"]["CollectionTitle"][];
         };
@@ -3726,6 +3956,10 @@ export interface components {
             image: string;
             /** Applied At */
             applied_at: number | null;
+            /** Designer */
+            designer: string | null;
+            /** Source Label */
+            source_label: string | null;
         };
         /** FranchiseCounts */
         FranchiseCounts: {
@@ -3775,6 +4009,10 @@ export interface components {
             image: string;
             /** Applied At */
             applied_at: number | null;
+            /** Designer */
+            designer: string | null;
+            /** Source Label */
+            source_label: string | null;
             /** Label */
             label: string;
             /** Auto Title */
@@ -3815,6 +4053,96 @@ export interface components {
             fitted: boolean;
             /** Overflow */
             overflow: boolean;
+        };
+        /** FranchiseLookup */
+        FranchiseLookup: {
+            franchise: components["schemas"]["FranchiseMovies"] | null;
+            /** Error */
+            error: string | null;
+        };
+        /**
+         * FranchiseMovie
+         * @description A movie of the series, in the library or not.
+         */
+        FranchiseMovie: {
+            /** Tmdb Id */
+            tmdb_id: number;
+            /** Title */
+            title: string;
+            /** Year */
+            year: number | null;
+            /** Date */
+            date: string | null;
+            /** Item Key */
+            item_key: string | null;
+            /** Thumb */
+            thumb: string | null;
+            /**
+             * Has File
+             * @default false
+             */
+            has_file: boolean;
+            /** Origin */
+            origin: string | null;
+            /**
+             * Linked
+             * @default false
+             */
+            linked: boolean;
+            /**
+             * Pending
+             * @default false
+             */
+            pending: boolean;
+        };
+        /**
+         * FranchiseMovies
+         * @description A film series in one library: its movies and the poster set they follow.
+         */
+        FranchiseMovies: {
+            /** Library Key */
+            library_key: string;
+            /** Library */
+            library: string;
+            /** Tmdb Id */
+            tmdb_id: number;
+            /** Title */
+            title: string;
+            /** Count */
+            count: number;
+            /** Franchise Id */
+            franchise_id: number | null;
+            /** Image */
+            image: string | null;
+            /** Movies */
+            movies: components["schemas"]["FranchiseMovie"][];
+            binding: components["schemas"]["BindingView"] | null;
+            /**
+             * Links
+             * @default []
+             */
+            links: components["schemas"]["Link"][];
+        };
+        /**
+         * FranchiseSets
+         * @description Sets for a franchise. covers and missing of a set are TMDB ids of movies in the library.
+         */
+        FranchiseSets: {
+            /** Sets */
+            sets: components["schemas"]["SetView"][];
+            /** Errors */
+            errors: {
+                [key: string]: string;
+            };
+            /** Tpdb Url */
+            tpdb_url: string | null;
+            /**
+             * Missing
+             * @default {}
+             */
+            missing: {
+                [key: string]: string;
+            };
         };
         /** FranchisesPage */
         FranchisesPage: {
@@ -4149,6 +4477,8 @@ export interface components {
              * @default false
              */
             local: boolean;
+            /** Tmdb Id */
+            tmdb_id: number | null;
         };
         /** Images */
         Images: {
@@ -5833,6 +6163,11 @@ export interface components {
             /** Gone */
             gone: boolean;
         };
+        /** SmartCollectionsPage */
+        SmartCollectionsPage: {
+            /** Collections */
+            collections: components["schemas"]["CollectionBrief"][];
+        };
         /** SmartOption */
         SmartOption: {
             /** Value */
@@ -5903,6 +6238,8 @@ export interface components {
             page_size: number;
             /** Items */
             items: components["schemas"]["SmartPreviewItem"][];
+            /** Play State */
+            play_state: ("server" | "viewer") | null;
             /** Unsupported */
             unsupported: string[];
         };
@@ -5957,10 +6294,47 @@ export interface components {
             server: string | null;
             /** Account */
             account: string | null;
+            /**
+             * Smart Supported
+             * @default true
+             */
+            smart_supported: boolean;
+            /** Support Note */
+            support_note: string | null;
+            /**
+             * Viewer Supported
+             * @default true
+             */
+            viewer_supported: boolean;
+            /** Viewer Note */
+            viewer_note: string | null;
             /** Unsupported */
             unsupported: string[];
             /** Error */
             error: string | null;
+        };
+        /** SmartSaveRequest */
+        SmartSaveRequest: {
+            /** Library Key */
+            library_key: string;
+            /** Title */
+            title: string;
+            rule: components["schemas"]["SmartRuleBody"];
+            /** Play State */
+            play_state?: ("server" | "viewer") | null;
+        };
+        /** SmartSaveResponse */
+        SmartSaveResponse: {
+            collection: components["schemas"]["CollectionBrief"];
+            /** Changed */
+            changed: boolean;
+            /**
+             * Recovered
+             * @default false
+             */
+            recovered: boolean;
+            /** Message */
+            message: string;
         };
         /** SourceField */
         SourceField: {
@@ -9165,6 +9539,159 @@ export interface operations {
             };
         };
     };
+    smart_collections_api_collections_smart_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SmartCollectionsPage"];
+                };
+            };
+        };
+    };
+    create_smart_collection_api_collections_smart_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SmartSaveRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SmartSaveResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_smart_collection_api_collections_smart__collection_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                collection_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SmartSaveRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SmartSaveResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    stop_managing_smart_collection_api_collections_smart__collection_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                collection_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Ok"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    smart_collection_preview_api_collections_smart__collection_id__preview_get: {
+        parameters: {
+            query?: {
+                page?: number;
+                page_size?: number;
+            };
+            header?: never;
+            path: {
+                collection_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SmartPreviewResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     collection_api_collections__collection_id__get: {
         parameters: {
             query?: never;
@@ -9659,6 +10186,238 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["FranchiseDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    item_franchise_api_items__key__franchise_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FranchiseLookup"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    franchise_movies_api_franchises__franchise_id__movies_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                franchise_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FranchiseLookup"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    franchise_set_list_api_libraries__library_key__franchises__tmdb_id__sets_get: {
+        parameters: {
+            query?: {
+                fresh?: boolean;
+            };
+            header?: never;
+            path: {
+                library_key: string;
+                tmdb_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FranchiseSets"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    franchise_set_full_api_libraries__library_key__franchises__tmdb_id__sets_full_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                library_key: string;
+                tmdb_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TokenBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SetView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    franchise_bind_api_libraries__library_key__franchises__tmdb_id__bind_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                library_key: string;
+                tmdb_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TokenBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobStarted"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    franchise_check_api_libraries__library_key__franchises__tmdb_id__check_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                library_key: string;
+                tmdb_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobStarted"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    franchise_unbind_api_libraries__library_key__franchises__tmdb_id__unbind_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                library_key: string;
+                tmdb_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Ok"];
                 };
             };
             /** @description Validation Error */

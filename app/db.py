@@ -10,7 +10,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Iterable
 
-SCHEMA_VERSION = 17
+SCHEMA_VERSION = 21
 IN_CHUNK = 500  # values per IN (...) in query_in; SQLite allows 32766 variables (999 before 3.32)
 
 SCHEMA_V1 = """
@@ -467,6 +467,46 @@ CREATE UNIQUE INDEX IF NOT EXISTS collections_grouped_owner
   WHERE flow_id IS NOT NULL AND group_dimension IS NOT NULL;
 """
 
+SCHEMA_V18 = """
+-- The poster set a franchise is linked to, for its movies in one library. The franchise is TMDB's movie collection,
+-- so the link also holds while Plex has too few of its movies to make a collection.
+CREATE TABLE franchise_sets (
+  library_key TEXT NOT NULL,
+  tmdb_id INTEGER NOT NULL,
+  title TEXT NOT NULL DEFAULT '',
+  source TEXT NOT NULL, set_key TEXT NOT NULL, set_title TEXT, designer TEXT, set_url TEXT,
+  linked_at INTEGER, checked_at INTEGER,
+  movies TEXT NOT NULL DEFAULT '[]',  -- JSON: TMDB ids of the series' movies
+  items TEXT NOT NULL DEFAULT '[]',  -- JSON: keys of the movies the link has reached; what became of each is the user's
+  state TEXT NOT NULL DEFAULT 'ok', note TEXT,
+  PRIMARY KEY (library_key, tmdb_id)
+);
+"""
+
+SCHEMA_V19 = """
+-- Composite indexes for hot lookups: last history action per slot, open reviews per item,
+-- and active-item external ID lookups (including MULTI-INDEX OR for webhook and Plex copy matching).
+CREATE INDEX IF NOT EXISTS history_slot_id ON history(slot_id, id);
+CREATE INDEX IF NOT EXISTS reviews_item_status ON reviews(item_key, status);
+CREATE INDEX IF NOT EXISTS items_tmdb ON items(gone, type, tmdb_id);
+CREATE INDEX IF NOT EXISTS items_tvdb ON items(gone, type, tvdb_id);
+CREATE INDEX IF NOT EXISTS items_imdb ON items(gone, type, imdb_id);
+"""
+
+SCHEMA_V20 = """
+-- Owned native Plex smart collections (Task 07): stored in collections alongside flow collections
+-- so Home/Recommended placement, schedules, posters and bulk-cleanup protection work uniformly.
+ALTER TABLE collections ADD COLUMN smart INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE collections ADD COLUMN smart_rule TEXT;
+ALTER TABLE collections ADD COLUMN smart_query TEXT;
+"""
+
+SCHEMA_V21 = """
+-- Whose play state the rule of a smart collection uses in Plex: 'server' (the server account, as before)
+-- or 'viewer' (whoever opens it). Separate from where the collection is shown.
+ALTER TABLE collections ADD COLUMN play_state TEXT NOT NULL DEFAULT 'server';
+"""
+
 
 class Database:
     def __init__(self, path: Path):
@@ -544,6 +584,14 @@ class Database:
                 script += SCHEMA_V16
             if current < 17:
                 script += SCHEMA_V17
+            if current < 18:
+                script += SCHEMA_V18
+            if current < 19:
+                script += SCHEMA_V19
+            if current < 20:
+                script += SCHEMA_V20
+            if current < 21:
+                script += SCHEMA_V21
             # executescript commits on its own, so the whole migration is one script.
             # PRAGMA foreign_keys=OFF must run outside the transaction so DROP TABLE collections
             # during SCHEMA_V17 does not cascade-delete collection_items.

@@ -5,7 +5,7 @@ import { Button } from "./Button";
 type Option = { value: string; label: ReactNode };
 
 /** A row of buttons for a few exclusive choices. */
-export function Segmented({ label, value, onChange, options }: { label: string; value: string; onChange: (value: string) => void; options: Option[] }) {
+export function Segmented({ label, value, onChange, options }: { label: string; value: string; onChange: (value: string) => void; options: (Option & { disabled?: boolean })[] }) {
   return (
     <div role="group" aria-label={label} className="inline-flex w-fit rounded-md shadow-sm ring-1 ring-gray-600">
       {options.map((option, index) => {
@@ -15,8 +15,9 @@ export function Segmented({ label, value, onChange, options }: { label: string; 
             key={option.value}
             type="button"
             aria-pressed={active}
+            disabled={option.disabled}
             onClick={() => onChange(option.value)}
-            className={`px-3 py-2 text-sm font-medium transition ${index === 0 ? "rounded-l-md" : ""} ${
+            className={`px-3 py-2 text-sm font-medium transition disabled:cursor-not-allowed disabled:opacity-50 ${index === 0 ? "rounded-l-md" : ""} ${
               index === options.length - 1 ? "rounded-r-md" : "border-r border-gray-600"
             } ${active ? "bg-indigo-600 text-white" : "bg-gray-800 text-gray-300 hover:bg-gray-700 hover:text-white"}`}
           >

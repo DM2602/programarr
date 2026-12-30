@@ -420,7 +420,7 @@ export function AutomationSection({ view }: { view: View }) {
         <PollRow form={form} />
         <NumberField form={form} name="folder_check_hours" label="Check all folders every" hint="Hours, 0 = off. Reads the disks." min={0} max={720} />
         <NumberField form={form} name="set_check_hours" label="Check linked sets every" hint="Hours" min={1} max={720} />
-        <NumberField form={form} name="wait_max_days" label="Keep seasons pending for" hint="Days, 0 = no limit" min={0} max={3650} />
+        <NumberField form={form} name="wait_max_days" label="Keep pending for" hint="Days, 0 = no limit" min={0} max={3650} />
         <SelectRow
           form={form}
           name="set_changes"

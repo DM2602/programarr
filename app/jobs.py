@@ -267,6 +267,7 @@ def progress(done: int | None = None, total: int | None = None, message: str | N
         values["total"] = total
     if message is not None:
         values["message"] = message[:300]
-    db.get().update("jobs", "id", job_id, values)
+    if values:
+        db.get().update("jobs", "id", job_id, values)
     if job_id in runner.cancel_requested:
         raise Cancelled()

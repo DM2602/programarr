@@ -343,6 +343,7 @@ class ImageView(Model):
     source: str
     selected: bool = False
     local: bool = False
+    tmdb_id: int | None = None  # the movie a poster in a franchise's set is for
 
 
 class SetView(Model):
@@ -1357,6 +1358,7 @@ Overview.model_rebuild()
 
 # -- collections -------------------------------------------------------------------
 CollectionState = Literal["in_plex", "queued", "missing"]
+PlayState = Literal["server", "viewer"]  # whose: always the server account's or that of whoever opens a collection
 
 
 class CollectionCounts(Model):
@@ -1404,6 +1406,12 @@ class CollectionBrief(Model):
     group_dimension: str | None = None
     group_name: str | None = None
     group_note: str | None = None
+    smart: bool = False
+    smart_rule: SmartRuleBody | None = None
+    smart_query: str | None = None
+    smart_summary: str | None = None
+    play_state: PlayState | None = None  # as saved, of smart collections only
+    pending_create: bool = False
 
 
 class CollectionsPage(Model):
@@ -1641,8 +1649,31 @@ class SmartRuleOptions(Model):
     units: list[SmartOption]
     server: str | None = None
     account: str | None = None
+    smart_supported: bool = True
+    support_note: str | None = None
+    viewer_supported: bool = True  # False: this Plex is too old for the play state of the viewer
+    viewer_note: str | None = None
     unsupported: list[str]
     error: str | None = None
+
+
+class SmartSaveRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    library_key: StrictStr
+    title: StrictStr
+    rule: SmartRuleBody
+    play_state: PlayState | None = None  # None: as saved before, the server account's for a new collection
+
+
+class SmartSaveResponse(Model):
+    collection: CollectionBrief
+    changed: bool
+    recovered: bool = False
+    message: str
+
+
+class SmartCollectionsPage(Model):
+    collections: list[CollectionBrief]
 
 
 class SmartPreviewItem(Model):
@@ -1670,6 +1701,7 @@ class SmartPreviewResponse(Model):
     pages: int
     page_size: int
     items: list[SmartPreviewItem]
+    play_state: PlayState | None = None  # what Plex uses for a saved collection now; None = not known or not saved
     unsupported: list[str]
 
 
@@ -1688,6 +1720,8 @@ class FranchiseBrief(Model):
     error: str | None = None
     image: str  # the poster from here, or the one Plex shows (state plex)
     applied_at: int | None = None
+    designer: str | None = None  # of the set linked for its movies
+    source_label: str | None = None
 
 
 class FranchiseCounts(Model):
@@ -1742,6 +1776,47 @@ class FranchiseBackgrounds(Model):
     groups: list[FranchiseBackgroundGroup]
     proposal: str | None = None  # token of the proposed background
     error: str | None = None
+
+
+class FranchiseMovie(Model):
+    """A movie of the series, in the library or not."""
+    tmdb_id: int
+    title: str
+    year: int | None = None
+    date: str | None = None  # release
+    item_key: str | None = None  # None: not in the library
+    thumb: str | None = None
+    has_file: bool = False
+    origin: str | None = None  # where the poster comes from
+    linked: bool = False  # follows the franchise's set
+    pending: bool = False
+
+
+class FranchiseMovies(Model):
+    """A film series in one library: its movies and the poster set they follow."""
+    library_key: str
+    library: str
+    tmdb_id: int
+    title: str
+    count: int  # movies in the library
+    franchise_id: int | None = None  # the collection Plex made of it
+    image: str | None = None
+    movies: list[FranchiseMovie]
+    binding: BindingView | None = None
+    links: list[Link] = []
+
+
+class FranchiseLookup(Model):
+    franchise: FranchiseMovies | None = None
+    error: str | None = None
+
+
+class FranchiseSets(Model):
+    """Sets for a franchise. covers and missing of a set are TMDB ids of movies in the library."""
+    sets: list[SetView]
+    errors: dict[str, str]
+    tpdb_url: str | None = None
+    missing: dict[str, str] = {}  # how to turn on MediUX or ThePosterDB, while one is off
 
 
 class FranchiseApply(Body):

@@ -1,6 +1,6 @@
 [project]
 name = "programarr"
-version = "0.1.3"
+version = "0.1.4"
 description = "Posters, content flows, collections and the Plex home screen in one self-hosted app"
 license = "GPL-3.0-only"
 requires-python = ">=3.12"
@@ -10,4 +10,18 @@ asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 testpaths = ["tests"]
 # The app refuses large images itself (app/imaging.py), as it does outside the tests.
-filterwarnings = ["ignore::DeprecationWarning", "ignore::PIL.Image.DecompressionBombWarning"]
+filterwarnings = [
+  "ignore:The opentelemetry\\._logs module is deprecated:DeprecationWarning:fastapi\\.telemetry",
+  "ignore:Using `httpx` with `starlette\\.testclient` is deprecated:Warning:fastapi\\.testclient",
+  "ignore::PIL.Image.DecompressionBombWarning",
+]
+
+[tool.ruff]
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E9", "F"]
+
+[tool.ruff.lint.per-file-ignores]
+# Test modules import shared pytest fixtures from test_web and reuse the names as parameters.
+"tests/**" = ["F811"]

@@ -99,6 +99,9 @@ async def _run_output(collection_id: int, titles: list[Title], arr_titles: dict[
                       sort_title: str = "") -> Outcome:
     outcome = Outcome()
     collection = store.get(collection_id)
+    if collection is not None and collection.get("smart"):
+        outcome.notes.append("Smart collections are managed by Plex rules, not flow membership")
+        return outcome
     lib = store.library(collection["library_key"]) if collection else None
     if collection is None or lib is None:
         for title in titles:
@@ -326,6 +329,8 @@ async def _grouped_title_conflict(plex: Plex, lib_key: str, title: str, own_key:
 
 async def _push(collection_id: int) -> dict:
     collection = store.get(collection_id)
+    if collection is not None and collection.get("smart"):
+        return {"ok": False, "smart": True}
     lib = store.library(collection["library_key"]) if collection else None
     if collection is None or lib is None or collection["membership_library"] != lib["key"]:
         return {"ok": False}
@@ -529,19 +534,22 @@ async def process_queue() -> dict:
     now = db.now()
     result = {"arrived": 0, "expired": 0}
     gone = database.query(
-        "SELECT ci.collection_id, ci.media_id FROM collection_items ci LEFT JOIN items i ON i.key=ci.item_key "
-        "WHERE ci.state='in_plex' AND (i.key IS NULL OR i.gone=1)")
+        "SELECT ci.collection_id, ci.media_id FROM collection_items ci "
+        "JOIN collections c ON c.id=ci.collection_id LEFT JOIN items i ON i.key=ci.item_key "
+        "WHERE c.smart=0 AND ci.state='in_plex' AND (i.key IS NULL OR i.gone=1)")
     for row in gone:
         database.execute("UPDATE collection_items SET state='missing', item_key=NULL WHERE collection_id=? AND media_id=?",
                          (row["collection_id"], row["media_id"]))
     waiting = {row["collection_id"] for row in database.query(
-        "SELECT DISTINCT collection_id FROM collection_items WHERE state IN ('queued','missing')")}
+        "SELECT DISTINCT ci.collection_id FROM collection_items ci "
+        "JOIN collections c ON c.id=ci.collection_id WHERE c.smart=0 AND ci.state IN ('queued','missing')")}
     # A pending push is retried with or without new arrivals, including after a restart.
-    waiting |= {row["id"] for row in database.query("SELECT id FROM collections WHERE push_pending=1 AND in_flow=1")}
+    waiting |= {row["id"] for row in database.query(
+        "SELECT id FROM collections WHERE smart=0 AND push_pending=1 AND in_flow=1")}
     for collection_id in sorted(waiting):
         async with _lock(collection_id):
             collection = store.get(collection_id)
-            if collection is None or collection["membership_library"] != collection["library_key"]:
+            if collection is None or collection.get("smart") or collection["membership_library"] != collection["library_key"]:
                 continue
             with database.transaction():
                 arrived, expired = _arrivals(collection_id, collection["library_key"],
@@ -658,12 +666,29 @@ async def delete(collection_id: int, keep_in_plex: bool = False) -> bool:
         collection = store.get(collection_id)
         if collection is None:
             return False
-        if collection["plex_key"] and not keep_in_plex:
+        plex_key = collection["plex_key"]
+        plex = None
+        if not plex_key and not keep_in_plex and collection.get("pending_create"):
+            plex = Plex.from_settings()
+            if collection.get("smart"):
+                from . import smart
+
+                try:
+                    pending = json.loads(collection["pending_create"] or "{}")
+                except ValueError:
+                    pending = {}
+                recovered = await smart.recover_pending_create(plex, collection["library_key"], pending)
+                if recovered is not None:
+                    plex_key = str(recovered["ratingKey"])
+            else:
+                plex_key = await recover_pending_create(plex, collection["library_key"], collection)
+        if plex_key and not keep_in_plex:
             try:
-                await Plex.from_settings().delete_collection(collection["plex_key"])
+                await (plex or Plex.from_settings()).delete_collection(plex_key)
             except PlexError as exc:
                 if exc.status != 404:
                     raise
         posters.remove(collection)
+        db.get().execute("DELETE FROM hub_order WHERE entry=?", (f"collection:{collection_id}",))
         db.get().execute("DELETE FROM collections WHERE id=?", (collection_id,))
     return True

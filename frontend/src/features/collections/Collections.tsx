@@ -37,8 +37,14 @@ function CollectionCard({ collection }: { collection: Collection }) {
         {collection.title}
       </p>
       <p className="truncate text-xs text-gray-400">
-        {plural(count, "title", "titles")}
-        {queued ? `, ${queued} queued` : ""}
+        {collection.smart
+          ? (collection.smart_summary ?? "Smart rule")
+          : (
+            <>
+              {plural(count, "title", "titles")}
+              {queued ? `, ${queued} queued` : ""}
+            </>
+          )}
       </p>
       {collection.group_note && (
         <p className="mt-0.5 truncate text-xs text-yellow-200" title={collection.group_note}>
@@ -170,6 +176,8 @@ export function Collections() {
   useTitle("Collections");
   const [params] = useSearchParams();
   const rawTab = params.get("tab");
+  const editParam = Number(params.get("edit") || 0);
+  const editId = Number.isInteger(editParam) && editParam > 0 ? editParam : null;
   const tab: Tab =
     rawTab === "other" ? "other" : rawTab === "franchises" ? "franchises" : rawTab === "smart" ? "smart" : "managed";
   const managed = useCollections();
@@ -221,7 +229,7 @@ export function Collections() {
       {tab === "managed" ? (
         <Managed />
       ) : tab === "smart" ? (
-        <SmartPreview />
+        <SmartPreview editId={editId} />
       ) : tab === "franchises" ? (
         <FranchiseGrid />
       ) : (

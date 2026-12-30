@@ -36,20 +36,33 @@ def test_secret_key_is_private_from_the_first_byte(tmp_path, monkeypatch, before
         key = config.secret_key()
     finally:
         os.umask(previous)
-    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    if os.name == "posix":
+        assert stat.S_IMODE(path.stat().st_mode) == 0o600
     assert key and key == path.read_text() == config.secret_key()
     assert list(tmp_path.glob("secret.key*")) == [path]  # nothing left beside it
 
 
-@pytest.mark.parametrize("image_id", ["", ".", "..", "../secret.key", "a/b.bin", "/etc/hostname", "a\x00b", "outside"])
+@pytest.mark.parametrize("image_id", ["", ".", "..", "../secret.key", "a/b.bin", "/etc/hostname", "a\x00b"])
 def test_upload_path_stays_in_the_uploads_folder(tmp_path, monkeypatch, image_id):
     from app.posters import sources
 
     monkeypatch.setattr(config, "DATA_DIR", tmp_path)
     (tmp_path / "uploads").mkdir()
-    (tmp_path / "uploads" / "outside").symlink_to(tmp_path / "secret.key")
     with pytest.raises(SourceError, match="Not a valid upload"):
         sources.upload_path(image_id)
+
+
+def test_upload_path_rejects_symlink_outside_uploads_folder(tmp_path, monkeypatch):
+    from app.posters import sources
+
+    monkeypatch.setattr(config, "DATA_DIR", tmp_path)
+    (tmp_path / "uploads").mkdir()
+    try:
+        (tmp_path / "uploads" / "outside").symlink_to(tmp_path / "secret.key")
+    except (OSError, NotImplementedError) as exc:
+        pytest.skip(f"Symlink creation unavailable on this platform: {exc}")
+    with pytest.raises(SourceError, match="Not a valid upload"):
+        sources.upload_path("outside")
 
 
 # -- path mapping and names ---------------------------------------------------
@@ -329,7 +342,7 @@ def test_scheduler_due(world):
 
 def test_fresh_database_and_backup_before_upgrade(tmp_path, monkeypatch):
     database = db.Database(tmp_path / "programarr.db")
-    assert database.scalar("PRAGMA user_version") == db.SCHEMA_VERSION == 17
+    assert database.scalar("PRAGMA user_version") == db.SCHEMA_VERSION == 21
     database.close()
     # A file from version 1: copied before the migration, data kept, the list and flow tables added.
     path = tmp_path / "old.db"
@@ -480,7 +493,7 @@ def test_fresh_database_and_backup_before_upgrade(tmp_path, monkeypatch):
 
     database = db.init(path)
     settings.reset_cache()
-    assert database.scalar("PRAGMA user_version") == db.SCHEMA_VERSION == 17
+    assert database.scalar("PRAGMA user_version") == db.SCHEMA_VERSION == 21
     assert (tmp_path / "programarr-pre-v15.db").exists()
     for key in settings.FIXED_URLS:
         assert settings.get(key) == settings.DEFAULTS[key]
@@ -501,7 +514,7 @@ def test_fresh_database_and_backup_before_upgrade(tmp_path, monkeypatch):
     conn.commit()
     conn.close()
     database = db.Database(path)
-    assert database.scalar("PRAGMA user_version") == 17
+    assert database.scalar("PRAGMA user_version") == db.SCHEMA_VERSION
     assert (tmp_path / "programarr-pre-v16.db").exists()
     row = database.one("SELECT id, title, plex_key, group_dimension, group_id, pending_create FROM collections WHERE id=5")
     assert row == {"id": 5, "title": "Top", "plex_key": "500", "group_dimension": None,
@@ -520,6 +533,73 @@ def test_fresh_database_and_backup_before_upgrade(tmp_path, monkeypatch):
     with pytest.raises(sqlite3.IntegrityError):
         database.execute("INSERT INTO collections (flow_id, node_id, library_key, name_template, group_dimension, group_id) "
                          "VALUES (1, 'grp1', '1', '{group}', 'decade', '1990s')")
+    database.close()
+    # A file from version 17: franchises and linked movies stay as they are, no franchise has a set yet.
+    path = tmp_path / "v17.db"
+    conn = sqlite3.connect(path)
+    conn.executescript("".join(getattr(db, f"SCHEMA_V{n}") for n in range(1, 18)) + "\nPRAGMA user_version=17;")
+    conn.execute("INSERT INTO franchises (guid, library_key, title, tmdb_id) VALUES ('plex://collection/a', '1', 'Dune', 726871)")
+    conn.execute("INSERT INTO bindings (item_key, source, set_key) VALUES ('7', 'mediux', 'collection:500')")
+    conn.commit()
+    conn.close()
+    database = db.Database(path)
+    assert database.scalar("PRAGMA user_version") == db.SCHEMA_VERSION
+    assert database.scalar("SELECT tmdb_id FROM franchises") == 726871
+    assert database.scalar("SELECT set_key FROM bindings") == "collection:500"
+    assert database.scalar("SELECT COUNT(*) FROM franchise_sets") == 0
+    assert (tmp_path / "programarr-pre-v17.db").exists()
+    database.close()
+    # A file from version 18: copied before the migration, data kept, PERF-01 composite indexes added.
+    path_v18 = tmp_path / "v18.db"
+    conn = sqlite3.connect(path_v18)
+    conn.executescript("".join(getattr(db, f"SCHEMA_V{n}") for n in range(1, 19)) + "\nPRAGMA user_version=18;")
+    conn.execute("INSERT INTO items (key, library_key, type, title, tmdb_id, gone) VALUES ('42', '1', 'movie', 'Kept', '555', 0)")
+    conn.execute("INSERT INTO history (at, item_key, slot_id, action) VALUES (1, '42', 'm:42', 'write')")
+    conn.execute("INSERT INTO reviews (item_key, kind, status) VALUES ('42', 'new_item', 'open')")
+    conn.commit()
+    conn.close()
+    database = db.Database(path_v18)
+    assert database.scalar("PRAGMA user_version") == db.SCHEMA_VERSION == 21
+    assert database.scalar("SELECT title FROM items WHERE key='42'") == "Kept"
+    assert database.scalar("SELECT action FROM history WHERE slot_id='m:42'") == "write"
+    assert database.scalar("SELECT status FROM reviews WHERE item_key='42'") == "open"
+    assert (tmp_path / "programarr-pre-v18.db").exists()
+    indexes = {row["name"] for row in database.query("SELECT name FROM sqlite_master WHERE type='index'")}
+    assert {"history_slot_id", "reviews_item_status", "items_tmdb", "items_tvdb", "items_imdb"} <= indexes
+    database.close()
+    # A file from version 19: copied before migration, existing collections kept with smart=0 defaults.
+    path_v19 = tmp_path / "v19.db"
+    conn = sqlite3.connect(path_v19)
+    conn.executescript("".join(getattr(db, f"SCHEMA_V{n}") for n in range(1, 20)) + "\nPRAGMA user_version=19;")
+    conn.execute("INSERT INTO collections (id, library_key, name_template, title, plex_key, show_home) "
+                 "VALUES (7, '1', 'Favorites', 'Favorites', '888', 1)")
+    conn.commit()
+    conn.close()
+    database = db.Database(path_v19)
+    assert database.scalar("PRAGMA user_version") == db.SCHEMA_VERSION == 21
+    assert (tmp_path / "programarr-pre-v19.db").exists()
+    assert database.one("SELECT title, plex_key, show_home, smart, smart_rule, smart_query "
+                        "FROM collections WHERE id=7") == {
+        "title": "Favorites", "plex_key": "888", "show_home": 1,
+        "smart": 0, "smart_rule": None, "smart_query": None,
+    }
+    database.close()
+    # A file from version 20: copied before migration, a saved smart collection goes on with the server account.
+    path_v20 = tmp_path / "v20.db"
+    conn = sqlite3.connect(path_v20)
+    conn.executescript("".join(getattr(db, f"SCHEMA_V{n}") for n in range(1, 21)) + "\nPRAGMA user_version=20;")
+    conn.execute("INSERT INTO collections (id, library_key, name_template, title, plex_key, show_shared, smart, smart_query) "
+                 "VALUES (8, '1', 'Unwatched', 'Unwatched', '889', 1, 1, 'type=1&unwatched=1')")
+    conn.commit()
+    conn.close()
+    database = db.Database(path_v20)
+    assert database.scalar("PRAGMA user_version") == db.SCHEMA_VERSION == 21
+    assert (tmp_path / "programarr-pre-v20.db").exists()
+    assert database.one("SELECT title, plex_key, show_shared, smart, smart_query, play_state "
+                        "FROM collections WHERE id=8") == {
+        "title": "Unwatched", "plex_key": "889", "show_shared": 1, "smart": 1, "smart_query": "type=1&unwatched=1",
+        "play_state": "server",
+    }
     database.close()
     monkeypatch.setattr(db, "SCHEMA_VERSION", 1)
     with pytest.raises(RuntimeError, match="newer Programarr"):

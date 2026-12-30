@@ -9,8 +9,8 @@ from . import db
 
 DISCORD_EVENTS = {
     "auto": "Poster set automatically (new title)",
-    "season": "New season: poster set from the linked set",
-    "waiting": "New season pending (no poster in the set yet)",
+    "season": "New season or pending movie: poster set from the linked set",
+    "waiting": "New season or movie pending (no poster in the set yet)",
     "review": "New item in Review",
     "set_changed": "Linked set changed",
     "detect": "Match existing finished",

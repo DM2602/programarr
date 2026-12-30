@@ -72,6 +72,14 @@ export function useItemMissing(key: string, enabled: boolean) {
   });
 }
 
+/** The film series a movie is part of: its movies and the poster set they follow. */
+export function useItemFranchise(key: string) {
+  return useQuery({
+    queryKey: ["item-franchise", key],
+    queryFn: () => unwrap(api.GET("/api/items/{key}/franchise", { params: { path: { key } } })),
+  });
+}
+
 export function useSets(queryKey: readonly ["sets", string, string?, string?]) {
   const [, key] = queryKey;
   return useQuery({
@@ -317,6 +325,27 @@ export function useSmartRuleOptions(library: string, enabled: boolean) {
   });
 }
 
+export function useSmartCollections(enabled = true) {
+  return useQuery({
+    queryKey: ["smart-collections"],
+    queryFn: () => unwrap(api.GET("/api/collections/smart")),
+    enabled,
+  });
+}
+
+export function useSmartCollectionPreview(id: number, page: number, enabled = true) {
+  return useQuery({
+    queryKey: ["smart-preview", id, page],
+    queryFn: () =>
+      unwrap(
+        api.GET("/api/collections/smart/{collection_id}/preview", {
+          params: { path: { collection_id: id }, query: { page, page_size: 20 } },
+        }),
+      ),
+    enabled: enabled && id > 0,
+  });
+}
+
 /** Plex' franchises with posters drawn here; refreshed while proposals are being made. */
 export function useFranchises() {
   return useQuery({
@@ -331,6 +360,24 @@ export function useFranchise(id: number) {
     queryKey: ["franchise", id],
     queryFn: () => unwrap(api.GET("/api/franchises/{franchise_id}", { params: { path: { franchise_id: id } } })),
     enabled: id > 0,
+  });
+}
+
+export function useFranchiseMovies(id: number) {
+  return useQuery({
+    queryKey: ["franchise-movies", id],
+    queryFn: () => unwrap(api.GET("/api/franchises/{franchise_id}/movies", { params: { path: { franchise_id: id } } })),
+    enabled: id > 0,
+  });
+}
+
+/** Poster sets for the movies of a franchise in one library. */
+export function useFranchiseSets(queryKey: readonly ["franchise-sets", string, number, string?, string?]) {
+  const [, library_key, tmdb_id] = queryKey;
+  return useQuery({
+    queryKey,
+    queryFn: () => unwrap(api.GET("/api/libraries/{library_key}/franchises/{tmdb_id}/sets", { params: { path: { library_key, tmdb_id } } })),
+    staleTime: 5 * 60_000,
   });
 }
 

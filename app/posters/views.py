@@ -1,13 +1,14 @@
 """View data for the poster pages: labels, cards, slots and review choices as plain dicts."""
 from __future__ import annotations
 
+import math
 import time
 from pathlib import Path
 
 from . import binding, catalog, library, refsign, reviews, status
 from .. import db, services, settings
 from .sources.base import SOURCE_NAMES, ImageRef, PosterSet, parse_slot_id, slot_id
-from ..util import safe_http_url, season_label
+from ..util import fold, safe_http_url, season_label
 
 PLEX_STATES = {
     "ok": ("ok", "Plex shows the file"),
@@ -35,6 +36,7 @@ ORIGINS = {
     "adopt": "Imported from Plex",
     "plex": "Selected in Plex",
     "plex_file": "Plex poster kept",
+    "keep": "Plex poster kept",
     "backup": "Restored from backup",
     "system": "Programarr",
 }
@@ -242,6 +244,76 @@ def card_view(row: dict, now: int | None = None) -> dict:
     }
 
 
+def library_page_rows(type: str = "", status: str = "all", q: str = "", library_key: str = "",  # noqa: A002
+                      sort: str = "title", page: int = 1, show_status: str = "",
+                      page_size: int = 120) -> tuple[list[dict], int, int, int]:
+    """Two-phase library paging: select ordered keys and total first, then fetch card details only for that page."""
+    database = db.get()
+    joins = []
+    if status in ("linked", "unlinked"):
+        joins.append("LEFT JOIN bindings b ON b.item_key=i.key")
+    if status == "no_file":
+        joins.append("LEFT JOIN slots ms ON ms.id = (CASE WHEN i.type='movie' THEN 'm:' ELSE 's:' END) || i.key")
+    from_where = "FROM items i " + (" ".join(joins) + " " if joins else "") + "WHERE i.gone=0"
+    params: list = []
+    if type in ("movie", "show"):
+        from_where += " AND i.type=?"
+        params.append(type)
+    if type == "show":
+        if show_status in ("ended", "running"):
+            from_where += " AND i.show_status=?"
+            params.append(show_status)
+        elif show_status == "unknown":
+            from_where += " AND COALESCE(i.show_status, '') NOT IN ('ended','running')"
+    if library_key:
+        from_where += " AND i.library_key=?"
+        params.append(library_key)
+    from_where += STATUS_FILTERS.get(status, STATUS_FILTERS["all"])[1]
+    needle = fold(q.strip())
+    if sort == "added" and not needle:
+        total = database.scalar(f"SELECT COUNT(*) {from_where}", params, 0)
+        pages = max(1, math.ceil(total / page_size))
+        page = min(max(1, page), pages)
+        page_keys = [
+            row["key"]
+            for row in database.query(
+                f"SELECT i.key {from_where} ORDER BY i.added_at DESC, i.key ASC LIMIT ? OFFSET ?",
+                [*params, page_size, (page - 1) * page_size],
+            )
+        ]
+    else:
+        columns = ["i.key", "i.title", "i.sort_title"]
+        if needle:
+            columns.extend(["i.search_title", "i.original_title"])
+        if sort == "added":
+            columns.append("i.added_at")
+        rows = database.query(f"SELECT {', '.join(columns)} {from_where}", params)
+        if needle:
+            rows = [
+                r for r in rows
+                if needle in fold(r["title"])
+                or needle in fold(r.get("search_title"))
+                or needle in fold(r.get("original_title"))
+            ]
+        if sort == "added":
+            rows.sort(key=lambda r: (r["added_at"] is None, -(r["added_at"] or 0), r["key"]))
+        else:
+            rows.sort(key=lambda r: (fold(r.get("sort_title") or r["title"]), r["key"]))
+        total = len(rows)
+        pages = max(1, math.ceil(total / page_size))
+        page = min(max(1, page), pages)
+        page_keys = [r["key"] for r in rows[(page - 1) * page_size: page * page_size]]
+    if not page_keys:
+        return [], total, page, pages
+    detail = {
+        row["key"]: row
+        for row in database.query_in(f"{LIBRARY_SQL} AND i.key IN ({{marks}})", page_keys)
+    }
+    now = int(time.time())
+    cards = [card_view(detail[key], now=now) for key in page_keys if key in detail]
+    return cards, total, page, pages
+
+
 def add_season_posters(cards: list[dict]) -> None:
     """Only the current page, with the same thumbnails as on each show's detail page."""
     by_show = {card["key"]: card for card in cards}
@@ -262,8 +334,11 @@ def add_season_posters(cards: list[dict]) -> None:
 
 def binding_view(item_key: str) -> dict | None:
     bound = binding.get(item_key)
-    if not bound:
-        return None
+    return link_view(bound) if bound else None
+
+
+def link_view(bound: dict) -> dict:
+    """The set a title or a franchise is linked to."""
     return {
         "source": bound["source"],
         "source_label": source_name(bound["source"]),
@@ -307,7 +382,8 @@ def recent_cards(limit: int = 14) -> list[dict]:
     rows = database.query(
         "SELECT h.*, i.title, i.type FROM history h JOIN items i ON i.key=h.item_key "
         # Plex posters kept as files and copies from the backup are not new posters.
-        "WHERE h.action='write' AND COALESCE(h.origin, '') NOT IN ('plex_file', 'backup') ORDER BY h.id DESC LIMIT 200")
+        "WHERE h.action='write' AND COALESCE(h.origin, '') NOT IN ('plex_file', 'keep', 'backup') "
+        "ORDER BY h.id DESC LIMIT 200")
     groups: list[dict] = []
     for row in rows:
         last = groups[-1] if groups else None
@@ -349,7 +425,6 @@ def recent_cards(limit: int = 14) -> list[dict]:
 
 def _set_view(poster_set: PosterSet, **extra) -> dict:
     return {
-        "token": refsign.sign_set(poster_set),
         "source": poster_set.source,
         "source_label": source_name(poster_set.source),
         "set_key": poster_set.set_key,
@@ -362,11 +437,12 @@ def _set_view(poster_set: PosterSet, **extra) -> dict:
     }
 
 
-def set_view(entry: catalog.Ranked, bound: dict | None = None) -> dict:
-    """One set in the picker, with coverage of the title's seasons."""
+def set_view(entry: catalog.Ranked, bound: dict | None = None, token: str | None = None) -> dict:
+    """One set in the picker, with coverage of the title's seasons or the franchise's movies."""
     poster_set = entry.set
     return _set_view(
         poster_set,
+        token=token or refsign.sign_set(poster_set),
         rank=entry.rank,
         covers=entry.covers,
         missing=entry.missing,

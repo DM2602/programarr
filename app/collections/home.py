@@ -297,9 +297,19 @@ async def set_visibility(library_key: str, entry: str, recommended: bool, home: 
         collection = store.get(int(value)) if value.isdigit() else None
         if collection is None:
             raise LookupError("Collection not found")
+        rollback = {
+            "show_recommended": collection.get("show_recommended"),
+            "show_home": collection.get("show_home"),
+            "show_shared": collection.get("show_shared"),
+        }
         store.update(collection["id"], {"show_recommended": int(recommended), "show_home": int(home),
                                         "show_shared": int(shared)})
-        await sync.apply_visibility(collection["id"])
+        try:
+            await sync.apply_visibility(collection["id"])
+        except PlexError as exc:
+            if exc.status == 501:
+                store.update(collection["id"], rollback)
+            raise
         if stored(library_key) and (recommended or home or shared):
             await apply(library_key)
         return

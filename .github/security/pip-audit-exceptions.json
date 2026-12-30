@@ -1,0 +1,10 @@
+[
+  {
+    "id": "CVE-2026-137940",
+    "package": "pillow",
+    "version": "13.0.0",
+    "issue": "#53",
+    "expires": "2027-02-01",
+    "reason": "Unused ImageMath operation; no patched Pillow release is published yet (tracked in #53)."
+  }
+]

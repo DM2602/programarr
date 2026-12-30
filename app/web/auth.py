@@ -55,8 +55,8 @@ def _client_key(ip: str) -> str:
 
 
 def _client_ip(request: Request) -> str:
-    # Uvicorn's ProxyHeadersMiddleware rewrites client.host from X-Forwarded-For for TRUSTED_PROXIES
-    # (or FORWARDED_ALLOW_IPS, which replaces TRUSTED_PROXIES; narrow it to your proxy in production).
+    # Uvicorn's ProxyHeadersMiddleware rewrites client.host from X-Forwarded-For only for TRUSTED_PROXIES
+    # (loopback by default), or for an explicit proxy configured via FORWARDED_ALLOW_IPS.
     raw = request.client.host if request.client and request.client.host else "unknown"
     return _client_key(raw)
 

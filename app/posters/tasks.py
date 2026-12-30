@@ -7,7 +7,7 @@ import time
 
 from . import apply, auto, backup, binding, catalog, detect, library, paths, reviews, status, views
 from .. import cache, config, db, jobs, notify, settings
-from ..collections import franchises
+from ..collections import franchise_sets, franchises
 from ..collections import sync as collection_sync
 from ..overlays import engine as overlays
 from .apply import Assignment
@@ -143,7 +143,7 @@ async def sync_and_process(full_scan: bool = False) -> dict:
     # Titles Radarr or Sonarr named while this sync ran
     while _named or _named_keys:
         notes: dict[str, list[str]] = {"vanished": [], "appeared": []}
-        library.scan_files(_named_items(), notes)
+        await library.scan_files_async(_named_items(), notes)
         if settings.get("automation"):
             more = await _follow_up(library.SyncResult(vanished=notes["vanished"], appeared=notes["appeared"]))
             for key, value in more.items():
@@ -221,7 +221,7 @@ async def check_folders() -> dict:
     settings.set("last_folder_check", db.now())
     jobs.progress(message="Checking folders…")
     notes: dict[str, list[str]] = {"vanished": [], "appeared": []}
-    result: dict = {"checked": library.scan_files(None, notes)}
+    result: dict = {"checked": await library.scan_files_async(None, notes, progress_message="Checking folders…")}
     if settings.get("automation"):
         try:
             result.update(await _follow_up(library.SyncResult(vanished=notes["vanished"], appeared=notes["appeared"])))
@@ -332,14 +332,14 @@ async def keep_plex_for_review(review_id: int) -> dict:
 
 async def backup_now() -> dict:
     jobs.progress(message="Checking folders…")
-    library.scan_files(None)
+    await library.scan_files_async(None, progress_message="Checking folders…")
     return await backup.run()
 
 
 async def restore_backup() -> dict:
     """Every poster that is missing in its folder and has a copy in the backup comes back."""
     jobs.progress(message="Checking folders…")
-    library.scan_files(None)
+    await library.scan_files_async(None, progress_message="Checking folders…")
     database = db.get()
     keys = [row["item_key"] for row in database.query(
         "SELECT DISTINCT s.item_key FROM slots s JOIN items i ON i.key=s.item_key WHERE s.file IS NULL AND i.gone=0")]
@@ -358,17 +358,36 @@ async def check_sets(item_keys: list[str] | None = None) -> dict:
                               f"WHERE i.gone=0 AND NOT {status.DONE_SQL}")
         item_keys = [row["item_key"] for row in rows if source_enabled(row["source"])]
     totals = {"checked": 0, "applied": 0, "changed": 0, "waiting": 0, "gave_up": 0, "failed": 0}
+    following = franchise_sets.following()
+    read: set[tuple[str, str]] = set()  # sets asked for in this run: the movies of a franchise share one
     for index, key in enumerate(item_keys):
         jobs.progress(index, len(item_keys), "Checking sets…")
+        bound = binding.get(key) or {}
+        shared = (bound.get("source"), bound.get("set_key"))
         try:
-            result = await binding.check_binding(key)
+            result = await binding.check_binding(key, fresh=shared not in read, announce=not (full and key in following))
         except Exception as exc:  # noqa: BLE001
             totals["failed"] += 1
             event("warning", "set", f"Set check failed: {exc}", key)
             continue
+        if not result.get("failed"):
+            read.add(shared)
         totals["checked"] += 1
         for name in ("applied", "changed", "waiting", "gave_up", "failed"):
             totals[name] += result.get(name, 0)
+    for link in franchise_sets.links() if full else []:
+        if not source_enabled(link["source"]):
+            continue
+        jobs.progress(message=f"Checking sets… {link['title']}")
+        try:
+            result = await franchise_sets.check(link["library_key"], link["tmdb_id"],
+                                                fresh=(link["source"], link["set_key"]) not in read)
+        except Exception as exc:  # noqa: BLE001
+            totals["failed"] += 1
+            event("warning", "set", f"Set check failed: {link['title']}: {exc}")
+            continue
+        for name in ("applied", "waiting", "failed"):
+            totals[name] += result[name]
     if full:
         settings.set("last_set_check", db.now())
     jobs.progress(len(item_keys), len(item_keys), "Done")
@@ -440,12 +459,13 @@ async def maintenance() -> dict:
     return result
 
 
-def _slot_decided(item_key: str, slot: str) -> None:
+def _slot_decided(item_key: str, slot: str, *, acknowledge: bool = False) -> None:
     """A poster was chosen for the slot: the reviews asking for one are done."""
     reviews.resolve_for(item_key, ("new_item", "plex"))
     if slot.split(":")[0] == "S":
         reviews.resolve_for(item_key, ("new_season",), season=int(slot.split(":")[2]), any_season=False)
-        db.get().update("slots", "id", slot, {"waiting": 0})
+    db.get().update("slots", "id", slot, {"waiting": 0})
+    binding.retire_slot_changes(item_key, {slot}, acknowledge=acknowledge)
 
 
 async def apply_image(item_key: str, slot: str, ref: dict, mode: str = "manual") -> dict:
@@ -468,7 +488,7 @@ async def _keep(item: dict, slot: str, plex: Plex) -> bool:
         if row["plex_state"] not in ("ok", None):
             await apply.refresh_in_plex(item, [slot], plex)
         return True
-    return await apply.keep_plex_poster(item["key"], slot, plex)
+    return await apply.keep_plex_poster(item["key"], slot, plex, origin="keep")
 
 
 async def keep_current(item_key: str, slot: str) -> dict:
@@ -478,7 +498,7 @@ async def keep_current(item_key: str, slot: str) -> dict:
     had_file = bool(db.get().scalar("SELECT file FROM slots WHERE id=?", (slot,)))
     if not await _keep(item, slot, Plex.from_settings()):
         raise SourceError("Plex shows no poster to keep")
-    _slot_decided(item_key, slot)
+    _slot_decided(item_key, slot, acknowledge=had_file)
     return {"kept": 1, "message": "File kept" if had_file else "Plex poster kept as file"}
 
 
@@ -494,7 +514,7 @@ async def bind_set(item_key: str, poster_set: dict, replace_all: bool = True, re
 
 
 async def check_one(item_key: str) -> dict:
-    library.scan_files({item_key})
+    await library.scan_files_async({item_key})
     return await binding.check_binding(item_key, manual=True)
 
 
@@ -515,11 +535,17 @@ async def force_local(item_key: str, slot: str) -> dict:
 
 
 async def remove_file(item_key: str, slot: str) -> dict:
-    return {"message": await apply.remove_file(item_key, slot)}
+    message = await apply.remove_file(item_key, slot)
+    binding.retire_slot_changes(item_key, {slot})
+    return {"message": message}
 
 
 async def restore(history_id: int) -> dict:
     outcomes = await apply.restore(history_id)
+    entry = db.get().one("SELECT item_key FROM history WHERE id=?", (history_id,))
+    written = {o.slot_id for o in outcomes if o.ok}
+    if entry and written:
+        binding.retire_slot_changes(entry["item_key"], written)
     return {"outcomes": [o.public() for o in outcomes]}
 
 
@@ -534,9 +560,9 @@ async def rescan(item_key: str | None = None) -> dict:
             from ..plex import Plex
 
             await library.load_show_details(Plex.from_settings(), item_key)
-        library.scan_item(item_key)
+        await library.scan_files_async({item_key})
         return {"scanned": 1}
-    count = library.scan_files(None)
+    count = await library.scan_files_async(None, progress_message="Checking folders…")
     library.detect_naming()
     return {"scanned": count}
 

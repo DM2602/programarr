@@ -153,7 +153,7 @@ async def load_set(source: str, set_key: str, item: dict, fresh: bool = True) ->
     if source in ("mediux", "tpdb") and not services.ready(source):
         raise SourceError(services.missing(source))
     if source == "mediux":
-        poster_set = await mediux.get_set(set_key, item.get("tmdb_id"))
+        poster_set = await mediux.get_set(set_key, item.get("tmdb_id"), fresh)
         if poster_set:
             _number_seasons(item, poster_set)
         return poster_set

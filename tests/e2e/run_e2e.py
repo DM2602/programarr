@@ -1112,7 +1112,7 @@ def run_browser(world, keep: bool, shots: Path | None) -> int:
         page.wait_for_selector(".add-menu [data-add=letterboxd]")
         assert [node.get_attribute("data-add") for node in page.locator(".add-menu [data-add]").all()] == [
             "flixpatrol", "imdb", "letterboxd", "mdblist", "plex_watchlist", "tautulli", "tmdb", "tracearr", "trakt", "awards",
-            "plex_library"]
+            "plex_library", "radarr_library", "sonarr_library"]
         steps.ok("Sources for a flow", page)
         page.click(".add-menu [data-add=tautulli]")
         panel = page.locator("[data-panel=tautulli1]")
@@ -1564,19 +1564,147 @@ def run_browser(world, keep: bool, shots: Path | None) -> int:
                     pass
             page.unroute("**/api/collections/smart/preview", delay_lib1)
 
-        # Phone width check
+        # Phone width check on smart rules tab
         page.set_viewport_size({"width": 390, "height": 844})
         overflow = page.evaluate("() => document.documentElement.scrollWidth > window.innerWidth + 1")
         assert not overflow, "Smart rules tab overflows horizontally at phone width"
         page.set_viewport_size({"width": 1360, "height": 900})
 
-        # Clean up temporary smart-rule movies & library before link crawl
+        # Task 07: save smart collection, open detail page, toggle Home, refresh after watch change, edit in place, stop managing
+        page.select_option("#smart-library", "1")
+        page.wait_for_load_state("networkidle")
+        genre_select = page.get_by_label("Rule 2 genre")
+        genre_select.select_option(label="Thriller")
+        page.fill("#smart-title", "E2E Smart Thrillers")
+        page.click("[data-action=smart-save]")
+        page.wait_for_selector("[data-action=smart-open-saved]")
+        page.wait_for_selector("[data-saved-smart='E2E Smart Thrillers']")
+        saved_row = db.get().one("SELECT id, plex_key FROM collections WHERE smart=1 AND title='E2E Smart Thrillers'")
+        assert saved_row and saved_row["plex_key"]
+        saved_id = saved_row["id"]
+        saved_plex_key = saved_row["plex_key"]
+
+        # Open detail page, verify live preview & watch-state update without running any flow
+        page.click("[data-action=smart-open-saved]")
+        page.wait_for_selector("[data-testid=smart-collection-matches]")
+        wait_for(
+            lambda: "25 matches" in page.inner_text("[data-testid=smart-collection-matches]"),
+            timeout=5,
+            what="smart collection live preview loads 25 matches",
+        )
+        world.plex.set_movie(temp_keys[0], viewCount=1)
+        page.click("[data-action=smart-refresh-preview]")
+        wait_for(
+            lambda: "24 matches" in page.inner_text("[data-testid=smart-collection-matches]"),
+            timeout=5,
+            what="smart collection refresh reflects watched movie",
+        )
+
+        # Toggle Home visibility on the saved smart collection
+        page.click("[data-visibility=show_home] label")
+        wait_for(
+            lambda: (
+                f"custom.collection.1.{saved_plex_key}" in world.plex.hub_order["1"]
+                and world.plex.hub_flags("1", "E2E Smart Thrillers")[1]
+            ),
+            timeout=5,
+            what="smart Home flag enabled",
+        )
+
+        # Phone width check on saved smart collection detail page
+        page.set_viewport_size({"width": 390, "height": 844})
+        overflow = page.evaluate("() => document.documentElement.scrollWidth > window.innerWidth + 1")
+        assert not overflow, "Smart collection detail page overflows horizontally at phone width"
+        page.set_viewport_size({"width": 1360, "height": 900})
+
+        # Task 08: whose watch status counts. One collection, other titles per account, kept over a reload
+        smart = world.plex.collections[saved_plex_key]
+        flags = world.plex.hub_flags("1", "E2E Smart Thrillers")
+        friend = world.plex.viewers[world.plex.add_viewer("friend", temp_keys[1], temp_keys[2])]
+        account = page.locator("[data-testid=smart-preview-account]")
+        assert account.inner_text() == "View of the configured account (owner) on Testserver", account.inner_text()
+        page.click("[data-action=edit-smart-rule]")
+        choice = page.get_by_role("group", name="Watch status of")
+        choice.get_by_role("button", name="Server account", pressed=True).wait_for()
+        assert "Everyone sees the same titles." in page.inner_text("[data-testid=smart-play-state]")
+        choice.get_by_role("button", name="Current viewer").click()
+        page.get_by_text("Each viewer sees titles by their own watch status.").wait_for()
+        page.click("[data-action=smart-save]")
+        page.wait_for_selector("[data-action=smart-open-saved]")
+        page.locator("[data-saved-smart='E2E Smart Thrillers']").get_by_text("Current viewer").wait_for()
+        assert smart["viewer_filter"] is True and world.plex.hub_flags("1", "E2E Smart Thrillers") == flags
+        own, others = ({row["ratingKey"] for row in world.plex._smart_items(smart, who)} for who in (None, friend))
+        assert others - own == {temp_keys[0]} and own - others == set(temp_keys[1:3]), (own, others)
+        titles = [entry["title"] for entry in world.plex.collections.values()]
+        assert titles.count("E2E Smart Thrillers") == 1, titles
+        page.reload()
+        choice.get_by_role("button", name="Current viewer", pressed=True).wait_for()
+        page.set_viewport_size({"width": 390, "height": 844})
+        overflow = page.evaluate("() => document.documentElement.scrollWidth > window.innerWidth + 1")
+        assert not overflow, "The choice of the watch status overflows horizontally at phone width"
+        page.set_viewport_size({"width": 1360, "height": 900})
+
+        # The preview stays that of the configured account, and says so when Plex uses something else than saved
+        goto(page, f"/collections/{saved_id}")
+        account.wait_for()
+        assert account.inner_text().endswith("on Testserver. Other viewers can see other titles."), account.inner_text()
+        assert "24 matches" in page.inner_text("[data-testid=smart-collection-matches]")
+        smart["viewer_filter"] = False
+        page.click("[data-action=smart-refresh-preview]")
+        page.get_by_text("Plex uses the watch status of the server account, not of the current viewer as saved.").wait_for()
+
+        # A Plex too old for it offers the server account only
+        version, world.plex.version = world.plex.version, "1.25.5"
+        goto(page, f"/collections?tab=smart&edit={saved_id}")
+        page.get_by_text("1.25.6 or newer is required for Current viewer").wait_for()
+        assert choice.get_by_role("button", name="Current viewer").is_disabled()
+        choice.get_by_role("button", name="Server account").click()
+        page.click("[data-action=smart-save]")
+        wait_for(
+            lambda: db.get().scalar("SELECT play_state FROM collections WHERE id=?", (saved_id,)) == "server",
+            timeout=5,
+            what="smart collection back on the server account",
+        )
+        world.plex.version = version
+        world.plex.viewers.clear()
+        assert set(world.plex.asked_by) == {"owner"}
+        steps.ok("Smart collections: each viewer's own watch status in one collection, apart from Home", page)
+        goto(page, f"/collections/{saved_id}")
+
+        # Edit rule & title in place
+        page.click("[data-action=edit-smart-rule]")
+        page.wait_for_selector("[data-action=smart-cancel-edit]")
+        page.fill("#smart-title", "E2E Smart Dramas")
+        page.get_by_label("Rule 2 genre").select_option(label="Drama")
+        page.click("[data-action=smart-save]")
+        wait_for(
+            lambda: db.get().scalar("SELECT title FROM collections WHERE id=?", (saved_id,)) == "E2E Smart Dramas",
+            timeout=5,
+            what="smart collection renamed in place",
+        )
+        assert db.get().scalar("SELECT plex_key FROM collections WHERE id=?", (saved_id,)) == saved_plex_key
+
+        # Stop managing keeps the smart collection in Plex
+        page.click("[data-saved-smart='E2E Smart Dramas'] [data-action=smart-stop-managing]")
+        page.get_by_role("dialog").get_by_role("button", name="Stop managing").click()
+        wait_for(
+            lambda: db.get().one("SELECT id FROM collections WHERE id=?", (saved_id,)) is None,
+            timeout=5,
+            what="smart collection stopped managing",
+        )
+        assert saved_plex_key in world.plex.collections
+
+        # Clean up temporary smart-rule movies, smart collection & library before link crawl
+        world.plex.collections.pop(saved_plex_key, None)
+        hub_ident = f"custom.collection.1.{saved_plex_key}"
+        if hub_ident in world.plex.hub_order.get("1", []):
+            world.plex.hub_order["1"].remove(hub_ident)
         for mk in temp_keys:
             world.plex.items.pop(mk, None)
         world.plex.sections.pop("3", None)
         world.plex.hub_order.pop("3", None)
         db.get().execute("DELETE FROM libraries WHERE key='3'")
-        steps.ok("Smart rules: genre round-trip, invalidation, delayed race and phone layout", page)
+        steps.ok("Smart collections: preview, save, watch-state refresh, Home toggle, edit, stop managing and phone layout", page)
 
         # 42k — Grouped collections: dry-run preview, phone layout
         g_resp = page.request.post(
@@ -1623,6 +1751,195 @@ def run_browser(world, keep: bool, shots: Path | None) -> int:
         # Clean up temporary grouped flow
         page.request.delete(BASE + f"/api/flows/{g_flow_id}", headers={"X-Programarr": "1"})
         steps.ok("Grouped collections: dry-run preview card and phone layout", page)
+
+        # 42k2 — Complete TV Shows from Sonarr library
+        goto(page, "/flows")
+        page.click("[data-action=new-flow]")
+        page.fill("[role=dialog] input", "Complete TV Shows")
+        page.click("[role=dialog] button[type=submit]")
+        page.wait_for_url(re.compile(r".*/flows/\d+$"))
+        page.click("[data-add-menu=source]")
+        page.wait_for_selector(".add-menu [data-add=sonarr_library]")
+        page.click(".add-menu [data-add=sonarr_library]")
+        panel = page.locator("[data-panel=sonarr_library1]")
+        panel.locator("button[data-option=ended]").click()
+        panel.locator("select[data-field=files]").select_option("complete")
+        panel.locator("select[data-field=quality_profile] option[value='']").wait_for(state="attached")
+        assert panel.locator("select[data-field=quality_profile]").input_value() == ""
+        assert panel.locator("select[data-field=root_folder]").input_value() == ""
+        page.click("[data-action=close-panel]")
+        page.click("[data-add-menu=output]")
+        page.click(".add-menu [data-add=collection]")
+        panel = page.locator("[data-panel=collection1]")
+        panel.locator("select[data-field=library]").select_option("2")
+        panel.locator("input[data-field=name]").fill("Complete TV Shows")
+        page.click("[data-action=close-panel]")
+        drag(page, page.locator("[data-node=sonarr_library1] .react-flow__handle.source"),
+             page.locator("[data-node=collection1] .react-flow__handle.target"))
+        page.wait_for_selector("[data-checks=ok]")
+        page.click("[data-action=save]")
+        page.wait_for_selector("text=Unsaved", state="detached")
+        page.click("[data-action=dry-run]")
+        page.wait_for_url(re.compile(r".*/flows/runs/\d+$"))
+        page.wait_for_selector(".output-card [data-output=collection1]")
+        run_text = page.inner_text("main")
+        assert "Complete TV Shows" in run_text and "Andor" in run_text, run_text
+        assert "1 of 1 matched" in run_text, run_text
+        page.set_viewport_size({"width": 390, "height": 844})
+        assert not page.evaluate("() => document.documentElement.scrollWidth > window.innerWidth + 1"), (
+            "Sonarr library run page overflows horizontally at phone width"
+        )
+        page.set_viewport_size({"width": 1360, "height": 900})
+        steps.ok("Sonarr library: Complete TV Shows flow and dry run", page)
+
+        # 42l — A set for the movies of a franchise, picked on the page of one of them
+        from app.collections import franchise_sets
+
+        franchise = db.get().one("SELECT * FROM franchises WHERE title='Dune Filmreihe'")
+        drawn = world.plex.collections[franchise["plex_key"]]["poster"]
+        series, first, second = franchise["tmdb_id"], key_of("Dune"), key_of("Dune: Part Two")
+
+        def designer_of(key: str) -> str | None:
+            return db.get().scalar("SELECT designer FROM slots WHERE id=?", (f"m:{key}",))
+
+        goto(page, f"/item/{first}")
+        section = page.locator(f"[data-franchise='{series}']")
+        section.get_by_text("Filme, 2 of 2 movies").wait_for()
+        assert section.locator("[aria-current=page]").get_attribute("href") == f"/item/{first}"
+        section.get_by_role("button", name="Pick a set").click()
+        page.wait_for_selector(".picker[data-open] .set-block")
+        sets = page.locator(".picker .set-block")
+        assert sorted(sets.locator("h3").all_inner_texts()) == ["DIIIVOY", "MrBunker", "fwlolx", "mikenobbs"]
+        complete, partly, unread = (sets.filter(has_text=name) for name in ("fwlolx", "mikenobbs", "MrBunker"))
+        assert complete.get_by_test_id("coverage").inner_text() == "2 of 2 movies"
+        assert complete.locator("figure").count() == 2  # the designer's poster for the collection is not among them
+        assert "Movies not loaded" in unread.get_by_test_id("coverage").inner_text()
+        unread.get_by_role("button", name="Load full set").click()
+        unread.get_by_text("Missing: Dune: Part Two").wait_for()
+        assert "1 of 2 movies" in partly.get_by_test_id("coverage").inner_text()
+        page.set_viewport_size({"width": 390, "height": 844})
+        assert not page.evaluate("() => document.documentElement.scrollWidth > window.innerWidth + 1"), "too wide for a phone"
+        page.set_viewport_size({"width": 1360, "height": 900})
+        partly.get_by_role("button", name="Apply set").click()
+        wait_for(lambda: designer_of(first) == "mikenobbs", what="the poster of the set")
+        section.get_by_test_id("franchise-set").wait_for()
+        section.locator("[data-movie='693134']").get_by_text("Pending").wait_for()
+        assert world.plex.collections[franchise["plex_key"]]["poster"] == drawn
+        goto(page, "/pending")
+        entry = page.locator(f".pending-list [data-slot='m:{second}']").inner_text()
+        assert "Dune: Part Two (2024)" in entry and "mikenobbs (MediUX)" in entry, entry
+        steps.ok("Set for a franchise: a movie gets its poster, the one the set lacks is pending", page)
+
+        # 42m
+        poster_set = franchise_sets.get("1", series)["set_key"].split(":")[1]
+        world.mediux.add_to_collection_set(poster_set, "693134", "Dune: Part Two", 2024)
+        goto(page, f"/collections/franchises/{franchise['id']}")
+        section.get_by_role("button", name="Check set").click()
+        wait_for(lambda: designer_of(second) == "mikenobbs", what="the pending poster")
+        section.locator("[data-movie='693134']").get_by_text("MediUX, mikenobbs").wait_for()
+        assert section.get_by_text("Pending").count() == 0
+        parts = [*world.tmdb.collections[series]["parts"], (1170608, "Dune: Part Three", "2026-12-16")]
+        world.tmdb.add_collection(series, "Dune Filmreihe", parts)
+        world.mediux.add_to_collection_set(poster_set, "1170608", "Dune: Part Three", 2026)
+        third = world.plex.add_movie("Dune: Part Three", 2026, "1170608")
+        goto(page, "/")
+        page.get_by_role("button", name="Sync now").click()
+        wait_for(lambda: designer_of(third) == "mikenobbs", what="the poster of the new movie")
+        goto(page, f"/item/{third}")
+        section.get_by_text("Filme, 3 of 3 movies").wait_for()
+        section.get_by_role("button", name="Unlink").click()
+        page.click("[role=dialog] button[type=submit]")
+        section.get_by_text("No set linked").wait_for()
+        assert not franchise_sets.links() and binding_of(third) is None
+        assert Path(db.get().scalar("SELECT file FROM slots WHERE id=?", (f"m:{third}",))).exists()
+        world.plex.items.pop(third)
+        steps.ok("A new movie of the franchise gets its poster from the set; unlinked, the files stay", page)
+
+        # 42n — Delayed save responses keep newer flow settings and serialize overlapping saves
+        s_resp = page.request.post(
+            BASE + "/api/flows",
+            headers={"X-Programarr": "1"},
+            data={"name": "Save race check"},
+        )
+        assert s_resp.ok, s_resp.text()
+        s_flow_id = s_resp.json()["id"]
+        save_page = browser.new_page(viewport={"width": 1360, "height": 900})
+        save_page.on("pageerror", lambda exc: errors.append(str(exc)))
+        save_page.add_init_script(
+            f"""(() => {{
+                const origFetch = window.fetch.bind(window);
+                window.__holdNextPut = false;
+                window.__putInFlight = 0;
+                window.__maxPutInFlight = 0;
+                window.__putCount = 0;
+                window.__releases = [];
+                window.fetch = async (input, init) => {{
+                    const url = typeof input === "string" ? input : (input instanceof URL ? input.toString() : input.url);
+                    const method = (init?.method || (input instanceof Request ? input.method : "GET")).toUpperCase();
+                    if (method === "PUT" && url.includes("/api/flows/{s_flow_id}")) {{
+                        window.__putCount += 1;
+                        window.__putInFlight += 1;
+                        window.__maxPutInFlight = Math.max(window.__maxPutInFlight, window.__putInFlight);
+                        const res = await origFetch(input, init);
+                        if (window.__holdNextPut) {{
+                            window.__holdNextPut = false;
+                            await new Promise((resolve) => window.__releases.push(resolve));
+                        }}
+                        window.__putInFlight -= 1;
+                        return res;
+                    }}
+                    return origFetch(input, init);
+                }};
+            }})();"""
+        )
+        goto(save_page, f"/flows/{s_flow_id}")
+        save_page.wait_for_selector("[data-action=settings]")
+        save_page.click("[data-action=settings]")
+        save_page.wait_for_selector("#flow-name")
+
+        # (a) Keyboard Ctrl+S: typing while PUT is held preserves the newer edit and keeps Unsaved visible.
+        save_page.fill("#flow-name", "First edit")
+        save_page.evaluate("() => { window.__holdNextPut = true; }")
+        save_page.keyboard.press("Control+s")
+        save_page.wait_for_function("() => window.__releases.length === 1")
+        save_page.fill("#flow-name", "Second edit")
+        save_page.evaluate("() => { window.__releases.shift()(); }")
+        save_page.wait_for_function("() => window.__putInFlight === 0")
+        assert save_page.input_value("#flow-name") == "Second edit"
+        assert save_page.locator("text=Unsaved").is_visible()
+        assert not save_page.locator("[data-action=save]").is_disabled()
+        save_page.keyboard.press("Control+s")
+        save_page.wait_for_selector("text=Unsaved", state="detached")
+        saved_after_a = page.request.get(BASE + f"/api/flows/{s_flow_id}", headers={"X-Programarr": "1"}).json()
+        assert saved_after_a["name"] == "Second edit", saved_after_a
+
+        # (b) Button save + overlapping Ctrl+S: serialized (max 1 PUT in flight) and newer edit persists.
+        save_page.fill("#flow-name", "Third edit")
+        save_page.evaluate("() => { window.__holdNextPut = true; window.__maxPutInFlight = 0; window.__putCount = 0; }")
+        save_page.click("[data-action=save]")
+        save_page.wait_for_function("() => window.__releases.length === 1")
+        save_page.click("[data-action=settings]")
+        save_page.wait_for_selector("#flow-name")
+        save_page.fill("#flow-name", "Fourth edit")
+        save_page.keyboard.press("Control+s")
+        save_page.wait_for_timeout(150)
+        assert save_page.evaluate("() => window.__putInFlight") == 1
+        assert save_page.evaluate("() => window.__maxPutInFlight") == 1
+        save_page.evaluate("() => { window.__releases.shift()(); }")
+        save_page.wait_for_function("() => window.__putCount === 2 && window.__putInFlight === 0")
+        save_page.wait_for_selector("text=Unsaved", state="detached")
+        assert save_page.input_value("#flow-name") == "Fourth edit"
+        saved_after_b = page.request.get(BASE + f"/api/flows/{s_flow_id}", headers={"X-Programarr": "1"}).json()
+        assert saved_after_b["name"] == "Fourth edit", saved_after_b
+
+        save_page.set_viewport_size({"width": 390, "height": 844})
+        assert not save_page.evaluate("() => document.documentElement.scrollWidth > window.innerWidth + 1"), (
+            "Flow editor overflows horizontally at phone width"
+        )
+        save_page.set_viewport_size({"width": 1360, "height": 900})
+        steps.ok("Flow editor: delayed save keeps newer edits and serializes saves", save_page)
+        save_page.close()
+        page.request.delete(BASE + f"/api/flows/{s_flow_id}", headers={"X-Programarr": "1"})
 
         # 43
         visited: set[str] = set()

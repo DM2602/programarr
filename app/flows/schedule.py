@@ -47,13 +47,17 @@ class Cron:
 def _field(text: str, low: int, high: int, names: dict[str, int] | None, what: str) -> frozenset[int]:
     values: set[int] = set()
     for part in text.lower().split(","):
+        if not part:
+            raise ScheduleError(f"Cron: empty entry in the {what} field")
         step = 1
         if "/" in part:
             part, step_text = part.split("/", 1)
+            if not part:
+                raise ScheduleError(f"Cron: missing value before '/' in the {what} field")
             if not step_text.isdigit() or int(step_text) < 1:
                 raise ScheduleError(f"Cron: invalid step in the {what} field")
             step = int(step_text)
-        if part in ("*", ""):
+        if part == "*":
             start, end = low, high
         elif "-" in part:
             first, last = part.split("-", 1)
