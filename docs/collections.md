@@ -4,7 +4,7 @@
 
 Keep Plex collections in step with your lists, and arrange where Plex shows them.
 
-[Collections from a flow](#collections-from-a-flow) · [Smart rule preview](#smart-rule-preview) · [Queue](#queue) · [One collection](#one-collection) · [Other collections](#other-collections) · [Franchise posters](#franchise-posters) · [Home screen](#home-screen) · [Dates and weekdays](#dates-and-weekdays)
+[Collections from a flow](#collections-from-a-flow) · [Smart collections](#smart-collections) · [Queue](#queue) · [One collection](#one-collection) · [Other collections](#other-collections) · [Franchise posters](#franchise-posters) · [Home screen](#home-screen) · [Dates and weekdays](#dates-and-weekdays)
 
 ## Collections from a flow
 
@@ -36,23 +36,72 @@ For dynamic sets of ordinary collections (one per **director**, **studio**, or *
 collections** output described in [Flows](lists-and-flows.md#grouped-collections). Each child keeps its own Plex key,
 poster, visibility, and Home placement, and groups that lose eligibility stay in Plex with a note explaining why.
 
-## Smart rule preview
+## Smart collections
 
-The **Smart rules** tab (`/collections?tab=smart`) lets you preview native Plex smart-collection filters on one
-enabled movie library without creating a collection or writing membership.
+The **Smart rules** tab (`/collections?tab=smart`) lets you preview and save native Plex smart collections on one
+enabled movie library.
 
 - Build a single `AND` rule with **genre** (`is` / `is not`), **watch status** (`unwatched` / `watched`), and
   rolling relative **date added** (`in the last` / `not in the last` N days, weeks, months, or years). Months are
   sent to Plex using its `mon` suffix (not `m`, which Plex treats as minutes).
 - Library genres are submitted using Plex's filter keys, so labels such as `Action & Adventure` work cleanly.
-- Choose a sort order and an optional cap (1–500). Changing the library, rules, sort, or cap clears the current
-  preview until you run **Preview** again. Random sort returns one sample page per preview; run **Preview** again to
-  reshuffle.
-- Plex evaluates the query directly for the connected account (for example
-  `type=1&unwatched=1&genre=Thriller&addedAt>>=-30d&sort=addedAt:desc`).
-- Programarr shows the connected server and account, the total and capped counts, rolling-date status, matching
-  titles with paging, and the list of features not supported yet (OR/nested groups, saving smart collections,
-  per-viewer personalization, and show/season/episode rules).
+- Choose a sort order and an optional cap (1–500). **Preview** is strictly read-only and creates nothing in Plex.
+  Random sort returns one sample page per preview; run **Preview** again to reshuffle.
+- Enter a **Collection name** and click **Save smart collection** to create an owned native smart collection in Plex.
+  Plex evaluates its rule continuously, so watch-state and library changes update the collection's matches without
+  another Programarr flow run.
+- Choose [whose watch status](#whose-watch-status) the rule uses: that of the server account or of each viewer.
+- Open a saved smart collection under **Collections › Managed** to **Refresh preview**, edit its rule or name in
+  place, set its poster, configure **Home** and **Recommended** visibility (where the Plex server supports it), or
+  **Stop managing** while keeping the collection intact in Plex.
+- **Safety:** Programarr never sends ordinary membership mutations (`add`, `remove`, `move`, or `collectionSort`) for
+  owned smart collections, excludes them from the queue and **Other** bulk cleanup, refuses to overwrite unrelated
+  collections with the same name, recovers lost create responses without duplicate writes, and reports unsupported
+  servers or mismatched rules instead of silently creating a static collection.
+- **Not supported yet:** OR/nested rule groups, show/season/episode smart rules, and additional filter fields.
+
+Optional manual real-Plex check (never run from pytest or the demo):
+
+1. Save a disposable smart collection from **Collections › Smart rules** and confirm Plex shows it as a smart
+   collection.
+2. Mark one matching movie watched in Plex, click **Refresh preview**, and confirm the list updates without running
+   a flow.
+3. Edit the rule in place, verify Plex shows the updated filter, then **Stop managing** or delete the disposable
+   collection.
+
+### Whose watch status
+
+**Watch status of** decides for whom a rule such as *Unwatched* applies. Plex does the filtering, so it stays one
+collection.
+
+| Choice | Who sees what |
+| --- | --- |
+| **Server account** (default) | Everyone sees the titles that match the watch status of the server's account |
+| **Current viewer** | Each viewer sees the titles that match their own watch status |
+
+- It only has an effect in a rule with a **watch status**.
+- It does not decide who gets to see the collection. That is **Friends' Home** on the
+  [page of the collection](#one-collection), and one does not change the other.
+- Previews always show the view of the account set up under **Settings › Plex**. Programarr never asks for the watch
+  status or the sign-in of other viewers, so it cannot show what they see.
+- Programarr reads the setting back from Plex before it counts as saved. If Plex does not offer or confirm **Current
+  viewer**, you get an error: a saved collection stays as it was, a new one is removed again. Plex Media Server 1.25.6
+  or newer is required.
+- If the setting was changed in Plex, the preview of the collection says so. Save the collection again to correct it.
+
+Optional manual check with two accounts. The automated tests use a simulated Plex with two made-up viewers, so only
+this check shows what a real server does. It creates a collection on your server and marks two movies as watched:
+
+1. Take a second account that can open the movie library, a friend's or one of your Plex Home. Programarr needs
+   neither its password nor a token.
+2. Pick two movies of one genre that neither account has watched. In Plex, mark movie A as watched with the server's
+   account and movie B with the second account.
+3. Save a smart collection *Unwatched* of this genre without a cap, with **Current viewer**. Open it in Plex with both
+   accounts: the server's account sees B but not A, the second account sees A but not B.
+4. Rename the collection in Programarr and reload the page. The choice is still **Current viewer**, and Plex has the
+   same single collection.
+5. Switch to **Server account**. Both accounts now see B but not A. **Friends' Home** is the same as before.
+6. Delete the collection and mark A and B as unwatched again.
 
 ## Queue
 

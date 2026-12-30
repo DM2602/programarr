@@ -342,7 +342,7 @@ def test_scheduler_due(world):
 
 def test_fresh_database_and_backup_before_upgrade(tmp_path, monkeypatch):
     database = db.Database(tmp_path / "programarr.db")
-    assert database.scalar("PRAGMA user_version") == db.SCHEMA_VERSION == 19
+    assert database.scalar("PRAGMA user_version") == db.SCHEMA_VERSION == 21
     database.close()
     # A file from version 1: copied before the migration, data kept, the list and flow tables added.
     path = tmp_path / "old.db"
@@ -493,7 +493,7 @@ def test_fresh_database_and_backup_before_upgrade(tmp_path, monkeypatch):
 
     database = db.init(path)
     settings.reset_cache()
-    assert database.scalar("PRAGMA user_version") == db.SCHEMA_VERSION == 19
+    assert database.scalar("PRAGMA user_version") == db.SCHEMA_VERSION == 21
     assert (tmp_path / "programarr-pre-v15.db").exists()
     for key in settings.FIXED_URLS:
         assert settings.get(key) == settings.DEFAULTS[key]
@@ -559,13 +559,47 @@ def test_fresh_database_and_backup_before_upgrade(tmp_path, monkeypatch):
     conn.commit()
     conn.close()
     database = db.Database(path_v18)
-    assert database.scalar("PRAGMA user_version") == db.SCHEMA_VERSION == 19
+    assert database.scalar("PRAGMA user_version") == db.SCHEMA_VERSION == 21
     assert database.scalar("SELECT title FROM items WHERE key='42'") == "Kept"
     assert database.scalar("SELECT action FROM history WHERE slot_id='m:42'") == "write"
     assert database.scalar("SELECT status FROM reviews WHERE item_key='42'") == "open"
     assert (tmp_path / "programarr-pre-v18.db").exists()
     indexes = {row["name"] for row in database.query("SELECT name FROM sqlite_master WHERE type='index'")}
     assert {"history_slot_id", "reviews_item_status", "items_tmdb", "items_tvdb", "items_imdb"} <= indexes
+    database.close()
+    # A file from version 19: copied before migration, existing collections kept with smart=0 defaults.
+    path_v19 = tmp_path / "v19.db"
+    conn = sqlite3.connect(path_v19)
+    conn.executescript("".join(getattr(db, f"SCHEMA_V{n}") for n in range(1, 20)) + "\nPRAGMA user_version=19;")
+    conn.execute("INSERT INTO collections (id, library_key, name_template, title, plex_key, show_home) "
+                 "VALUES (7, '1', 'Favorites', 'Favorites', '888', 1)")
+    conn.commit()
+    conn.close()
+    database = db.Database(path_v19)
+    assert database.scalar("PRAGMA user_version") == db.SCHEMA_VERSION == 21
+    assert (tmp_path / "programarr-pre-v19.db").exists()
+    assert database.one("SELECT title, plex_key, show_home, smart, smart_rule, smart_query "
+                        "FROM collections WHERE id=7") == {
+        "title": "Favorites", "plex_key": "888", "show_home": 1,
+        "smart": 0, "smart_rule": None, "smart_query": None,
+    }
+    database.close()
+    # A file from version 20: copied before migration, a saved smart collection goes on with the server account.
+    path_v20 = tmp_path / "v20.db"
+    conn = sqlite3.connect(path_v20)
+    conn.executescript("".join(getattr(db, f"SCHEMA_V{n}") for n in range(1, 21)) + "\nPRAGMA user_version=20;")
+    conn.execute("INSERT INTO collections (id, library_key, name_template, title, plex_key, show_shared, smart, smart_query) "
+                 "VALUES (8, '1', 'Unwatched', 'Unwatched', '889', 1, 1, 'type=1&unwatched=1')")
+    conn.commit()
+    conn.close()
+    database = db.Database(path_v20)
+    assert database.scalar("PRAGMA user_version") == db.SCHEMA_VERSION == 21
+    assert (tmp_path / "programarr-pre-v20.db").exists()
+    assert database.one("SELECT title, plex_key, show_shared, smart, smart_query, play_state "
+                        "FROM collections WHERE id=8") == {
+        "title": "Unwatched", "plex_key": "889", "show_shared": 1, "smart": 1, "smart_query": "type=1&unwatched=1",
+        "play_state": "server",
+    }
     database.close()
     monkeypatch.setattr(db, "SCHEMA_VERSION", 1)
     with pytest.raises(RuntimeError, match="newer Programarr"):

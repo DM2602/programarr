@@ -1564,19 +1564,147 @@ def run_browser(world, keep: bool, shots: Path | None) -> int:
                     pass
             page.unroute("**/api/collections/smart/preview", delay_lib1)
 
-        # Phone width check
+        # Phone width check on smart rules tab
         page.set_viewport_size({"width": 390, "height": 844})
         overflow = page.evaluate("() => document.documentElement.scrollWidth > window.innerWidth + 1")
         assert not overflow, "Smart rules tab overflows horizontally at phone width"
         page.set_viewport_size({"width": 1360, "height": 900})
 
-        # Clean up temporary smart-rule movies & library before link crawl
+        # Task 07: save smart collection, open detail page, toggle Home, refresh after watch change, edit in place, stop managing
+        page.select_option("#smart-library", "1")
+        page.wait_for_load_state("networkidle")
+        genre_select = page.get_by_label("Rule 2 genre")
+        genre_select.select_option(label="Thriller")
+        page.fill("#smart-title", "E2E Smart Thrillers")
+        page.click("[data-action=smart-save]")
+        page.wait_for_selector("[data-action=smart-open-saved]")
+        page.wait_for_selector("[data-saved-smart='E2E Smart Thrillers']")
+        saved_row = db.get().one("SELECT id, plex_key FROM collections WHERE smart=1 AND title='E2E Smart Thrillers'")
+        assert saved_row and saved_row["plex_key"]
+        saved_id = saved_row["id"]
+        saved_plex_key = saved_row["plex_key"]
+
+        # Open detail page, verify live preview & watch-state update without running any flow
+        page.click("[data-action=smart-open-saved]")
+        page.wait_for_selector("[data-testid=smart-collection-matches]")
+        wait_for(
+            lambda: "25 matches" in page.inner_text("[data-testid=smart-collection-matches]"),
+            timeout=5,
+            what="smart collection live preview loads 25 matches",
+        )
+        world.plex.set_movie(temp_keys[0], viewCount=1)
+        page.click("[data-action=smart-refresh-preview]")
+        wait_for(
+            lambda: "24 matches" in page.inner_text("[data-testid=smart-collection-matches]"),
+            timeout=5,
+            what="smart collection refresh reflects watched movie",
+        )
+
+        # Toggle Home visibility on the saved smart collection
+        page.click("[data-visibility=show_home] label")
+        wait_for(
+            lambda: (
+                f"custom.collection.1.{saved_plex_key}" in world.plex.hub_order["1"]
+                and world.plex.hub_flags("1", "E2E Smart Thrillers")[1]
+            ),
+            timeout=5,
+            what="smart Home flag enabled",
+        )
+
+        # Phone width check on saved smart collection detail page
+        page.set_viewport_size({"width": 390, "height": 844})
+        overflow = page.evaluate("() => document.documentElement.scrollWidth > window.innerWidth + 1")
+        assert not overflow, "Smart collection detail page overflows horizontally at phone width"
+        page.set_viewport_size({"width": 1360, "height": 900})
+
+        # Task 08: whose watch status counts. One collection, other titles per account, kept over a reload
+        smart = world.plex.collections[saved_plex_key]
+        flags = world.plex.hub_flags("1", "E2E Smart Thrillers")
+        friend = world.plex.viewers[world.plex.add_viewer("friend", temp_keys[1], temp_keys[2])]
+        account = page.locator("[data-testid=smart-preview-account]")
+        assert account.inner_text() == "View of the configured account (owner) on Testserver", account.inner_text()
+        page.click("[data-action=edit-smart-rule]")
+        choice = page.get_by_role("group", name="Watch status of")
+        choice.get_by_role("button", name="Server account", pressed=True).wait_for()
+        assert "Everyone sees the same titles." in page.inner_text("[data-testid=smart-play-state]")
+        choice.get_by_role("button", name="Current viewer").click()
+        page.get_by_text("Each viewer sees titles by their own watch status.").wait_for()
+        page.click("[data-action=smart-save]")
+        page.wait_for_selector("[data-action=smart-open-saved]")
+        page.locator("[data-saved-smart='E2E Smart Thrillers']").get_by_text("Current viewer").wait_for()
+        assert smart["viewer_filter"] is True and world.plex.hub_flags("1", "E2E Smart Thrillers") == flags
+        own, others = ({row["ratingKey"] for row in world.plex._smart_items(smart, who)} for who in (None, friend))
+        assert others - own == {temp_keys[0]} and own - others == set(temp_keys[1:3]), (own, others)
+        titles = [entry["title"] for entry in world.plex.collections.values()]
+        assert titles.count("E2E Smart Thrillers") == 1, titles
+        page.reload()
+        choice.get_by_role("button", name="Current viewer", pressed=True).wait_for()
+        page.set_viewport_size({"width": 390, "height": 844})
+        overflow = page.evaluate("() => document.documentElement.scrollWidth > window.innerWidth + 1")
+        assert not overflow, "The choice of the watch status overflows horizontally at phone width"
+        page.set_viewport_size({"width": 1360, "height": 900})
+
+        # The preview stays that of the configured account, and says so when Plex uses something else than saved
+        goto(page, f"/collections/{saved_id}")
+        account.wait_for()
+        assert account.inner_text().endswith("on Testserver. Other viewers can see other titles."), account.inner_text()
+        assert "24 matches" in page.inner_text("[data-testid=smart-collection-matches]")
+        smart["viewer_filter"] = False
+        page.click("[data-action=smart-refresh-preview]")
+        page.get_by_text("Plex uses the watch status of the server account, not of the current viewer as saved.").wait_for()
+
+        # A Plex too old for it offers the server account only
+        version, world.plex.version = world.plex.version, "1.25.5"
+        goto(page, f"/collections?tab=smart&edit={saved_id}")
+        page.get_by_text("1.25.6 or newer is required for Current viewer").wait_for()
+        assert choice.get_by_role("button", name="Current viewer").is_disabled()
+        choice.get_by_role("button", name="Server account").click()
+        page.click("[data-action=smart-save]")
+        wait_for(
+            lambda: db.get().scalar("SELECT play_state FROM collections WHERE id=?", (saved_id,)) == "server",
+            timeout=5,
+            what="smart collection back on the server account",
+        )
+        world.plex.version = version
+        world.plex.viewers.clear()
+        assert set(world.plex.asked_by) == {"owner"}
+        steps.ok("Smart collections: each viewer's own watch status in one collection, apart from Home", page)
+        goto(page, f"/collections/{saved_id}")
+
+        # Edit rule & title in place
+        page.click("[data-action=edit-smart-rule]")
+        page.wait_for_selector("[data-action=smart-cancel-edit]")
+        page.fill("#smart-title", "E2E Smart Dramas")
+        page.get_by_label("Rule 2 genre").select_option(label="Drama")
+        page.click("[data-action=smart-save]")
+        wait_for(
+            lambda: db.get().scalar("SELECT title FROM collections WHERE id=?", (saved_id,)) == "E2E Smart Dramas",
+            timeout=5,
+            what="smart collection renamed in place",
+        )
+        assert db.get().scalar("SELECT plex_key FROM collections WHERE id=?", (saved_id,)) == saved_plex_key
+
+        # Stop managing keeps the smart collection in Plex
+        page.click("[data-saved-smart='E2E Smart Dramas'] [data-action=smart-stop-managing]")
+        page.get_by_role("dialog").get_by_role("button", name="Stop managing").click()
+        wait_for(
+            lambda: db.get().one("SELECT id FROM collections WHERE id=?", (saved_id,)) is None,
+            timeout=5,
+            what="smart collection stopped managing",
+        )
+        assert saved_plex_key in world.plex.collections
+
+        # Clean up temporary smart-rule movies, smart collection & library before link crawl
+        world.plex.collections.pop(saved_plex_key, None)
+        hub_ident = f"custom.collection.1.{saved_plex_key}"
+        if hub_ident in world.plex.hub_order.get("1", []):
+            world.plex.hub_order["1"].remove(hub_ident)
         for mk in temp_keys:
             world.plex.items.pop(mk, None)
         world.plex.sections.pop("3", None)
         world.plex.hub_order.pop("3", None)
         db.get().execute("DELETE FROM libraries WHERE key='3'")
-        steps.ok("Smart rules: genre round-trip, invalidation, delayed race and phone layout", page)
+        steps.ok("Smart collections: preview, save, watch-state refresh, Home toggle, edit, stop managing and phone layout", page)
 
         # 42k — Grouped collections: dry-run preview, phone layout
         g_resp = page.request.post(

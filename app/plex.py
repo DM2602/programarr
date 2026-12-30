@@ -26,10 +26,24 @@ NOT_FILES = "Genre,Country,Guid,Rating,Collection,Director,Writer,Role,Producer,
 
 # Collection order in Plex' advanced settings
 COLLECTION_SORT = {"release": 0, "alpha": 1, "custom": 2}
+MIN_SMART_VERSION = (1, 22, 3)
+# Whose activity a smart collection filters by, in the same settings: 0 always the server's account, 1 whoever opens it.
+# Plex' release notes have it since 1.25.6.
+VIEWER_FILTER = "collectionFilterBasedOnUser"
+MIN_VIEWER_VERSION = (1, 25, 6)
 
 _machines: dict[str, str] = {}  # server address -> machine identifier
 
 _LEGACY = re.compile(r"com\.plexapp\.agents\.(?P<agent>[a-z]+)://(?P<id>[^/?]+)")
+_VERSION_RE = re.compile(r"^(\d+)\.(\d+)(?:\.(\d+))?")
+
+
+def parse_version(version: str | None) -> tuple[int, int, int] | None:
+    """Leading (major, minor, patch) tuple from a Plex server version string, or None if unparseable."""
+    match = _VERSION_RE.match(str(version or "").strip())
+    if not match:
+        return None
+    return (int(match.group(1)), int(match.group(2)), int(match.group(3) or 0))
 
 
 class PlexError(Exception):
@@ -379,6 +393,30 @@ class Plex:
     async def _uri(self, item_keys: list[str]) -> str:
         return f"server://{await self.machine()}/com.plexapp.plugins.library/library/metadata/{','.join(item_keys)}"
 
+    async def _smart_uri(self, section_key: str, query_string: str) -> str:
+        return (f"server://{await self.machine()}/com.plexapp.plugins.library"
+                f"/library/sections/{section_key}/all?{query_string}")
+
+    async def create_smart_collection(self, section_key: str, plex_type: int, title: str, query_string: str) -> dict:
+        """Create a native Plex smart collection and return its returned Metadata entry."""
+        response = await self._request("POST", "/library/collections", {
+            "type": plex_type, "title": title, "smart": 1, "sectionId": section_key,
+            "uri": await self._smart_uri(section_key, query_string),
+        })
+        try:
+            meta = response.json().get("MediaContainer", {}).get("Metadata", [])
+        except ValueError as exc:
+            raise PlexError("Unexpected response from Plex when creating a smart collection") from exc
+        if not meta or not meta[0].get("ratingKey"):
+            raise PlexError("Plex did not create the smart collection")
+        return meta[0]
+
+    async def update_smart_collection(self, rating_key: str, section_key: str, query_string: str) -> None:
+        """Replace the filter URI of an existing native Plex smart collection."""
+        await self._request("PUT", f"/library/collections/{rating_key}/items", {
+            "uri": await self._smart_uri(section_key, query_string),
+        })
+
     async def collections(self, section_key: str) -> list[dict]:
         data = await self._get(f"/library/sections/{section_key}/collections", {"includeExternalMedia": 0})
         return data.get("Metadata", []) or []
@@ -430,6 +468,21 @@ class Plex:
     async def collection_settings(self, rating_key: str, **values: int) -> None:
         """Advanced settings such as collectionSort (see COLLECTION_SORT)."""
         await self._request("PUT", f"/library/collections/{rating_key}/prefs", values)
+
+    async def viewer_filter(self, rating_key: str) -> bool | None:
+        """Whether a smart collection filters by whoever opens it (True) or always by the server's account (False).
+        None if Plex does not list the setting with both values for this collection."""
+        data = await self._get(f"/library/collections/{rating_key}", {"includePreferences": 1})
+        preferences = next(iter(data.get("Metadata") or []), {}).get("Preferences")
+        listed = _rows(preferences, "Setting") if isinstance(preferences, dict) else []
+        setting = next((entry for entry in listed if entry.get("id") == VIEWER_FILTER), None)
+        if setting is None:
+            return None
+        values = {entry.split(":", 1)[0] for entry in str(setting.get("enumValues") or "0|1").split("|")}
+        return str(setting.get("value")).lower() in ("1", "true") if {"0", "1"} <= values else None
+
+    async def set_viewer_filter(self, rating_key: str, viewer: bool) -> None:
+        await self.collection_settings(rating_key, **{VIEWER_FILTER: int(viewer)})
 
     async def edit_title(self, section_key: str, rating_key: str, title: str, plex_type: int = TYPE_COLLECTION) -> None:
         await self._request("PUT", f"/library/sections/{section_key}/all", {

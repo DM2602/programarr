@@ -182,8 +182,11 @@ def conflicts(flow_id: int, graph: dict) -> list[str]:
     node_type = TYPES.get(NODE_TYPE)
     grouped_type = TYPES.get(GROUPED_NODE_TYPE)
     others = db.get().query(
-        "SELECT c.library_key, c.name_template, c.title, c.group_dimension, f.name AS flow_name FROM collections c "
-        "JOIN flows f ON f.id=c.flow_id WHERE c.flow_id<>? AND c.in_flow=1 AND f.dry_run=0", (flow_id,))
+        "SELECT c.library_key, c.name_template, c.title, c.group_dimension, c.smart, f.name AS flow_name "
+        "FROM collections c LEFT JOIN flows f ON f.id=c.flow_id "
+        "WHERE ((c.flow_id<>? AND c.in_flow=1 AND f.dry_run=0) OR (c.smart=1 AND c.plex_key IS NOT NULL))",
+        (flow_id,),
+    )
     other_live_flows = db.get().query(
         "SELECT id, name, graph FROM flows WHERE id<>? AND dry_run=0", (flow_id,))
     found: list[str] = []
@@ -206,7 +209,10 @@ def conflicts(flow_id: int, graph: dict) -> list[str]:
                         "{" not in name and (other["title"] or "").casefold() == " ".join(name.split()).casefold())
                 if same:
                     title = other["title"] or resolve(other["name_template"], None)
-                    found.append(f"The flow «{other['flow_name']}» keeps the collection «{title}» in this library")
+                    if other.get("smart"):
+                        found.append(f"A saved smart collection named «{title}» already exists in this library")
+                    else:
+                        found.append(f"The flow «{other['flow_name']}» keeps the collection «{title}» in this library")
                     break
         elif kind == GROUPED_NODE_TYPE and grouped_type is not None:
             try:

@@ -1,20 +1,30 @@
-import { PhotoIcon } from "@heroicons/react/24/outline";
+import { ArrowPathIcon, PhotoIcon } from "@heroicons/react/24/outline";
 import { useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { api, errorText, unwrap, type Schemas } from "../../api/client";
 import { useRunJob } from "../../api/jobs";
-import { useCollection } from "../../api/queries";
+import { useCollection, useSmartCollectionPreview } from "../../api/queries";
 import { Button, ButtonLink } from "../../components/Button";
 import { Segmented, Switch, Tabs } from "../../components/Controls";
 import { useDialogs } from "../../components/Dialogs";
 import { useToast } from "../../components/Toasts";
-import { Card, Empty, Loading, Notice, PageHeader, Section } from "../../components/ui";
-import { dateOnly, timeAgo } from "../../lib/format";
+import { Badge, Card, Empty, Loading, Notice, PageHeader, Section } from "../../components/ui";
+import { dateOnly, plural, timeAgo } from "../../lib/format";
 import { useTitle } from "../../lib/useTitle";
 import { OutputFacts } from "../flows/common";
 import { KindIcon, POSTER_FALLBACK, Ratings } from "../lists/common";
-import { CollectionState, ORDER_LABELS, ServiceBadge, SYNC_LABELS, type CollectionDetail } from "./common";
+import {
+  CollectionState,
+  ORDER_LABELS,
+  PLAY_STATE_LABEL,
+  PLAY_STATES,
+  PlayStateNotice,
+  PreviewAccount,
+  ServiceBadge,
+  SYNC_LABELS,
+  type CollectionDetail,
+} from "./common";
 import { CollectionPosterPicker } from "./PosterPicker";
 import { MONTH_DAYS, MONTHS, WEEKDAYS, scheduleState, scheduleText } from "./schedule";
 
@@ -270,9 +280,93 @@ function Titles({ collection }: { collection: CollectionDetail }) {
   );
 }
 
+function SmartMatches({ collection }: { collection: CollectionDetail }) {
+  const [page, setPage] = useState(1);
+  const { data, isPending, isFetching, error, refetch } = useSmartCollectionPreview(collection.id, page, !!collection.plex_key);
+  useEffect(() => {
+    if (data && page > data.pages) {
+      setPage(data.pages);
+    }
+  }, [data, page]);
+  if (!collection.plex_key) {
+    return <Empty title="Not created in Plex yet">Open Edit rule to retry creating this smart collection in Plex.</Empty>;
+  }
+  return (
+    <div className="space-y-4" data-testid="smart-collection-matches">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2 text-sm text-gray-300">
+          {data && (
+            <>
+              <span className="font-semibold text-gray-100">{plural(data.total, "match", "matches")}</span>
+              {data.rolling_dates && <Badge tone="blue">Rolling dates</Badge>}
+              <PreviewAccount preview={data} />
+            </>
+          )}
+        </div>
+        <Button
+          size="sm"
+          disabled={isFetching}
+          onClick={() => void refetch()}
+          icon={<ArrowPathIcon className="h-4 w-4" />}
+          data-action="smart-refresh-preview"
+        >
+          {isFetching ? "Refreshing…" : "Refresh preview"}
+        </Button>
+      </div>
+      {error && <Notice tone="red">{errorText(error)}</Notice>}
+      {data && !isFetching && <PlayStateNotice preview={data} collection={collection} />}
+      {isPending ? (
+        <Loading text="Reading Plex…" />
+      ) : data?.items.length ? (
+        <Card className="divide-y divide-gray-700">
+          {data.items.map((item) => (
+            <div key={item.key} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
+              <div className="min-w-0">
+                {item.in_programarr ? (
+                  <Link
+                    to={`/item/${item.key}`}
+                    className="font-semibold text-indigo-300 hover:text-indigo-200 hover:underline"
+                  >
+                    {item.title}
+                  </Link>
+                ) : (
+                  <span className="font-semibold text-gray-100">{item.title}</span>
+                )}
+                {item.year && <span className="ml-1.5 text-sm text-gray-400">({item.year})</span>}
+                {item.genres.length > 0 && <p className="text-xs text-gray-400">{item.genres.join(", ")}</p>}
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge tone={item.watched ? "gray" : "green"}>{item.watched ? "Watched" : "Unwatched"}</Badge>
+                {item.added_at && <span className="text-xs text-gray-400">added {timeAgo(item.added_at)}</span>}
+              </div>
+            </div>
+          ))}
+        </Card>
+      ) : data ? (
+        <Empty title="No matching titles">Plex returned no movies for this rule right now.</Empty>
+      ) : null}
+      {data && data.pages > 1 && (
+        <div className="flex items-center justify-between gap-3">
+          <Button size="sm" disabled={isFetching || page <= 1} onClick={() => setPage((p) => p - 1)}>
+            Previous
+          </Button>
+          <span className="text-sm text-gray-400">
+            Page {data.page} of {data.pages}
+          </span>
+          <Button size="sm" disabled={isFetching || page >= data.pages} onClick={() => setPage((p) => p + 1)}>
+            Next
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function CollectionPage() {
   const { id = "" } = useParams();
   const collectionId = Number(id);
+  const queryClient = useQueryClient();
+  const toast = useToast();
   const { data: collection, isPending, error } = useCollection(collectionId);
   const [picking, setPicking] = useState(false);
   const run = useRunJob();
@@ -283,21 +377,49 @@ export function CollectionPage() {
   if (isPending) return <Loading />;
   if (error || !collection) return <Notice tone="red">{error?.message ?? "Collection not found"}</Notice>;
 
-  const facts = [
-    { label: "Library", value: collection.library },
-    { label: "Sync", value: SYNC_LABELS[collection.sync_mode] },
-    { label: "Order", value: ORDER_LABELS[collection.item_order] },
-    ...(collection.max_items ? [{ label: "Max", value: String(collection.max_items) }] : []),
-    ...(collection.synced_at ? [{ label: "Synced", value: timeAgo(collection.synced_at) }] : []),
-  ];
+  const facts = collection.smart
+    ? [
+      { label: "Library", value: collection.library },
+      { label: "Type", value: "Native smart" },
+      ...(collection.smart_summary ? [{ label: "Rule", value: collection.smart_summary }] : []),
+      ...(collection.plex_key && collection.play_state
+        ? [{ label: PLAY_STATE_LABEL, value: PLAY_STATES[collection.play_state].label }]
+        : []),
+      ...(collection.max_items ? [{ label: "Cap", value: String(collection.max_items) }] : []),
+      ...(collection.synced_at ? [{ label: "Synced", value: timeAgo(collection.synced_at) }] : []),
+    ]
+    : [
+      { label: "Library", value: collection.library },
+      { label: "Sync", value: SYNC_LABELS[collection.sync_mode] },
+      { label: "Order", value: ORDER_LABELS[collection.item_order] },
+      ...(collection.max_items ? [{ label: "Max", value: String(collection.max_items) }] : []),
+      ...(collection.synced_at ? [{ label: "Synced", value: timeAgo(collection.synced_at) }] : []),
+    ];
 
   const remove = async (keep: boolean) => {
     const ok = await dialogs.confirm(
       keep
-        ? { title: `Stop managing ${collection.title}?`, body: "The collection stays in Plex.", confirm: "Stop managing" }
+        ? {
+          title: `Stop managing ${collection.title}?`,
+          body: collection.smart ? "The smart collection stays in Plex." : "The collection stays in Plex.",
+          confirm: "Stop managing",
+        }
         : { title: `Delete ${collection.title} in Plex?`, body: "The titles stay in the library.", confirm: "Delete", danger: true },
     );
     if (!ok) return;
+    if (collection.smart && keep) {
+      try {
+        await unwrap(api.DELETE("/api/collections/smart/{collection_id}", { params: { path: { collection_id: collection.id } } }));
+        toast.show("Stopped managing; collection kept in Plex", { kind: "success", timeout: 3500 });
+        void queryClient.invalidateQueries({ queryKey: ["collections"] });
+        void queryClient.invalidateQueries({ queryKey: ["smart-collections"] });
+        void queryClient.invalidateQueries({ queryKey: ["collections-other"] });
+        navigate("/collections");
+      } catch (err) {
+        toast.show(errorText(err), { kind: "error" });
+      }
+      return;
+    }
     await run(
       () => unwrap(api.DELETE("/api/collections/{collection_id}", { params: { path: { collection_id: collection.id }, query: { keep } } })),
       keep ? "Removing…" : "Deleting…",
@@ -312,7 +434,9 @@ export function CollectionPage() {
         subtitle={
           <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <CollectionState collection={collection} />
-            {collection.flow_id ? (
+            {collection.smart ? (
+              <span>Plex smart collection</span>
+            ) : collection.flow_id ? (
               <Link to={`/flows/${collection.flow_id}`} className="text-indigo-300 hover:underline">
                 Flow {collection.flow_name}
               </Link>
@@ -322,7 +446,19 @@ export function CollectionPage() {
           </span>
         }
         actions={
-          !collection.in_flow ? (
+          collection.smart ? (
+            <>
+              <ButtonLink to={`/collections?tab=smart&edit=${collection.id}`} data-action="edit-smart-rule">
+                Edit rule
+              </ButtonLink>
+              <Button variant="ghost" onClick={() => void remove(true)} data-action="keep-collection">
+                Stop managing
+              </Button>
+              <Button variant="danger" onClick={() => void remove(false)} data-action="delete-collection">
+                Delete in Plex
+              </Button>
+            </>
+          ) : !collection.in_flow ? (
             <>
               <Button variant="ghost" onClick={() => void remove(true)} data-action="keep-collection">
                 Stop managing
@@ -368,8 +504,8 @@ export function CollectionPage() {
           </div>
         </div>
       </div>
-      <Section title="Titles" id="collection-titles">
-        <Titles collection={collection} />
+      <Section title={collection.smart ? "Matches in Plex" : "Titles"} id="collection-titles">
+        {collection.smart ? <SmartMatches collection={collection} /> : <Titles collection={collection} />}
       </Section>
       {picking && <CollectionPosterPicker collection={collection} onClose={() => setPicking(false)} />}
     </>

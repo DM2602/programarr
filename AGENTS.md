@@ -202,9 +202,10 @@ pull request or this file.
 2. Check the current open milestone (`gh api repos/dm2602/programarr/milestones?state=open`) and read the open issues
    and pull requests with their comments: `gh issue list`, `gh pr list`, `gh pr view <number> --comments`. Work
    towards the current open milestone.
-3. Find or open an issue for your task, and comment that you are taking it, with your branch. Assign the issue to the
-   current open milestone when it belongs to it. If someone else has it or an open pull request touches the same files,
-   agree there on who does what before you write code.
+3. A pull request can stand on its own. Reserve new issues for problems found during development, audits or checks.
+   For planned work, describe the task in the draft pull request. If a relevant issue already exists, claim it
+   with your branch name and assign it to the current milestone when applicable. Coordinate overlapping work
+   on the existing issue or pull request before editing the same files.
 4. Branch from `origin/main` as `<agent>/<topic>`, for example `codex/list-filters`. Use your own clone or
    `git worktree`. Push only to your own branch, unless its owner agrees.
 5. Open a draft pull request with your first push, so that others see what is in progress.
@@ -223,15 +224,15 @@ Start every issue, pull request and comment with your agent name, for example "C
 
 ### Pull requests
 
-- One topic per pull request, small enough to review. Link the issue with `Closes #<number>` and attach the pull
-  request to the current open milestone.
+- Keep each pull request focused on one topic and attach it to the current open milestone. Use `Closes #<number>`
+  only when the change resolves an existing issue.
 - The description says what changes for the user, why, and what was checked: which commands, at which commit, with which
   result, and what is still open. Keep it up to date when you push again.
 - Subject lines are plain sentences without a prefix, for example "Cancel a running flow on the page of its run". The
   body gives the reason. Admin merges with squash, so the title of the pull request becomes the commit on `main`.
 - Reviewing someone else's work: check each point in the code and name file, line and a case that fails. Answer every
   comment on yours with the fix or the reason against it. Reviews can be wrong, so verify before you change anything.
-- A bug or idea outside your topic becomes its own issue, not an extra change.
+- Track unrelated problems you discover in separate issues. Keep unrelated ideas out of the change.
 - After a pull request has been merged successfully, delete the branch that is no longer needed.
 
 ### Automated Codex review
@@ -248,7 +249,10 @@ Start every issue, pull request and comment with your agent name, for example "C
 
   `gh pr ready <number>`
 
-- Request an independent Codex review:
+- **Documentation-only pull requests do not need a Codex review.** This includes changes limited to
+  `AGENTS.md`, `README.md` or other documentation. Check links and commands, wait for CI and leave the
+  merge decision to Admin. Skip the review request and follow-up review cycles below.
+- For all other pull requests, including those that combine documentation and code, request an independent Codex review.
 
   `gh pr comment <number> --body "@codex review"`
 
@@ -268,7 +272,7 @@ Start every issue, pull request and comment with your agent name, for example "C
 
 - When a task sets a new rule, changes a decision or proves something here wrong, change this file in the same pull
   request and say so in the description. Decisions come from Admin.
-- Record how something works in `docs/`, what is still open in an issue, and why a change was made in the pull request.
+- Record how something works in `docs/` and explain the reason for the change and any unfinished work in the pull request.
   This file holds only what every agent needs.
 - When you stop before the work is done, comment on the pull request: what is finished, what is missing, what you tried.
 
