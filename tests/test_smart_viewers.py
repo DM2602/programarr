@@ -134,6 +134,23 @@ def test_choice_survives_edits_reloads_and_a_restart(world, client, movies):  # 
     assert again.json()["changed"] is False and world.plex.collection_calls == []
 
 
+async def test_recreation_restores_viewer_filter_and_home_visibility(world, client, movies):  # noqa: F811
+    collection_id, old_key = _created(client, "viewer")
+    assert client.put(f"/api/collections/{collection_id}", json={"show_home": True}).status_code == 200
+    world.plex.collections.pop(old_key)
+    world.plex.hub_order["1"].remove(f"custom.collection.1.{old_key}")
+
+    # An older client omits play_state when saving the missing collection.
+    response = _save(client, collection_id=collection_id)
+    assert response.status_code == 200, response.text
+    saved = _saved(client)
+    key = saved["plex_key"]
+    assert key != old_key and saved["id"] == collection_id
+    assert saved["play_state"] == _preview(client, collection_id)["play_state"] == "viewer"
+    assert await _seen(world, key, "friend") == [movies[0], movies[3]]
+    assert world.plex.hub_flags("1", saved["title"]) == (False, True, False)
+
+
 def test_a_new_rule_does_not_reset_the_choice(world, client, movies):  # noqa: F811
     collection_id, key = _created(client, "viewer")
     world.plex.viewer_filter_mode = "reset"
