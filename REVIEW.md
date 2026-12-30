@@ -2,41 +2,50 @@
 
 ## 1. Summary
 
-This review covers [main at ae72f84](https://github.com/DM2602/programarr/commit/ae72f84a7fd2b4d7d93b99e7013a9e317ea18f03) on 2026-12-29, after [#25](https://github.com/DM2602/programarr/pull/25) merged.
-The most urgent cases involve losing replacement artwork, losing clean originals for different editions, and removing list members when Plex stops returning identifiers.
-All three reproduced in isolated fixtures, including one run that reported success after removing the sole member of a simulated MDBList list.
-The frontend built and all 76 browser steps passed, while the Python suite exposed two Windows-specific test assumptions.
-Neither history scan flagged a secret, and the one Python dependency advisory concerns a Pillow operation I did not find in Programarr.
+The [original audit](https://github.com/DM2602/programarr/commit/ae72f84a7fd2b4d7d93b99e7013a9e317ea18f03) on 2026-12-29 identified 22 findings, including five carried forward from the previous review.
+By [6f7ce59 on main](https://github.com/DM2602/programarr/commit/6f7ce59d9602f4cad9c45700fe1f65c84a5d9bfe), 21 were fixed, including all three High findings involving artwork loss and destructive mirror updates.
+**SEC-08** ([#53](https://github.com/DM2602/programarr/issues/53)) is the only remaining finding. The dependency audit reported the Pillow advisory under a temporary exception, and a search of application code found no direct use of ImageMath.
+This follow-up reconciles the original findings against merged changes, tracked issues and test results.
 
 | Findings | Critical | High | Medium | Low | Nit | Total |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | At `ae72f84` | 0 | 3 | 9 | 6 | 4 | **22** |
-| Remaining at `8da8526` | 0 | 3 | 6 | 5 | 4 | **18** |
+| Fixed by `6f7ce59` | 0 | 3 | 9 | 5 | 4 | **21** |
+| Remaining at `6f7ce59` | 0 | 0 | 0 | 1 | 0 | **1** |
 
-The original count includes five carried findings and 17 new ones. Confidence describes the evidence for each finding.
-The deployment-dependent impact of SEC-09 is marked **Suspected**. Priority reflects likely impact on this application.
+### Follow-up verification
 
-### Issue tracking
+The 20 linked issues cover all 22 findings. Nineteen issues closed as completed. The finding entries below retain the original evidence, confidence, source locations and proposed fixes. Each entry links to its issue and identifies the fixing PR or its open status.
 
-[18 individual issues in v0.1.4](https://github.com/DM2602/programarr/issues?q=is%3Aissue%20milestone%3Av0.1.4%20%22Codebase%20review%20%2337%22%20in%3Abody) track the remaining work. Two existing issues cover four findings fixed since the review.
+| Merged PR | Findings | Change verified |
+| --- | --- | --- |
+| [#40](https://github.com/DM2602/programarr/pull/40) | BUG-09, BUG-10 | Retire stale set reviews and preserve pending season changes. |
+| [#41](https://github.com/DM2602/programarr/pull/41) | BUG-11, BUG-13 | Reject empty cron terms and keep unchanged schedules. |
+| [#65](https://github.com/DM2602/programarr/pull/65) | BUG-06 | Protect mirror members when Plex identifiers disappear. |
+| [#66](https://github.com/DM2602/programarr/pull/66) | BUG-04, BUG-05, BUG-07 | Protect replacement artwork and keep originals and backups separate across editions. |
+| [#67](https://github.com/DM2602/programarr/pull/67) | BUG-08 | Apply shared exclusions to Plex library sources. |
+| [#68](https://github.com/DM2602/programarr/pull/68) | BUG-12 | Serialize flow saves and preserve newer edits. |
+| [#69](https://github.com/DM2602/programarr/pull/69) | PERF-01, PERF-02 | Index frequent lookups and bound detail queries to one page. |
+| [#70](https://github.com/DM2602/programarr/pull/70) | TEST-01, CI-03, CLEAN-04 | Separate platform-specific tests, check schema drift and clean up temporary directories. |
+| [#71](https://github.com/DM2602/programarr/pull/71) | CLEAN-01, CLEAN-02, CLEAN-03 | Share TMDB client logic, narrow warning filters and remove unused imports. |
+| [#72](https://github.com/DM2602/programarr/pull/72) | PERF-03, SEC-09, CI-01 | Move folder scans off the event loop, default proxy trust to loopback and run security checks and linting in CI. |
 
-- [#38](https://github.com/DM2602/programarr/issues/38) covers BUG-09 and BUG-10. [#40](https://github.com/DM2602/programarr/pull/40) fixed how pending poster reviews handle a changed set or season.
-- [#39](https://github.com/DM2602/programarr/issues/39) covers BUG-11 and BUG-13. [#41](https://github.com/DM2602/programarr/pull/41) fixed cron validation and preserved the next run when the schedule is unchanged.
-
-All seven targeted pytest cases in `tests/test_automation.py` and `tests/test_flows.py` passed on [main at 8da8526](https://github.com/DM2602/programarr/commit/8da852688433784e3df5652ed7234e5172f3340a) with one Starlette deprecation warning. The findings below preserve the original evidence and source line numbers.
+I checked issue dispositions against the merged history with `git log` and inspected the affected code and regression tests with `git show` and `git diff`.
+The [tested PR head](https://github.com/DM2602/programarr/actions/runs/52857109519) at `98ab6ea` and `main` at `6f7ce59` have identical files. All 651 Linux Python tests passed, along with the web and security jobs. The 81-step browser run at `98ab6ea` included the delayed-save regression.
+The [security job on main](https://github.com/DM2602/programarr/actions/runs/52857721757) reported the advisory as ignored under the [version-specific exception](https://github.com/DM2602/programarr/blob/6f7ce59d9602f4cad9c45700fe1f65c84a5d9bfe/.github/security/pip-audit-exceptions.json) through 2027-02-01. The [Pillow pin](https://github.com/DM2602/programarr/blob/6f7ce59d9602f4cad9c45700fe1f65c84a5d9bfe/requirements.txt#L6) remains `13.0.0`. The exception allows CI to pass while #53 stays open.
 
 ### Reconciliation with the previous report
 
-| Earlier IDs | Disposition at this revision |
+| Earlier IDs | Disposition at the original audit (ae72f84) |
 | --- | --- |
 | SEC-01, SEC-03 | Closed by [#26](https://github.com/DM2602/programarr/pull/26). Rechecked service settings, credential handling and external link restrictions. |
 | SEC-02, SEC-05 | Closed by [#27](https://github.com/DM2602/programarr/pull/27). Login limits and response headers are present. See SEC-09 for the separate proxy configuration concern. |
 | SEC-04, SEC-06 | Closed by [#29](https://github.com/DM2602/programarr/pull/29). Rechecked origin restrictions, image fetching, webhook header support and throttling. Plex still needs the documented URL token. |
 | BUG-01, BUG-02, BUG-03, SEC-07, CI-02 | Closed by [#25](https://github.com/DM2602/programarr/pull/25). Rechecked node lookup, upstream error handling, address fallback, file safeguards and image pins. See TEST-01 for the portability of the new tests. |
-| PERF-01, PERF-02, CLEAN-01, CLEAN-02 | Still open. The evidence and locations below refer to the merged code. |
-| CI-01 | Partially fixed in #25. Pushes to main and the production npm audit are covered. Only the remaining checks are listed below. |
+| PERF-01, PERF-02, CLEAN-01, CLEAN-02 | Open at the audit. Subsequently fixed in #69 and #71. |
+| CI-01 | Partially fixed in #25. The remaining checks landed in #72. |
 
-### Checks and results
+### Original audit checks and results
 
 The pre-merge checkout `6a2c10d` and squash merge `ae72f84` have the same Git tree (`f2114be`).
 I checked that identity with `git rev-parse` and compared the branches with `git diff`. The review used a separate worktree, temporary databases and the repository's fake services.
@@ -72,7 +81,7 @@ No Critical finding was confirmed.
 
 #### BUG-04 — Removing overlays can overwrite artwork replaced outside Programarr.
 
-**Category** Bug · **Confidence** High · **Issue** [#44](https://github.com/DM2602/programarr/issues/44)
+**Category** Bug · **Confidence** High · **Issue** [#44](https://github.com/DM2602/programarr/issues/44) · Fixed in [#66](https://github.com/DM2602/programarr/pull/66)
 
 **Location** [`app/overlays/engine.py:95-104`](https://github.com/DM2602/programarr/blob/ae72f84a7fd2b4d7d93b99e7013a9e317ea18f03/app/overlays/engine.py#L95-L104), [`app/overlays/engine.py:142-148`](https://github.com/DM2602/programarr/blob/ae72f84a7fd2b4d7d93b99e7013a9e317ea18f03/app/overlays/engine.py#L142-L148), [`app/overlays/engine.py:254-277`](https://github.com/DM2602/programarr/blob/ae72f84a7fd2b4d7d93b99e7013a9e317ea18f03/app/overlays/engine.py#L254-L277), [`app/web/overlays.py:72-74`](https://github.com/DM2602/programarr/blob/ae72f84a7fd2b4d7d93b99e7013a9e317ea18f03/app/web/overlays.py#L72-L74)
 
@@ -86,7 +95,7 @@ No Critical finding was confirmed.
 
 #### BUG-05 — Drawing a second edition can delete the first edition’s clean original.
 
-**Category** Bug · **Confidence** High · **Issue** [#45](https://github.com/DM2602/programarr/issues/45)
+**Category** Bug · **Confidence** High · **Issue** [#45](https://github.com/DM2602/programarr/issues/45) · Fixed in [#66](https://github.com/DM2602/programarr/pull/66)
 
 **Location** [`app/overlays/store.py:145-150`](https://github.com/DM2602/programarr/blob/ae72f84a7fd2b4d7d93b99e7013a9e317ea18f03/app/overlays/store.py#L145-L150), [`app/overlays/store.py:158-195`](https://github.com/DM2602/programarr/blob/ae72f84a7fd2b4d7d93b99e7013a9e317ea18f03/app/overlays/store.py#L158-L195), [`app/overlays/engine.py:98-102`](https://github.com/DM2602/programarr/blob/ae72f84a7fd2b4d7d93b99e7013a9e317ea18f03/app/overlays/engine.py#L98-L102), [`app/overlays/engine.py:272-277`](https://github.com/DM2602/programarr/blob/ae72f84a7fd2b4d7d93b99e7013a9e317ea18f03/app/overlays/engine.py#L272-L277)
 
@@ -100,7 +109,7 @@ No Critical finding was confirmed.
 
 #### BUG-06 — A movie that loses its Plex identifiers can trigger destructive mirror removals.
 
-**Category** Bug · **Confidence** High · **Issue** [#46](https://github.com/DM2602/programarr/issues/46)
+**Category** Bug · **Confidence** High · **Issue** [#46](https://github.com/DM2602/programarr/issues/46) · Fixed in [#65](https://github.com/DM2602/programarr/pull/65)
 
 **Location** [`app/posters/library.py:177-188`](https://github.com/DM2602/programarr/blob/ae72f84a7fd2b4d7d93b99e7013a9e317ea18f03/app/posters/library.py#L177-L188), [`app/flows/engine.py:223-240`](https://github.com/DM2602/programarr/blob/ae72f84a7fd2b4d7d93b99e7013a9e317ea18f03/app/flows/engine.py#L223-L240), [`app/flows/engine.py:278-305`](https://github.com/DM2602/programarr/blob/ae72f84a7fd2b4d7d93b99e7013a9e317ea18f03/app/flows/engine.py#L278-L305), [`app/flows/mdblist_output.py:107-111`](https://github.com/DM2602/programarr/blob/ae72f84a7fd2b4d7d93b99e7013a9e317ea18f03/app/flows/mdblist_output.py#L107-L111), [`app/flows/mdblist_output.py:146-165`](https://github.com/DM2602/programarr/blob/ae72f84a7fd2b4d7d93b99e7013a9e317ea18f03/app/flows/mdblist_output.py#L146-L165)
 
@@ -116,7 +125,7 @@ No Critical finding was confirmed.
 
 #### BUG-07 — Poster backup can restore another edition’s artwork.
 
-**Category** Bug · **Confidence** High · **Issue** [#47](https://github.com/DM2602/programarr/issues/47)
+**Category** Bug · **Confidence** High · **Issue** [#47](https://github.com/DM2602/programarr/issues/47) · Fixed in [#66](https://github.com/DM2602/programarr/pull/66)
 
 **Location** [`app/posters/backup.py:32-44`](https://github.com/DM2602/programarr/blob/ae72f84a7fd2b4d7d93b99e7013a9e317ea18f03/app/posters/backup.py#L32-L44), [`app/posters/backup.py:55-78`](https://github.com/DM2602/programarr/blob/ae72f84a7fd2b4d7d93b99e7013a9e317ea18f03/app/posters/backup.py#L55-L78), [`app/posters/backup.py:235-263`](https://github.com/DM2602/programarr/blob/ae72f84a7fd2b4d7d93b99e7013a9e317ea18f03/app/posters/backup.py#L235-L263)
 
@@ -130,7 +139,7 @@ No Critical finding was confirmed.
 
 #### BUG-08 — Plex library sources pass excluded titles to MDBList.
 
-**Category** Bug · **Confidence** High · **Issue** [#48](https://github.com/DM2602/programarr/issues/48)
+**Category** Bug · **Confidence** High · **Issue** [#48](https://github.com/DM2602/programarr/issues/48) · Fixed in [#67](https://github.com/DM2602/programarr/pull/67)
 
 **Location** [`app/flows/engine.py:278-305`](https://github.com/DM2602/programarr/blob/ae72f84a7fd2b4d7d93b99e7013a9e317ea18f03/app/flows/engine.py#L278-L305), [`app/flows/engine.py:583-587`](https://github.com/DM2602/programarr/blob/ae72f84a7fd2b4d7d93b99e7013a9e317ea18f03/app/flows/engine.py#L583-L587), [`app/flows/engine.py:635-638`](https://github.com/DM2602/programarr/blob/ae72f84a7fd2b4d7d93b99e7013a9e317ea18f03/app/flows/engine.py#L635-L638), [`app/media/normalize.py:68-80`](https://github.com/DM2602/programarr/blob/ae72f84a7fd2b4d7d93b99e7013a9e317ea18f03/app/media/normalize.py#L68-L80), [`docs/lists-and-flows.md:109-111`](https://github.com/DM2602/programarr/blob/ae72f84a7fd2b4d7d93b99e7013a9e317ea18f03/docs/lists-and-flows.md#L109-L111)
 
@@ -186,7 +195,7 @@ No Critical finding was confirmed.
 
 #### BUG-12 — An earlier save response can discard newer flow settings.
 
-**Category** Bug · **Confidence** High · **Issue** [#49](https://github.com/DM2602/programarr/issues/49)
+**Category** Bug · **Confidence** High · **Issue** [#49](https://github.com/DM2602/programarr/issues/49) · Fixed in [#68](https://github.com/DM2602/programarr/pull/68)
 
 **Location** [`frontend/src/features/flows/FlowEditor.tsx:407-418`](https://github.com/DM2602/programarr/blob/ae72f84a7fd2b4d7d93b99e7013a9e317ea18f03/frontend/src/features/flows/FlowEditor.tsx#L407-L418), [`frontend/src/features/flows/FlowEditor.tsx:676-699`](https://github.com/DM2602/programarr/blob/ae72f84a7fd2b4d7d93b99e7013a9e317ea18f03/frontend/src/features/flows/FlowEditor.tsx#L676-L699), [`frontend/src/features/flows/FlowEditor.tsx:710-725`](https://github.com/DM2602/programarr/blob/ae72f84a7fd2b4d7d93b99e7013a9e317ea18f03/frontend/src/features/flows/FlowEditor.tsx#L710-L725)
 
@@ -200,7 +209,7 @@ No Critical finding was confirmed.
 
 #### PERF-01 — Hot lookups still scan unrelated history, items and open reviews.
 
-**Category** Performance · **Confidence** High · **Issue** [#50](https://github.com/DM2602/programarr/issues/50)
+**Category** Performance · **Confidence** High · **Issue** [#50](https://github.com/DM2602/programarr/issues/50) · Fixed in [#69](https://github.com/DM2602/programarr/pull/69)
 
 **Location** [`app/db.py:24-36`](https://github.com/DM2602/programarr/blob/ae72f84a7fd2b4d7d93b99e7013a9e317ea18f03/app/db.py#L24-L36), [`app/db.py:61-72`](https://github.com/DM2602/programarr/blob/ae72f84a7fd2b4d7d93b99e7013a9e317ea18f03/app/db.py#L61-L72), [`app/posters/tasks.py:37-43`](https://github.com/DM2602/programarr/blob/ae72f84a7fd2b4d7d93b99e7013a9e317ea18f03/app/posters/tasks.py#L37-L43), [`app/posters/tasks.py:243-251`](https://github.com/DM2602/programarr/blob/ae72f84a7fd2b4d7d93b99e7013a9e317ea18f03/app/posters/tasks.py#L243-L251), [`app/posters/views.py:65-68`](https://github.com/DM2602/programarr/blob/ae72f84a7fd2b4d7d93b99e7013a9e317ea18f03/app/posters/views.py#L65-L68), [`app/overlays/engine.py:89-93`](https://github.com/DM2602/programarr/blob/ae72f84a7fd2b4d7d93b99e7013a9e317ea18f03/app/overlays/engine.py#L89-L93)
 
@@ -214,7 +223,7 @@ No Critical finding was confirmed.
 
 #### PERF-02 — The Library API materializes every matching title before paging.
 
-**Category** Performance · **Confidence** High · **Issue** [#51](https://github.com/DM2602/programarr/issues/51)
+**Category** Performance · **Confidence** High · **Issue** [#51](https://github.com/DM2602/programarr/issues/51) · Fixed in [#69](https://github.com/DM2602/programarr/pull/69)
 
 **Location** [`app/web/posters.py:28-59`](https://github.com/DM2602/programarr/blob/ae72f84a7fd2b4d7d93b99e7013a9e317ea18f03/app/web/posters.py#L28-L59), [`app/posters/views.py:61-73`](https://github.com/DM2602/programarr/blob/ae72f84a7fd2b4d7d93b99e7013a9e317ea18f03/app/posters/views.py#L61-L73)
 
@@ -228,7 +237,7 @@ No Critical finding was confirmed.
 
 #### PERF-03 — Folder scans block the event loop while waiting for storage.
 
-**Category** Performance · **Confidence** High · **Issue** [#52](https://github.com/DM2602/programarr/issues/52)
+**Category** Performance · **Confidence** High · **Issue** [#52](https://github.com/DM2602/programarr/issues/52) · Fixed in [#72](https://github.com/DM2602/programarr/pull/72)
 
 **Location** [`app/posters/tasks.py:218-225`](https://github.com/DM2602/programarr/blob/ae72f84a7fd2b4d7d93b99e7013a9e317ea18f03/app/posters/tasks.py#L218-L225), [`app/posters/library.py:118-122`](https://github.com/DM2602/programarr/blob/ae72f84a7fd2b4d7d93b99e7013a9e317ea18f03/app/posters/library.py#L118-L122), [`app/posters/library.py:387-409`](https://github.com/DM2602/programarr/blob/ae72f84a7fd2b4d7d93b99e7013a9e317ea18f03/app/posters/library.py#L387-L409), [`app/posters/library.py:446-451`](https://github.com/DM2602/programarr/blob/ae72f84a7fd2b4d7d93b99e7013a9e317ea18f03/app/posters/library.py#L446-L451), [`app/posters/library.py:474-483`](https://github.com/DM2602/programarr/blob/ae72f84a7fd2b4d7d93b99e7013a9e317ea18f03/app/posters/library.py#L474-L483)
 
@@ -258,7 +267,7 @@ No Critical finding was confirmed.
 
 #### SEC-08 — The pinned Pillow release has an advisory for an unused ImageMath operation.
 
-**Category** Security · **Confidence** High · **Issue** [#53](https://github.com/DM2602/programarr/issues/53)
+**Category** Security · **Confidence** High · **Issue** [#53](https://github.com/DM2602/programarr/issues/53) · **Open**
 
 **Location** [`requirements.txt:6`](https://github.com/DM2602/programarr/blob/ae72f84a7fd2b4d7d93b99e7013a9e317ea18f03/requirements.txt#L6), [`app/imaging.py:13`](https://github.com/DM2602/programarr/blob/ae72f84a7fd2b4d7d93b99e7013a9e317ea18f03/app/imaging.py#L13), [`app/overlays/draw.py:18`](https://github.com/DM2602/programarr/blob/ae72f84a7fd2b4d7d93b99e7013a9e317ea18f03/app/overlays/draw.py#L18)
 
@@ -272,7 +281,7 @@ No Critical finding was confirmed.
 
 #### SEC-09 — Default proxy trust includes entire private networks.
 
-**Category** Security · **Confidence** Medium · **Issue** [#54](https://github.com/DM2602/programarr/issues/54)
+**Category** Security · **Confidence** Medium · **Issue** [#54](https://github.com/DM2602/programarr/issues/54) · Fixed in [#72](https://github.com/DM2602/programarr/pull/72)
 
 **Location** [`app/__main__.py:8-14`](https://github.com/DM2602/programarr/blob/ae72f84a7fd2b4d7d93b99e7013a9e317ea18f03/app/__main__.py#L8-L14), [`docker-compose.yml:9-17`](https://github.com/DM2602/programarr/blob/ae72f84a7fd2b4d7d93b99e7013a9e317ea18f03/docker-compose.yml#L9-L17), [`app/web/auth.py:57-61`](https://github.com/DM2602/programarr/blob/ae72f84a7fd2b4d7d93b99e7013a9e317ea18f03/app/web/auth.py#L57-L61), [`docs/remote-access.md:23-27`](https://github.com/DM2602/programarr/blob/ae72f84a7fd2b4d7d93b99e7013a9e317ea18f03/docs/remote-access.md#L23-L27)
 
@@ -286,7 +295,7 @@ No Critical finding was confirmed.
 
 #### TEST-01 — Ten test cases fail on Windows before the intended security checks complete.
 
-**Category** Tests · **Confidence** High · **Issue** [#55](https://github.com/DM2602/programarr/issues/55)
+**Category** Tests · **Confidence** High · **Issue** [#55](https://github.com/DM2602/programarr/issues/55) · Fixed in [#70](https://github.com/DM2602/programarr/pull/70)
 
 **Location** [`tests/test_core.py:25-41`](https://github.com/DM2602/programarr/blob/ae72f84a7fd2b4d7d93b99e7013a9e317ea18f03/tests/test_core.py#L25-L41), [`tests/test_core.py:44-52`](https://github.com/DM2602/programarr/blob/ae72f84a7fd2b4d7d93b99e7013a9e317ea18f03/tests/test_core.py#L44-L52)
 
@@ -300,7 +309,7 @@ No Critical finding was confirmed.
 
 #### CI-01 — The checks workflow still omits Python advisory checks, secret scanning and Python linting.
 
-**Category** CI/Build · **Confidence** High · **Issue** [#56](https://github.com/DM2602/programarr/issues/56)
+**Category** CI/Build · **Confidence** High · **Issue** [#56](https://github.com/DM2602/programarr/issues/56) · Fixed in [#72](https://github.com/DM2602/programarr/pull/72)
 
 **Location** [`.github/workflows/checks.yml:33-40`](https://github.com/DM2602/programarr/blob/ae72f84a7fd2b4d7d93b99e7013a9e317ea18f03/.github/workflows/checks.yml#L33-L40), [`.github/workflows/checks.yml:60-71`](https://github.com/DM2602/programarr/blob/ae72f84a7fd2b4d7d93b99e7013a9e317ea18f03/.github/workflows/checks.yml#L60-L71), [`.github/dependabot.yml:1-22`](https://github.com/DM2602/programarr/blob/ae72f84a7fd2b4d7d93b99e7013a9e317ea18f03/.github/dependabot.yml#L1-L22)
 
@@ -314,7 +323,7 @@ No Critical finding was confirmed.
 
 #### CI-03 — The API types check misses drift between FastAPI and the committed schema.
 
-**Category** CI/Build · **Confidence** High · **Issue** [#57](https://github.com/DM2602/programarr/issues/57)
+**Category** CI/Build · **Confidence** High · **Issue** [#57](https://github.com/DM2602/programarr/issues/57) · Fixed in [#70](https://github.com/DM2602/programarr/pull/70)
 
 **Location** [`.github/workflows/checks.yml:63-67`](https://github.com/DM2602/programarr/blob/ae72f84a7fd2b4d7d93b99e7013a9e317ea18f03/.github/workflows/checks.yml#L63-L67), [`frontend/package.json:10`](https://github.com/DM2602/programarr/blob/ae72f84a7fd2b4d7d93b99e7013a9e317ea18f03/frontend/package.json#L10), [`app/openapi.py:12-20`](https://github.com/DM2602/programarr/blob/ae72f84a7fd2b4d7d93b99e7013a9e317ea18f03/app/openapi.py#L12-L20)
 
@@ -330,7 +339,7 @@ No Critical finding was confirmed.
 
 #### CLEAN-01 — The two TMDB clients duplicate authentication and diverge on throttling.
 
-**Category** Maintainability · **Confidence** High · **Issue** [#58](https://github.com/DM2602/programarr/issues/58)
+**Category** Maintainability · **Confidence** High · **Issue** [#58](https://github.com/DM2602/programarr/issues/58) · Fixed in [#71](https://github.com/DM2602/programarr/pull/71)
 
 **Location** [`app/media/tmdb.py:35-71`](https://github.com/DM2602/programarr/blob/ae72f84a7fd2b4d7d93b99e7013a9e317ea18f03/app/media/tmdb.py#L35-L71), [`app/posters/sources/tmdb.py:14-44`](https://github.com/DM2602/programarr/blob/ae72f84a7fd2b4d7d93b99e7013a9e317ea18f03/app/posters/sources/tmdb.py#L14-L44)
 
@@ -344,7 +353,7 @@ No Critical finding was confirmed.
 
 #### CLEAN-02 — The global pytest warning filter hides a deprecated Pillow call in project tests.
 
-**Category** Tests · **Confidence** High · **Issue** [#59](https://github.com/DM2602/programarr/issues/59)
+**Category** Tests · **Confidence** High · **Issue** [#59](https://github.com/DM2602/programarr/issues/59) · Fixed in [#71](https://github.com/DM2602/programarr/pull/71)
 
 **Location** [`pyproject.toml:13`](https://github.com/DM2602/programarr/blob/ae72f84a7fd2b4d7d93b99e7013a9e317ea18f03/pyproject.toml#L13), [`tests/test_overlays.py:32`](https://github.com/DM2602/programarr/blob/ae72f84a7fd2b4d7d93b99e7013a9e317ea18f03/tests/test_overlays.py#L32)
 
@@ -358,7 +367,7 @@ No Critical finding was confirmed.
 
 #### CLEAN-03 — The grouped collection tests import two unused packages.
 
-**Category** Maintainability · **Confidence** High · **Issue** [#60](https://github.com/DM2602/programarr/issues/60)
+**Category** Maintainability · **Confidence** High · **Issue** [#60](https://github.com/DM2602/programarr/issues/60) · Fixed in [#71](https://github.com/DM2602/programarr/pull/71)
 
 **Location** [`tests/test_grouped_collections.py:4-5`](https://github.com/DM2602/programarr/blob/ae72f84a7fd2b4d7d93b99e7013a9e317ea18f03/tests/test_grouped_collections.py#L4-L5)
 
@@ -372,7 +381,7 @@ No Critical finding was confirmed.
 
 #### CLEAN-04 — OpenAPI generation leaves an unused temporary directory on each invocation.
 
-**Category** Maintainability · **Confidence** High · **Issue** [#61](https://github.com/DM2602/programarr/issues/61)
+**Category** Maintainability · **Confidence** High · **Issue** [#61](https://github.com/DM2602/programarr/issues/61) · Fixed in [#70](https://github.com/DM2602/programarr/pull/70)
 
 **Location** [`app/openapi.py:12-20`](https://github.com/DM2602/programarr/blob/ae72f84a7fd2b4d7d93b99e7013a9e317ea18f03/app/openapi.py#L12-L20)
 
@@ -386,6 +395,8 @@ No Critical finding was confirmed.
 
 ## 3. Not covered / limitations
 
+The scope and environment below describe the original audit. The follow-up checked the disposition of those findings without repeating the full audit or independently retesting every original probe.
+
 - **Scope.** Programarr runs one Uvicorn worker, an async job scheduler and SQLite. FastAPI receives browser requests, webhooks and uploads. Service responses, flow definitions, environment settings and mounted media supply further input. The review followed these through matching and exclusions, flow outputs, Plex collections and Home, poster writes, backups, overlays and the typed React client. It sampled implementation paths across the repository. It does not certify every path or input combination.
 - **Security.** Reviewed sign-in, request headers, proxy settings, cookie handling, webhook tokens, service origins, YAML loaders, file boundaries, SQL construction, external links, logging, error reporting and workflow permissions. Looked for unsafe evaluation, deserialization, shell use, permissive CORS, disabled certificate checks and direct HTML injection. The application uses library-based session signing and secure randomness. File hashes used for content identity were distinguished from credentials. No live penetration testing, credential validation or cryptanalysis was performed.
 - **Deployment.** Reviewed the multi-stage Dockerfile, entrypoint, Compose files, health check, pinned images and workflows. The root entrypoint hands off to the configured user by default. Docker was unavailable. No container build, registry publication, ARM run or live proxy test was performed. I did not inspect repository-level security products or branch-protection settings.
@@ -394,9 +405,5 @@ No Critical finding was confirmed.
 
 ## 4. Suggested order of work
 
-1. **BUG-04, BUG-05 and BUG-07** — protect current media and recovery copies before further bulk overlay or restore operations. Preserve existing originals during any migration.
-2. **BUG-06 and BUG-08** — distinguish incomplete input from genuine removals and enforce exclusions before publishing. Add complete, incomplete and empty mirror fixtures together.
-3. **BUG-12** — preserve newer edits when an earlier save completes. Add a test that delays the first response until the next edit.
-4. **PERF-01, PERF-02 and PERF-03** — capture representative query plans and event-loop latency, then tackle indexing, pagination and bounded filesystem work separately.
-5. **SEC-09, SEC-08, CI-01, CI-03 and TEST-01** — check deployment trust settings, monitor the advisory and improve repeatable verification across environments.
-6. **CLEAN-01 through CLEAN-04** — consolidate shared client behavior, surface deprecations, remove lint noise and clean up schema exports.
+1. **SEC-08** — Review [#53](https://github.com/DM2602/programarr/issues/53) before the CI exception expires on 2027-02-01. Check the upstream advisory and indirect ImageMath usage, especially before introducing new image operations.
+2. Once a fixed Pillow build is available, update the pin, remove the exception and run the resolved-package audit and the image, poster and overlay tests. Close #53 when the affected version is gone and the checks pass.
