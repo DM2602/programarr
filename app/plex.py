@@ -27,6 +27,10 @@ NOT_FILES = "Genre,Country,Guid,Rating,Collection,Director,Writer,Role,Producer,
 # Collection order in Plex' advanced settings
 COLLECTION_SORT = {"release": 0, "alpha": 1, "custom": 2}
 MIN_SMART_VERSION = (1, 22, 3)
+# Whose activity a smart collection filters by, in the same settings: 0 always the server's account, 1 whoever opens it.
+# Plex' release notes have it since 1.25.6.
+VIEWER_FILTER = "collectionFilterBasedOnUser"
+MIN_VIEWER_VERSION = (1, 25, 6)
 
 _machines: dict[str, str] = {}  # server address -> machine identifier
 
@@ -464,6 +468,21 @@ class Plex:
     async def collection_settings(self, rating_key: str, **values: int) -> None:
         """Advanced settings such as collectionSort (see COLLECTION_SORT)."""
         await self._request("PUT", f"/library/collections/{rating_key}/prefs", values)
+
+    async def viewer_filter(self, rating_key: str) -> bool | None:
+        """Whether a smart collection filters by whoever opens it (True) or always by the server's account (False).
+        None if Plex does not list the setting with both values for this collection."""
+        data = await self._get(f"/library/collections/{rating_key}", {"includePreferences": 1})
+        preferences = next(iter(data.get("Metadata") or []), {}).get("Preferences")
+        listed = _rows(preferences, "Setting") if isinstance(preferences, dict) else []
+        setting = next((entry for entry in listed if entry.get("id") == VIEWER_FILTER), None)
+        if setting is None:
+            return None
+        values = {entry.split(":", 1)[0] for entry in str(setting.get("enumValues") or "0|1").split("|")}
+        return str(setting.get("value")).lower() in ("1", "true") if {"0", "1"} <= values else None
+
+    async def set_viewer_filter(self, rating_key: str, viewer: bool) -> None:
+        await self.collection_settings(rating_key, **{VIEWER_FILTER: int(viewer)})
 
     async def edit_title(self, section_key: str, rating_key: str, title: str, plex_type: int = TYPE_COLLECTION) -> None:
         await self._request("PUT", f"/library/sections/{section_key}/all", {

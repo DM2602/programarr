@@ -92,6 +92,7 @@ def _brief(row: dict, libraries: dict[str, dict], counts: dict[int, dict]) -> di
         "smart_rule": smart_rule,
         "smart_query": row.get("smart_query") if is_smart else None,
         "smart_summary": smart.summary_of_row(row) if is_smart else None,
+        "play_state": row["play_state"] if is_smart else None,
         "pending_create": bool(row.get("pending_create")) if is_smart else False,
     }
 
@@ -193,7 +194,7 @@ async def smart_collections():
 async def create_smart_collection(body: SmartSaveRequest):
     """Explicitly save a validated smart rule as an owned native Plex smart collection."""
     try:
-        result = await smart.create_saved(body.library_key, body.title, body.rule.model_dump())
+        result = await smart.create_saved(body.library_key, body.title, body.rule.model_dump(), body.play_state)
     except LookupError as exc:
         raise HTTPException(404, str(exc)) from exc
     except smart.SmartRuleError as exc:
@@ -212,7 +213,8 @@ async def create_smart_collection(body: SmartSaveRequest):
 async def update_smart_collection(collection_id: int, body: SmartSaveRequest):
     """Edit an owned native Plex smart collection in place."""
     try:
-        result = await smart.update_saved(collection_id, body.library_key, body.title, body.rule.model_dump())
+        result = await smart.update_saved(collection_id, body.library_key, body.title, body.rule.model_dump(),
+                                          body.play_state)
     except LookupError as exc:
         raise HTTPException(404, str(exc)) from exc
     except smart.SmartRuleError as exc:

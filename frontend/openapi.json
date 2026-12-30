@@ -7576,6 +7576,21 @@
             ],
             "title": "Smart Summary"
           },
+          "play_state": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "server",
+                  "viewer"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Play State"
+          },
           "pending_create": {
             "type": "boolean",
             "title": "Pending Create",
@@ -7614,6 +7629,7 @@
           "smart_rule",
           "smart_query",
           "smart_summary",
+          "play_state",
           "pending_create"
         ],
         "title": "CollectionBrief"
@@ -7865,6 +7881,21 @@
             ],
             "title": "Smart Summary"
           },
+          "play_state": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "server",
+                  "viewer"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Play State"
+          },
           "pending_create": {
             "type": "boolean",
             "title": "Pending Create",
@@ -7910,6 +7941,7 @@
           "smart_rule",
           "smart_query",
           "smart_summary",
+          "play_state",
           "pending_create",
           "titles"
         ],
@@ -17772,6 +17804,21 @@
             "type": "array",
             "title": "Items"
           },
+          "play_state": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "server",
+                  "viewer"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Play State"
+          },
           "unsupported": {
             "items": {
               "type": "string"
@@ -17796,6 +17843,7 @@
           "pages",
           "page_size",
           "items",
+          "play_state",
           "unsupported"
         ],
         "title": "SmartPreviewResponse"
@@ -17995,6 +18043,22 @@
             ],
             "title": "Support Note"
           },
+          "viewer_supported": {
+            "type": "boolean",
+            "title": "Viewer Supported",
+            "default": true
+          },
+          "viewer_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Viewer Note"
+          },
           "unsupported": {
             "items": {
               "type": "string"
@@ -18025,6 +18089,8 @@
           "account",
           "smart_supported",
           "support_note",
+          "viewer_supported",
+          "viewer_note",
           "unsupported",
           "error"
         ],
@@ -18042,6 +18108,21 @@
           },
           "rule": {
             "$ref": "#/components/schemas/SmartRuleBody"
+          },
+          "play_state": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "server",
+                  "viewer"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Play State"
           }
         },
         "additionalProperties": false,

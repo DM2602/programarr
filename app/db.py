@@ -10,7 +10,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Iterable
 
-SCHEMA_VERSION = 20
+SCHEMA_VERSION = 21
 IN_CHUNK = 500  # values per IN (...) in query_in; SQLite allows 32766 variables (999 before 3.32)
 
 SCHEMA_V1 = """
@@ -501,6 +501,12 @@ ALTER TABLE collections ADD COLUMN smart_rule TEXT;
 ALTER TABLE collections ADD COLUMN smart_query TEXT;
 """
 
+SCHEMA_V21 = """
+-- Whose play state the rule of a smart collection uses in Plex: 'server' (the server account, as before)
+-- or 'viewer' (whoever opens it). Separate from where the collection is shown.
+ALTER TABLE collections ADD COLUMN play_state TEXT NOT NULL DEFAULT 'server';
+"""
+
 
 class Database:
     def __init__(self, path: Path):
@@ -584,6 +590,8 @@ class Database:
                 script += SCHEMA_V19
             if current < 20:
                 script += SCHEMA_V20
+            if current < 21:
+                script += SCHEMA_V21
             # executescript commits on its own, so the whole migration is one script.
             # PRAGMA foreign_keys=OFF must run outside the transaction so DROP TABLE collections
             # during SCHEMA_V17 does not cascade-delete collection_items.

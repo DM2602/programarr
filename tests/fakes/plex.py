@@ -89,6 +89,11 @@ class FakePlex:
         self.smart_create_mode = "ok"  # ok | unsupported | static_fallback | content_mismatch | drop_create_response
         self.smart_update_mode = "ok"  # ok | unsupported | content_mismatch
         self.smart_hub_supported = True
+        # ok | missing (a Plex without the setting) | refused | ignored (answers, but keeps the value) | drop_response
+        # | unreadable (the settings cannot be read) | reset (a new rule puts it back to the server's account)
+        self.viewer_filter_mode = "ok"
+        self.viewers: dict[str, dict] = {}  # other accounts by token: name and plays, the number per item key
+        self.asked_by: list[str] = []  # the account behind each request
         self._random_seq = 0
         (self.media_root / "movies").mkdir(parents=True, exist_ok=True)
         (self.media_root / "tv").mkdir(parents=True, exist_ok=True)
@@ -128,6 +133,17 @@ class FakePlex:
             "video": {"resolution": "1080", "hdr": False, "dovi": False},
         }
         return key
+
+    def add_viewer(self, name: str, *watched: str) -> str:
+        """Another account that may open the libraries, with its own watched movies. Returns its token."""
+        token = f"{name}-token"
+        self.viewers[token] = {"name": name, "plays": dict.fromkeys(watched, 1)}
+        return token
+
+    @staticmethod
+    def _plays(item: dict, viewer: dict | None) -> int | None:
+        """How often an account played a movie: another viewer, or the server's own without one."""
+        return item.get("viewCount") if viewer is None else viewer["plays"].get(item["ratingKey"])
 
     def set_movie(self, key: str, **values) -> None:
         """Plex' attributes duration (milliseconds), addedAt, viewCount and lastViewedAt, the last two for the
@@ -272,7 +288,7 @@ class FakePlex:
                 else f"collection://{uuid.uuid4()}")
         agent = poster_for(f"tmdb-{title}", "TMDB") if automatic else None
         self.collections[key] = {"ratingKey": key, "section": section, "title": title, "items": list(item_keys),
-                                 "smart": smart, "labels": list(labels), "sort": 0, "hub": None,
+                                 "smart": smart, "labels": list(labels), "sort": 0, "hub": None, "viewer_filter": False,
                                  "content": content, "smart_query": smart_query,
                                  "agent_poster": agent, "uploads": [], "selected": "agent", "locked": set(),
                                  "poster": agent, "guid": guid, "thumb_ts": int(time.time()),
@@ -347,13 +363,28 @@ class FakePlex:
         hub = next(h for h in (self._hub_json(section, i) for i in self.hub_order[section]) if h["title"] == title)
         return hub["promotedToRecommended"], hub["promotedToOwnHome"], hub["promotedToSharedHome"]
 
-    def _collection_json(self, collection: dict) -> dict:
+    def _smart_items(self, collection: dict, viewer: dict | None) -> list[dict]:
+        """What an account finds in a smart collection: by its own plays only if the collection is set to that."""
+        return self._eval_smart(collection["section"], collection["smart_query"],
+                                viewer if collection["viewer_filter"] else None)
+
+    def _collection_prefs(self, collection: dict) -> list[dict]:
+        """The advanced settings of a collection, each with the values it can have."""
+        rows = [{"id": "collectionSort", "type": "int", "default": "0", "value": str(collection["sort"]),
+                 "enumValues": "0:Release date|1:Alphabetical|2:Custom"}]
+        if collection["smart"] and self.viewer_filter_mode != "missing":
+            rows.append({"id": "collectionFilterBasedOnUser", "type": "int", "default": "0",
+                         "value": str(int(collection["viewer_filter"])),
+                         "enumValues": "0:Always the server admin user|1:User currently viewing the content"})
+        return rows
+
+    def _collection_json(self, collection: dict, viewer: dict | None = None) -> dict:
         section = self.sections[collection["section"]]
         thumb = (f"/library/metadata/{collection['ratingKey']}/thumb/{collection['thumb_ts']}" if collection["poster"]
                  else f"/library/collections/{collection['ratingKey']}/composite/{collection['updatedAt']}")
         if collection.get("remote_thumb") and collection["selected"] == "agent":
             thumb = collection["remote_thumb"]  # Plex only refers to the agent's poster by its address
-        count = len(self._eval_smart(collection["section"], collection["smart_query"])) \
+        count = len(self._smart_items(collection, viewer)) \
             if collection["smart"] and collection.get("smart_query") else len(collection["items"])
         data = {
             "Field": [{"name": name, "locked": True} for name in sorted(collection["locked"])],
@@ -368,6 +399,8 @@ class FakePlex:
         }
         if collection["smart"]:
             data["content"] = collection.get("content") or ""
+        if collection["viewer_filter"]:
+            data["collectionFilterBasedOnUser"] = "1"
         return data
 
     def _parse_smart_query(self, raw_query: str) -> list[tuple[str, str]]:
@@ -391,7 +424,7 @@ class FakePlex:
     def _norm_genre(self, value: str) -> str:
         return " ".join(unicodedata.normalize("NFC", value).split()).casefold()
 
-    def _matches_smart(self, item: dict, pairs: list[tuple[str, str]], now: float) -> bool:
+    def _matches_smart(self, item: dict, pairs: list[tuple[str, str]], now: float, viewer: dict | None = None) -> bool:
         genres = item.get("tags", {}).get("genre", [])
         genre_names = {self._norm_genre(self.tags[tag][1]) for tag in genres}
         genre_ids = set(genres)
@@ -403,7 +436,7 @@ class FakePlex:
                 if self._norm_genre(v) in genre_names or v in genre_ids:
                     return False
             elif k == "unwatched":
-                watched = bool(item.get("viewCount")) and item.get("viewCount") != 0
+                watched = bool(self._plays(item, viewer))
                 if v == "1" and watched:
                     return False
                 if v == "0" and not watched:
@@ -440,12 +473,12 @@ class FakePlex:
             return out
         return items
 
-    def _eval_smart(self, section: str, query: str) -> list[dict]:
+    def _eval_smart(self, section: str, query: str, viewer: dict | None = None) -> list[dict]:
         pairs = self._parse_smart_query(query)
         now = time.time()
         matched = [
             i for i in self.items.values()
-            if i["section"] == section and i["type"] == "movie" and self._matches_smart(i, pairs, now)
+            if i["section"] == section and i["type"] == "movie" and self._matches_smart(i, pairs, now, viewer)
         ]
         sort_val = next((v for k, v in pairs if k == "sort"), None)
         if sort_val:
@@ -556,7 +589,7 @@ class FakePlex:
         obj = self.items.get(key) or self.seasons.get(key) or {}
         return f"/library/metadata/{key}/thumb/{obj.get('thumb_ts', 1)}"
 
-    def _movie_json(self, item: dict, details: bool = False) -> dict:
+    def _movie_json(self, item: dict, details: bool = False, viewer: dict | None = None) -> dict:
         data = {
             "ratingKey": item["ratingKey"], "key": f"/library/metadata/{item['ratingKey']}", "type": "movie",
             "title": item["title"], "year": item["year"], "addedAt": item["addedAt"], "updatedAt": item["updatedAt"],
@@ -568,6 +601,11 @@ class FakePlex:
             data.pop(name, None)
             if item.get(name) is not None:
                 data[name] = item[name]
+        if viewer is not None:  # plays belong to the account that asks
+            data.pop("viewCount", None)
+            data.pop("lastViewedAt", None)
+            if self._plays(item, viewer):
+                data["viewCount"] = self._plays(item, viewer)
         if item.get("studio"):
             data["studio"] = item["studio"]
         genre_tags = item.get("tags", {}).get("genre", [])
@@ -648,8 +686,13 @@ class FakePlex:
                 if request.method == method and request.url.path.startswith(prefix):
                     return Response(status_code=status)
             token = request.headers.get("x-plex-token") or request.query_params.get("X-Plex-Token")
-            if token != plex.token:
+            viewer = plex.viewers.get(token)
+            if token != plex.token and viewer is None:
                 return Response(status_code=401)
+            plex.asked_by.append(viewer["name"] if viewer else plex.account)
+            if viewer and request.method != "GET":
+                return Response(status_code=403)  # only the server's own account changes anything
+            request.state.viewer = viewer
             return await call_next(request)
 
         def container(**values):
@@ -714,11 +757,11 @@ class FakePlex:
                 matched = [i for i in plex.items.values() if i["section"] == section
                            and i["type"] == "movie" and matches(i["video"], wanted)
                            and tagged(i, request.query_params)
-                           and (not active_smart or plex._matches_smart(i, active_smart, now))]
+                           and (not active_smart or plex._matches_smart(i, active_smart, now, request.state.viewer))]
                 sort_val = next((v for k, v in active_smart if k == "sort"), None)
                 if sort_val:
                     matched = plex._sort_smart(matched, sort_val)
-                rows = [plex._movie_json(i) for i in matched]
+                rows = [plex._movie_json(i, viewer=request.state.viewer) for i in matched]
             elif kind == 2:
                 rows = [plex._show_json(i) for i in plex.items.values() if i["section"] == section and i["type"] == "show"]
             elif kind == 3:
@@ -773,20 +816,20 @@ class FakePlex:
                         obj["locked"].add(field)
             return Response(status_code=200)
 
-        def details(key: str) -> dict | None:
+        def details(key: str, viewer: dict | None) -> dict | None:
             if key in plex.items:
                 item = plex.items[key]
-                return plex._movie_json(item, True) if item["type"] == "movie" else plex._show_json(item, True)
+                return plex._movie_json(item, True, viewer) if item["type"] == "movie" else plex._show_json(item, True)
             if key in plex.seasons:
                 return plex._season_json(key, True)
-            return plex._collection_json(plex.collections[key]) if key in plex.collections else None
+            return plex._collection_json(plex.collections[key], viewer) if key in plex.collections else None
 
         @app.get("/library/metadata/{keys}")
         async def metadata(keys: str, request: Request):
             plex.details.append(keys.split(","))
             left_out = request.query_params.get("excludeElements", "").split(",")
             rows = [{name: value for name, value in row.items() if name not in left_out}
-                    for row in map(details, keys.split(",")) if row]
+                    for row in (details(key, request.state.viewer) for key in keys.split(",")) if row]
             return container(size=len(rows), Metadata=rows) if rows else Response(status_code=404)
 
         @app.post("/library/metadata/{key}/posters")
@@ -805,10 +848,11 @@ class FakePlex:
 
         # -- collections ----------------------------------------------------------
         @app.get("/library/sections/{section}/collections")
-        async def section_collections(section: str):
+        async def section_collections(section: str, request: Request):
             if section not in plex.sections:
                 return Response(status_code=404)
-            rows = [plex._collection_json(c) for c in plex.collections.values() if c["section"] == section]
+            rows = [plex._collection_json(c, request.state.viewer) for c in plex.collections.values()
+                    if c["section"] == section]
             return container(size=len(rows), Metadata=rows)
 
         @app.post("/library/collections")
@@ -850,20 +894,32 @@ class FakePlex:
             plex.collection_calls.append(f"create {key}")
             return container(size=1, Metadata=[plex._collection_json(plex.collections[key])])
 
-        @app.get("/library/collections/{key}/children")
-        async def collection_children(key: str):
+        @app.get("/library/collections/{key}")
+        async def collection_details(key: str, request: Request):
             collection = plex.collections.get(key)
             if collection is None:
                 return Response(status_code=404)
+            row = plex._collection_json(collection, request.state.viewer)
+            if request.query_params.get("includePreferences") == "1":
+                if plex.viewer_filter_mode == "unreadable":
+                    return Response(status_code=503)
+                row["Preferences"] = {"Setting": plex._collection_prefs(collection)}
+            return container(size=1, Metadata=[row])
+
+        @app.get("/library/collections/{key}/children")
+        async def collection_children(key: str, request: Request):
+            collection, viewer = plex.collections.get(key), request.state.viewer
+            if collection is None:
+                return Response(status_code=404)
             if collection["smart"] and collection.get("smart_query") is not None:
-                matched = plex._eval_smart(collection["section"], collection["smart_query"])
-                rows = [plex._movie_json(item) for item in matched]
+                rows = [plex._movie_json(item, viewer=viewer) for item in plex._smart_items(collection, viewer)]
                 return container(size=len(rows), Metadata=rows)
             rows = []
             for item_key in collection["items"]:
                 item = plex.items.get(item_key)
                 if item:
-                    rows.append(plex._movie_json(item) if item["type"] == "movie" else plex._show_json(item))
+                    rows.append(plex._movie_json(item, viewer=viewer) if item["type"] == "movie"
+                                else plex._show_json(item))
             return container(size=len(rows), Metadata=rows)
 
         @app.put("/library/collections/{key}/items")
@@ -883,6 +939,8 @@ class FakePlex:
                     collection["smart_query"] = query
                     collection["content"] = plex._smart_content(collection["section"], query)
                     collection["updatedAt"] += 1
+                if plex.viewer_filter_mode == "reset":
+                    collection["viewer_filter"] = False
                 plex.collection_calls.append(f"smart-update {key}")
                 return Response(status_code=200)
             keys = plex._uri_keys(uri)
@@ -932,6 +990,16 @@ class FakePlex:
             if "collectionSort" in request.query_params:
                 collection["sort"] = int(request.query_params["collectionSort"])
                 plex.collection_calls.append(f"sort {key} {collection['sort']}")
+            wanted = request.query_params.get("collectionFilterBasedOnUser")
+            if wanted is not None:
+                if not collection["smart"] or plex.viewer_filter_mode in ("missing", "refused"):
+                    return Response(status_code=400)
+                plex.collection_calls.append(f"viewer-filter {key} {wanted}")
+                if plex.viewer_filter_mode != "ignored":
+                    collection["viewer_filter"] = wanted == "1"
+                if plex.viewer_filter_mode == "drop_response":
+                    plex.viewer_filter_mode = "ok"
+                    return Response(status_code=502)
             return Response(status_code=200)
 
         @app.delete("/library/collections/{key}")
