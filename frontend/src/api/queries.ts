@@ -230,6 +230,16 @@ export function useTracearrServers(enabled: boolean) {
   });
 }
 
+export function useTmdbProviders(kind: "movie" | "show", region: string, enabled: boolean) {
+  return useQuery({
+    queryKey: ["tmdb-providers", kind, region],
+    queryFn: () => unwrap(api.GET("/api/lists/tmdb/providers", { params: { query: { kind, region } } })),
+    enabled: enabled && region.length === 2,
+    staleTime: 10 * 60_000,
+    retry: false,
+  });
+}
+
 // -- flows -------------------------------------------------------------------------------
 const running = (status: string | null | undefined) => status === "running";
 

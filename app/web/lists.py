@@ -6,8 +6,10 @@ from typing import Literal
 from fastapi import APIRouter, HTTPException
 
 from .. import arr, db
+from ..flows.codes import COUNTRIES
 from ..lists import exclusions as exclusion_sync
 from ..lists import runs, tracearr
+from ..lists import tmdb as tmdb_list
 from ..lists.base import SourceError
 from ..media import mdblist, store, tmdb
 from .common import start_job
@@ -28,6 +30,7 @@ from .schemas import (
     ProblemsPage,
     RunDetail,
     RunsPage,
+    TmdbProviders,
     TracearrServers,
 )
 
@@ -148,6 +151,18 @@ async def tracearr_servers():
     """Names of the media servers Tracearr watches."""
     try:
         return {"servers": list(await tracearr.servers())}
+    except SourceError as exc:
+        raise HTTPException(502, str(exc)) from exc
+
+
+@router.get("/lists/tmdb/providers", response_model=TmdbProviders)
+async def tmdb_providers(kind: Literal["movie", "show"] = "movie", region: str = ""):
+    """TMDB watch providers available in a two-letter country region for movies or TV shows."""
+    code = region.strip().upper()
+    if code not in COUNTRIES:
+        raise HTTPException(400, "Region: select a two-letter country code, e.g. CH")
+    try:
+        return {"providers": await tmdb_list.watch_providers(kind, code)}
     except SourceError as exc:
         raise HTTPException(502, str(exc)) from exc
 

@@ -39,14 +39,19 @@ TITLE_PAGES = {
 # TMDB catalog (kind, id, title, date, extras). Each title tests one rule of the matcher.
 CATALOG = [
     ("movie", 1001, "Guarding Stars", "2026-11-14", {"imdb": "tt9000001", "popularity": 80.0,       # exact
-                                                     "genres": (28, 53)}),
+                                                     "genres": (28, 53), "vote_average": 8.4, "vote_count": 620,
+                                                     "availability": {"CH": {8: ("flatrate",), 210: ("flatrate",)}}}),
     ("movie", 1002, "Steps", "2026-11-21", {"imdb": "tt9000002", "popularity": 60.0}),
     ("movie", 1095, "Steps", "1998-03-01", {"popularity": 2.0}),                                    # older namesake
-    ("movie", 1003, "Heartland", "2026-11-13", {"imdb": "tt9000003", "popularity": 45.0, "genres": (18, 10749)}),
+    ("movie", 1003, "Heartland", "2026-11-13", {"imdb": "tt9000003", "popularity": 45.0, "genres": (18, 10749),
+                                                "vote_average": 7.9, "vote_count": 340,
+                                                "availability": {"CH": {8: ("flatrate",)}}}),
     ("movie", 1093, "Heartland", "1979-06-01", {"popularity": 3.0}),
     ("tv", 2093, "Heartland", "2007-10-14", {"popularity": 90.0}),                                  # a show: wrong kind
     ("movie", 1004, "The Christmas Switch", "2025-12-20", {"popularity": 30.0}),                    # year ±1
-    ("movie", 360920, "The Grinch", "2018-11-08", {"imdb": "tt2709692", "popularity": 70.0, "genres": (16, 10751, 35)}),
+    ("movie", 360920, "The Grinch", "2018-11-08", {"imdb": "tt2709692", "popularity": 70.0, "genres": (16, 10751, 35),
+                                                   "vote_average": 6.4, "vote_count": 1400,
+                                                   "availability": {"CH": {2: ("rent", "buy")}}}),
     ("movie", 1006, "Woodwalkers 2", "2025-10-23", {"original": "Woodwalkers 2", "popularity": 22.0}),
     ("movie", 1007, "Hill 12", "2026-11-12", {"alt": ("Never Surrender",), "popularity": 18.0}),    # alternative title
     ("movie", 1008, "Russell Brand – Open Secret", "2026-11-15", {"popularity": 15.0}),             # punctuation
@@ -56,8 +61,12 @@ CATALOG = [
     ("tv", 2001, "The Law of Beasts", "2026-11-18", {"tvdb": 480001, "popularity": 55.0}),
     ("tv", 2002, "The Body", "2026-11-11", {"tvdb": 480002, "popularity": 40.0}),
     ("tv", 2092, "The Body", "2015-02-01", {"popularity": 5.0}),
-    ("tv", 2003, "Black Doves", "2024-12-05", {"imdb": "tt27646728", "tvdb": 450003, "popularity": 66.0}),
-    ("tv", 96677, "Lupin", "2021-01-08", {"imdb": "tt2531336", "tvdb": 383365, "popularity": 50.0}),
+    ("tv", 2003, "Black Doves", "2024-12-05", {"imdb": "tt27646728", "tvdb": 450003, "popularity": 66.0,
+                                               "genres": (18, 10765), "vote_average": 8.2, "vote_count": 510,
+                                               "availability": {"CH": {8: ("flatrate",)}}}),
+    ("tv", 96677, "Lupin", "2021-01-08", {"imdb": "tt2531336", "tvdb": 383365, "popularity": 50.0,
+                                          "genres": (80, 18, 9648), "vote_average": 7.9, "vote_count": 950,
+                                          "availability": {"CH": {8: ("flatrate",)}}}),
     ("tv", 2005, "The Empress", "2022-09-29", {"original": "Die Kaiserin", "tvdb": 420005, "popularity": 35.0}),
     ("tv", 2006, "ChiaroScuro", "2026-11-14", {"popularity": 25.0}),
     ("tv", 2007, "Murder in Galicia", "2026-11-13", {"popularity": 21.0}),

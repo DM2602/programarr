@@ -1111,8 +1111,8 @@ def run_browser(world, keep: bool, shots: Path | None) -> int:
         page.click("[data-add-menu=source]")
         page.wait_for_selector(".add-menu [data-add=letterboxd]")
         assert [node.get_attribute("data-add") for node in page.locator(".add-menu [data-add]").all()] == [
-            "flixpatrol", "imdb", "letterboxd", "mdblist", "plex_watchlist", "tautulli", "tmdb", "tracearr", "trakt", "awards",
-            "plex_library", "radarr_library", "sonarr_library"]
+            "flixpatrol", "imdb", "letterboxd", "mdblist", "plex_watchlist", "tautulli", "tmdb", "tmdb_discover",
+            "tracearr", "trakt", "awards", "plex_library", "radarr_library", "sonarr_library"]
         steps.ok("Sources for a flow", page)
         page.click(".add-menu [data-add=tautulli]")
         panel = page.locator("[data-panel=tautulli1]")
@@ -1791,6 +1791,70 @@ def run_browser(world, keep: bool, shots: Path | None) -> int:
         )
         page.set_viewport_size({"width": 1360, "height": 900})
         steps.ok("Sonarr library: Complete TV Shows flow and dry run", page)
+
+        # 42k3 — TMDB Discover: Swiss streaming provider, stale provider clearing, and Lists/Flows parity
+        goto(page, "/lists")
+        form.get_by_role("button", name="TMDB Discover", exact=True).click()
+        region_sel = form.locator("select[data-field=region]")
+        provider_sel = form.locator("select[data-field=provider]")
+        assert provider_sel.is_disabled()
+
+        region_sel.select_option("CH")
+        provider_sel.locator("option[value='210']").wait_for(state="attached")  # Sky Show (CH-only)
+        provider_sel.select_option("210")
+        assert provider_sel.input_value() == "210"
+
+        # Switching region to Germany (DE), where Sky Show (210) is absent, clears the stale provider selection.
+        region_sel.select_option("DE")
+        provider_sel.locator("option[value='30']").wait_for(state="attached")  # WOW (DE)
+        wait_for(lambda: provider_sel.input_value() == "", timeout=5, what="stale watch provider cleared on region change")
+
+        # Discover highly rated movies on Netflix (8) subscription in Switzerland (CH).
+        region_sel.select_option("CH")
+        provider_sel.locator("option[value='8']").wait_for(state="attached")
+        provider_sel.select_option("8")
+        form.locator("select[data-field=sort]").select_option("rating")
+        form.locator("input[data-field=min_score]").fill("7.5")
+        assert form.locator("select[data-field=monetization]").input_value() == "flatrate"
+
+        page.set_viewport_size({"width": 390, "height": 844})
+        assert not page.evaluate("() => document.documentElement.scrollWidth > window.innerWidth + 1"), (
+            "TMDB Discover form overflows horizontally at phone width"
+        )
+        page.set_viewport_size({"width": 1360, "height": 900})
+
+        swiss_hits = ["Guarding Stars", "Heartland"]
+        assert preview("tmdb_discover") == swiss_hits
+
+        # Same saved query in a flow dry run produces the exact same titles with zero external writes.
+        goto(page, "/flows")
+        page.click("[data-action=new-flow]")
+        page.fill("[role=dialog] input", "Swiss Netflix Movies")
+        page.click("[role=dialog] button[type=submit]")
+        page.wait_for_url(re.compile(r".*/flows/\d+$"))
+        discover_flow_id = int(page.url.rsplit("/", 1)[-1])
+        page.click("[data-add-menu=source]")
+        page.click(".add-menu [data-add=tmdb_discover]")
+        panel = page.locator("[data-panel=tmdb_discover1]")
+        panel.locator("select[data-field=region]").select_option("CH")
+        panel.locator("select[data-field=provider] option[value='8']").wait_for(state="attached")
+        panel.locator("select[data-field=provider]").select_option("8")
+        panel.locator("select[data-field=sort]").select_option("rating")
+        panel.locator("input[data-field=min_score]").fill("7.5")
+        page.click("[data-action=close-panel]")
+        add_node("radarr1", "output", "tmdb_discover1", "out", quality_profile="1", root_folder="/data/movies")
+        page.wait_for_selector("[data-checks=ok]")
+        page.click("[data-action=save]")
+        page.wait_for_selector("text=Unsaved", state="detached")
+        radarr_before = (world.radarr.writes, len(world.radarr.titles))
+        page.click("[data-action=dry-run]")
+        page.wait_for_url(re.compile(r".*/flows/runs/\d+$"))
+        page.wait_for_selector(".output-card [data-output=radarr1]")
+        flow_titles = [row.get_attribute("data-title") for row in page.locator(".flow-title").all()]
+        assert flow_titles == swiss_hits, flow_titles
+        assert (world.radarr.writes, len(world.radarr.titles)) == radarr_before
+        page.request.delete(BASE + f"/api/flows/{discover_flow_id}", headers={"X-Programarr": "1"})
+        steps.ok("TMDB Discover: Swiss Netflix movies, stale selection clearing, and Lists/Flows parity", page)
 
         # 42l — A set for the movies of a franchise, picked on the page of one of them
         from app.collections import franchise_sets

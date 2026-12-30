@@ -20,7 +20,8 @@ library**, **Radarr library**, and **Sonarr library**.
 | **MDBList** | Your lists and public ones |
 | **Plex Watchlist** | The movies and shows on the Watchlist of your Plex account |
 | **Tautulli**, **Tracearr** | What most people watched on your server, and what was watched most |
-| **TMDB** | Charts |
+| **TMDB** | Charts and public lists |
+| **TMDB Discover** | Filtered movies or TV shows by year, genre, score, votes, region, and streaming or rental provider |
 | **Trakt** | Charts and lists |
 | **Awards** | Winners and nominees of 32 events |
 
@@ -76,6 +77,21 @@ library**, **Radarr library**, and **Sonarr library**.
   incomplete, and **Mirror** removes nothing. An empty Watchlist is a complete one, so **Mirror** then removes
   everything.
 - Where title and year are not enough, Programarr asks Plex once for the IDs of the title.
+
+</details>
+
+<details>
+<summary><b>TMDB Discover</b></summary>
+
+- Uses your TMDB key and enable switch under **Settings › Sources** (shared with **TMDB** charts and public lists).
+- Filter **Movies** or **Shows** by release or first-air year range, genre, minimum TMDB user score (0–10), minimum
+  votes, sort order, and title cap (up to 200).
+- Choose a two-letter **Region** (for example `Switzerland (CH)`) to unlock regional **Watch provider** choices and
+  explicit **Availability** scope: **Subscription (flatrate)** by default, **Subscription or free**, **Rental only**,
+  **Purchase only**, **Rent or buy**, or **All**. Provider lists are cached per media type and region, and changing
+  the region or media type clears selections that do not apply.
+- Multi-page results keep TMDB's ranked order and remove duplicates across page boundaries. If pagination fails or
+  ends early partway through, the run counts as incomplete so **Mirror** outputs keep existing entries.
 
 </details>
 

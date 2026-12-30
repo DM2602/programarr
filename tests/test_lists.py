@@ -398,8 +398,8 @@ def wait_job(client, job_id, timeout=20):
 
 def test_lists_api(client, lists):
     sources = {source["key"]: source for source in client.get("/api/lists/sources").json()["sources"]}
-    assert list(sources) == ["flixpatrol", "imdb", "letterboxd", "mdblist", "plex_watchlist", "tautulli", "tmdb", "tracearr",
-                             "trakt", "awards"]
+    assert list(sources) == ["flixpatrol", "imdb", "letterboxd", "mdblist", "plex_watchlist", "tautulli", "tmdb",
+                             "tmdb_discover", "tracearr", "trakt", "awards"]
     assert all(source["missing"] is None for source in sources.values())
     fields = {field["key"]: field for field in sources["trakt"]["fields"]}
     assert fields["period"]["when"] == {"chart": ["watched", "played", "collected"]}

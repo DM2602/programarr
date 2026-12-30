@@ -2899,6 +2899,64 @@
         }
       }
     },
+    "/api/lists/tmdb/providers": {
+      "get": {
+        "tags": [
+          "lists"
+        ],
+        "summary": "Tmdb Providers",
+        "description": "TMDB watch providers available in a two-letter country region for movies or TV shows.",
+        "operationId": "tmdb_providers_api_lists_tmdb_providers_get",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "movie",
+                "show"
+              ],
+              "type": "string",
+              "default": "movie",
+              "title": "Kind"
+            }
+          },
+          {
+            "name": "region",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Region"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TmdbProviders"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/exclusions": {
       "get": {
         "tags": [
@@ -18471,6 +18529,40 @@
           "message"
         ],
         "title": "TestResult"
+      },
+      "TmdbProviderOption": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "TmdbProviderOption"
+      },
+      "TmdbProviders": {
+        "properties": {
+          "providers": {
+            "items": {
+              "$ref": "#/components/schemas/TmdbProviderOption"
+            },
+            "type": "array",
+            "title": "Providers"
+          }
+        },
+        "type": "object",
+        "required": [
+          "providers"
+        ],
+        "title": "TmdbProviders"
       },
       "Todo": {
         "properties": {
