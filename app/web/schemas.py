@@ -1405,6 +1405,11 @@ class CollectionBrief(Model):
     group_dimension: str | None = None
     group_name: str | None = None
     group_note: str | None = None
+    smart: bool = False
+    smart_rule: SmartRuleBody | None = None
+    smart_query: str | None = None
+    smart_summary: str | None = None
+    pending_create: bool = False
 
 
 class CollectionsPage(Model):
@@ -1642,8 +1647,28 @@ class SmartRuleOptions(Model):
     units: list[SmartOption]
     server: str | None = None
     account: str | None = None
+    smart_supported: bool = True
+    support_note: str | None = None
     unsupported: list[str]
     error: str | None = None
+
+
+class SmartSaveRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    library_key: StrictStr
+    title: StrictStr
+    rule: SmartRuleBody
+
+
+class SmartSaveResponse(Model):
+    collection: CollectionBrief
+    changed: bool
+    recovered: bool = False
+    message: str
+
+
+class SmartCollectionsPage(Model):
+    collections: list[CollectionBrief]
 
 
 class SmartPreviewItem(Model):

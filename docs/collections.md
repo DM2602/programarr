@@ -4,7 +4,7 @@
 
 Keep Plex collections in step with your lists, and arrange where Plex shows them.
 
-[Collections from a flow](#collections-from-a-flow) · [Smart rule preview](#smart-rule-preview) · [Queue](#queue) · [One collection](#one-collection) · [Other collections](#other-collections) · [Franchise posters](#franchise-posters) · [Home screen](#home-screen) · [Dates and weekdays](#dates-and-weekdays)
+[Collections from a flow](#collections-from-a-flow) · [Smart collections](#smart-collections) · [Queue](#queue) · [One collection](#one-collection) · [Other collections](#other-collections) · [Franchise posters](#franchise-posters) · [Home screen](#home-screen) · [Dates and weekdays](#dates-and-weekdays)
 
 ## Collections from a flow
 
@@ -36,23 +36,38 @@ For dynamic sets of ordinary collections (one per **director**, **studio**, or *
 collections** output described in [Flows](lists-and-flows.md#grouped-collections). Each child keeps its own Plex key,
 poster, visibility, and Home placement, and groups that lose eligibility stay in Plex with a note explaining why.
 
-## Smart rule preview
+## Smart collections
 
-The **Smart rules** tab (`/collections?tab=smart`) lets you preview native Plex smart-collection filters on one
-enabled movie library without creating a collection or writing membership.
+The **Smart rules** tab (`/collections?tab=smart`) lets you preview and save native Plex smart collections on one
+enabled movie library.
 
 - Build a single `AND` rule with **genre** (`is` / `is not`), **watch status** (`unwatched` / `watched`), and
   rolling relative **date added** (`in the last` / `not in the last` N days, weeks, months, or years). Months are
   sent to Plex using its `mon` suffix (not `m`, which Plex treats as minutes).
 - Library genres are submitted using Plex's filter keys, so labels such as `Action & Adventure` work cleanly.
-- Choose a sort order and an optional cap (1–500). Changing the library, rules, sort, or cap clears the current
-  preview until you run **Preview** again. Random sort returns one sample page per preview; run **Preview** again to
-  reshuffle.
-- Plex evaluates the query directly for the connected account (for example
-  `type=1&unwatched=1&genre=Thriller&addedAt>>=-30d&sort=addedAt:desc`).
-- Programarr shows the connected server and account, the total and capped counts, rolling-date status, matching
-  titles with paging, and the list of features not supported yet (OR/nested groups, saving smart collections,
-  per-viewer personalization, and show/season/episode rules).
+- Choose a sort order and an optional cap (1–500). **Preview** is strictly read-only and creates nothing in Plex.
+  Random sort returns one sample page per preview; run **Preview** again to reshuffle.
+- Enter a **Collection name** and click **Save smart collection** to create an owned native smart collection in Plex.
+  Plex evaluates its rule continuously, so watch-state and library changes update the collection's matches without
+  another Programarr flow run.
+- Open a saved smart collection under **Collections › Managed** to **Refresh preview**, edit its rule or name in
+  place, set its poster, configure **Home** and **Recommended** visibility (where the Plex server supports it), or
+  **Stop managing** while keeping the collection intact in Plex.
+- **Safety:** Programarr never sends ordinary membership mutations (`add`, `remove`, `move`, or `collectionSort`) for
+  owned smart collections, excludes them from the queue and **Other** bulk cleanup, refuses to overwrite unrelated
+  collections with the same name, recovers lost create responses without duplicate writes, and reports unsupported
+  servers or mismatched rules instead of silently creating a static collection.
+- **Not supported yet:** OR/nested rule groups, per-viewer selection and personalization (Task 08),
+  show/season/episode smart rules, and additional filter fields.
+
+Optional manual real-Plex check (never run from pytest or the demo):
+
+1. Save a disposable smart collection from **Collections › Smart rules** and confirm Plex shows it as a smart
+   collection.
+2. Mark one matching movie watched in Plex, click **Refresh preview**, and confirm the list updates without running
+   a flow.
+3. Edit the rule in place, verify Plex shows the updated filter, then **Stop managing** or delete the disposable
+   collection.
 
 ## Queue
 

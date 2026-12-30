@@ -26,10 +26,20 @@ NOT_FILES = "Genre,Country,Guid,Rating,Collection,Director,Writer,Role,Producer,
 
 # Collection order in Plex' advanced settings
 COLLECTION_SORT = {"release": 0, "alpha": 1, "custom": 2}
+MIN_SMART_VERSION = (1, 22, 3)
 
 _machines: dict[str, str] = {}  # server address -> machine identifier
 
 _LEGACY = re.compile(r"com\.plexapp\.agents\.(?P<agent>[a-z]+)://(?P<id>[^/?]+)")
+_VERSION_RE = re.compile(r"^(\d+)\.(\d+)(?:\.(\d+))?")
+
+
+def parse_version(version: str | None) -> tuple[int, int, int] | None:
+    """Leading (major, minor, patch) tuple from a Plex server version string, or None if unparseable."""
+    match = _VERSION_RE.match(str(version or "").strip())
+    if not match:
+        return None
+    return (int(match.group(1)), int(match.group(2)), int(match.group(3) or 0))
 
 
 class PlexError(Exception):
@@ -378,6 +388,30 @@ class Plex:
 
     async def _uri(self, item_keys: list[str]) -> str:
         return f"server://{await self.machine()}/com.plexapp.plugins.library/library/metadata/{','.join(item_keys)}"
+
+    async def _smart_uri(self, section_key: str, query_string: str) -> str:
+        return (f"server://{await self.machine()}/com.plexapp.plugins.library"
+                f"/library/sections/{section_key}/all?{query_string}")
+
+    async def create_smart_collection(self, section_key: str, plex_type: int, title: str, query_string: str) -> dict:
+        """Create a native Plex smart collection and return its returned Metadata entry."""
+        response = await self._request("POST", "/library/collections", {
+            "type": plex_type, "title": title, "smart": 1, "sectionId": section_key,
+            "uri": await self._smart_uri(section_key, query_string),
+        })
+        try:
+            meta = response.json().get("MediaContainer", {}).get("Metadata", [])
+        except ValueError as exc:
+            raise PlexError("Unexpected response from Plex when creating a smart collection") from exc
+        if not meta or not meta[0].get("ratingKey"):
+            raise PlexError("Plex did not create the smart collection")
+        return meta[0]
+
+    async def update_smart_collection(self, rating_key: str, section_key: str, query_string: str) -> None:
+        """Replace the filter URI of an existing native Plex smart collection."""
+        await self._request("PUT", f"/library/collections/{rating_key}/items", {
+            "uri": await self._smart_uri(section_key, query_string),
+        })
 
     async def collections(self, section_key: str) -> list[dict]:
         data = await self._get(f"/library/sections/{section_key}/collections", {"includeExternalMedia": 0})

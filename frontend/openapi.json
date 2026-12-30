@@ -4092,6 +4092,225 @@
         }
       }
     },
+    "/api/collections/smart": {
+      "get": {
+        "tags": [
+          "collections"
+        ],
+        "summary": "Smart Collections",
+        "description": "Owned native Plex smart collections.",
+        "operationId": "smart_collections_api_collections_smart_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SmartCollectionsPage"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "collections"
+        ],
+        "summary": "Create Smart Collection",
+        "description": "Explicitly save a validated smart rule as an owned native Plex smart collection.",
+        "operationId": "create_smart_collection_api_collections_smart_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SmartSaveRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SmartSaveResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/collections/smart/{collection_id}": {
+      "put": {
+        "tags": [
+          "collections"
+        ],
+        "summary": "Update Smart Collection",
+        "description": "Edit an owned native Plex smart collection in place.",
+        "operationId": "update_smart_collection_api_collections_smart__collection_id__put",
+        "parameters": [
+          {
+            "name": "collection_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Collection Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SmartSaveRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SmartSaveResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "collections"
+        ],
+        "summary": "Stop Managing Smart Collection",
+        "description": "Stop managing an owned smart collection while keeping it intact in Plex.",
+        "operationId": "stop_managing_smart_collection_api_collections_smart__collection_id__delete",
+        "parameters": [
+          {
+            "name": "collection_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Collection Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/collections/smart/{collection_id}/preview": {
+      "get": {
+        "tags": [
+          "collections"
+        ],
+        "summary": "Smart Collection Preview",
+        "description": "Read live membership directly from Plex for an owned native smart collection.",
+        "operationId": "smart_collection_preview_api_collections_smart__collection_id__preview_get",
+        "parameters": [
+          {
+            "name": "collection_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Collection Id"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "default": 1,
+              "title": "Page"
+            }
+          },
+          {
+            "name": "page_size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "default": 20,
+              "title": "Page Size"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SmartPreviewResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/collections/{collection_id}": {
       "get": {
         "tags": [
@@ -7319,6 +7538,48 @@
               }
             ],
             "title": "Group Note"
+          },
+          "smart": {
+            "type": "boolean",
+            "title": "Smart",
+            "default": false
+          },
+          "smart_rule": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SmartRuleBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "smart_query": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Smart Query"
+          },
+          "smart_summary": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Smart Summary"
+          },
+          "pending_create": {
+            "type": "boolean",
+            "title": "Pending Create",
+            "default": false
           }
         },
         "type": "object",
@@ -7348,7 +7609,12 @@
           "counts",
           "group_dimension",
           "group_name",
-          "group_note"
+          "group_note",
+          "smart",
+          "smart_rule",
+          "smart_query",
+          "smart_summary",
+          "pending_create"
         ],
         "title": "CollectionBrief"
       },
@@ -7562,6 +7828,48 @@
             ],
             "title": "Group Note"
           },
+          "smart": {
+            "type": "boolean",
+            "title": "Smart",
+            "default": false
+          },
+          "smart_rule": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SmartRuleBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "smart_query": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Smart Query"
+          },
+          "smart_summary": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Smart Summary"
+          },
+          "pending_create": {
+            "type": "boolean",
+            "title": "Pending Create",
+            "default": false
+          },
           "titles": {
             "items": {
               "$ref": "#/components/schemas/CollectionTitle"
@@ -7598,6 +7906,11 @@
           "group_dimension",
           "group_name",
           "group_note",
+          "smart",
+          "smart_rule",
+          "smart_query",
+          "smart_summary",
+          "pending_create",
           "titles"
         ],
         "title": "CollectionDetail"
@@ -17255,6 +17568,22 @@
         ],
         "title": "SlotView"
       },
+      "SmartCollectionsPage": {
+        "properties": {
+          "collections": {
+            "items": {
+              "$ref": "#/components/schemas/CollectionBrief"
+            },
+            "type": "array",
+            "title": "Collections"
+          }
+        },
+        "type": "object",
+        "required": [
+          "collections"
+        ],
+        "title": "SmartCollectionsPage"
+      },
       "SmartOption": {
         "properties": {
           "value": {
@@ -17650,6 +17979,22 @@
             ],
             "title": "Account"
           },
+          "smart_supported": {
+            "type": "boolean",
+            "title": "Smart Supported",
+            "default": true
+          },
+          "support_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Support Note"
+          },
           "unsupported": {
             "items": {
               "type": "string"
@@ -17678,10 +18023,63 @@
           "units",
           "server",
           "account",
+          "smart_supported",
+          "support_note",
           "unsupported",
           "error"
         ],
         "title": "SmartRuleOptions"
+      },
+      "SmartSaveRequest": {
+        "properties": {
+          "library_key": {
+            "type": "string",
+            "title": "Library Key"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "rule": {
+            "$ref": "#/components/schemas/SmartRuleBody"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "library_key",
+          "title",
+          "rule"
+        ],
+        "title": "SmartSaveRequest"
+      },
+      "SmartSaveResponse": {
+        "properties": {
+          "collection": {
+            "$ref": "#/components/schemas/CollectionBrief"
+          },
+          "changed": {
+            "type": "boolean",
+            "title": "Changed"
+          },
+          "recovered": {
+            "type": "boolean",
+            "title": "Recovered",
+            "default": false
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          }
+        },
+        "type": "object",
+        "required": [
+          "collection",
+          "changed",
+          "recovered",
+          "message"
+        ],
+        "title": "SmartSaveResponse"
       },
       "SourceField": {
         "properties": {

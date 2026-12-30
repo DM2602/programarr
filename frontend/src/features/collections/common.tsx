@@ -10,8 +10,22 @@ export const SYNC_LABELS: Record<Collection["sync_mode"], string> = { mirror: "M
 export const ORDER_LABELS: Record<Collection["item_order"], string> = { list: "List order", release: "Release date", alpha: "Title" };
 export const SERVICE_LABELS = { radarr: "Radarr", sonarr: "Sonarr" } as const;
 
-/** Where the collection stands: kept by a live flow, a dry run, or no flow any more. */
+/** Where the collection stands: smart, kept by a live flow, a dry run, or no flow any more. */
 export function CollectionState({ collection }: { collection: Collection }) {
+  if (collection.smart) {
+    if (!collection.plex_key) {
+      return (
+        <Badge tone="yellow" title="Creation in Plex is pending retry">
+          Pending
+        </Badge>
+      );
+    }
+    return (
+      <Badge tone="indigo" title="Managed directly by Plex smart rules">
+        Smart
+      </Badge>
+    );
+  }
   if (!collection.in_flow) {
     return (
       <Badge tone="yellow" title="Output removed from its flow, still in Plex">

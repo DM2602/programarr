@@ -325,6 +325,27 @@ export function useSmartRuleOptions(library: string, enabled: boolean) {
   });
 }
 
+export function useSmartCollections(enabled = true) {
+  return useQuery({
+    queryKey: ["smart-collections"],
+    queryFn: () => unwrap(api.GET("/api/collections/smart")),
+    enabled,
+  });
+}
+
+export function useSmartCollectionPreview(id: number, page: number, enabled = true) {
+  return useQuery({
+    queryKey: ["smart-preview", id, page],
+    queryFn: () =>
+      unwrap(
+        api.GET("/api/collections/smart/{collection_id}/preview", {
+          params: { path: { collection_id: id }, query: { page, page_size: 20 } },
+        }),
+      ),
+    enabled: enabled && id > 0,
+  });
+}
+
 /** Plex' franchises with posters drawn here; refreshed while proposals are being made. */
 export function useFranchises() {
   return useQuery({

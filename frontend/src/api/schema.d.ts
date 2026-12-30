@@ -1733,6 +1733,74 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/collections/smart": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Smart Collections
+         * @description Owned native Plex smart collections.
+         */
+        get: operations["smart_collections_api_collections_smart_get"];
+        put?: never;
+        /**
+         * Create Smart Collection
+         * @description Explicitly save a validated smart rule as an owned native Plex smart collection.
+         */
+        post: operations["create_smart_collection_api_collections_smart_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/collections/smart/{collection_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Update Smart Collection
+         * @description Edit an owned native Plex smart collection in place.
+         */
+        put: operations["update_smart_collection_api_collections_smart__collection_id__put"];
+        post?: never;
+        /**
+         * Stop Managing Smart Collection
+         * @description Stop managing an owned smart collection while keeping it intact in Plex.
+         */
+        delete: operations["stop_managing_smart_collection_api_collections_smart__collection_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/collections/smart/{collection_id}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Smart Collection Preview
+         * @description Read live membership directly from Plex for an owned native smart collection.
+         */
+        get: operations["smart_collection_preview_api_collections_smart__collection_id__preview_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/collections/{collection_id}": {
         parameters: {
             query?: never;
@@ -2900,6 +2968,21 @@ export interface components {
             group_name: string | null;
             /** Group Note */
             group_note: string | null;
+            /**
+             * Smart
+             * @default false
+             */
+            smart: boolean;
+            smart_rule: components["schemas"]["SmartRuleBody"] | null;
+            /** Smart Query */
+            smart_query: string | null;
+            /** Smart Summary */
+            smart_summary: string | null;
+            /**
+             * Pending Create
+             * @default false
+             */
+            pending_create: boolean;
         };
         /** CollectionCounts */
         CollectionCounts: {
@@ -2971,6 +3054,21 @@ export interface components {
             group_name: string | null;
             /** Group Note */
             group_note: string | null;
+            /**
+             * Smart
+             * @default false
+             */
+            smart: boolean;
+            smart_rule: components["schemas"]["SmartRuleBody"] | null;
+            /** Smart Query */
+            smart_query: string | null;
+            /** Smart Summary */
+            smart_summary: string | null;
+            /**
+             * Pending Create
+             * @default false
+             */
+            pending_create: boolean;
             /** Titles */
             titles: components["schemas"]["CollectionTitle"][];
         };
@@ -6061,6 +6159,11 @@ export interface components {
             /** Gone */
             gone: boolean;
         };
+        /** SmartCollectionsPage */
+        SmartCollectionsPage: {
+            /** Collections */
+            collections: components["schemas"]["CollectionBrief"][];
+        };
         /** SmartOption */
         SmartOption: {
             /** Value */
@@ -6185,10 +6288,38 @@ export interface components {
             server: string | null;
             /** Account */
             account: string | null;
+            /**
+             * Smart Supported
+             * @default true
+             */
+            smart_supported: boolean;
+            /** Support Note */
+            support_note: string | null;
             /** Unsupported */
             unsupported: string[];
             /** Error */
             error: string | null;
+        };
+        /** SmartSaveRequest */
+        SmartSaveRequest: {
+            /** Library Key */
+            library_key: string;
+            /** Title */
+            title: string;
+            rule: components["schemas"]["SmartRuleBody"];
+        };
+        /** SmartSaveResponse */
+        SmartSaveResponse: {
+            collection: components["schemas"]["CollectionBrief"];
+            /** Changed */
+            changed: boolean;
+            /**
+             * Recovered
+             * @default false
+             */
+            recovered: boolean;
+            /** Message */
+            message: string;
         };
         /** SourceField */
         SourceField: {
@@ -9372,6 +9503,159 @@ export interface operations {
                 "application/json": components["schemas"]["SmartPreviewRequest"];
             };
         };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SmartPreviewResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    smart_collections_api_collections_smart_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SmartCollectionsPage"];
+                };
+            };
+        };
+    };
+    create_smart_collection_api_collections_smart_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SmartSaveRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SmartSaveResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_smart_collection_api_collections_smart__collection_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                collection_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SmartSaveRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SmartSaveResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    stop_managing_smart_collection_api_collections_smart__collection_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                collection_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Ok"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    smart_collection_preview_api_collections_smart__collection_id__preview_get: {
+        parameters: {
+            query?: {
+                page?: number;
+                page_size?: number;
+            };
+            header?: never;
+            path: {
+                collection_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {
