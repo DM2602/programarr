@@ -149,6 +149,12 @@ saved, and Programarr does not use it.
 | [Remote access and webhooks](docs/remote-access.md) | HTTPS, reverse proxies, sign-in, webhooks from Radarr, Sonarr, and Plex |
 | [Development](docs/development.md) | Running a checkout, tests, demo, API types, releases |
 
+## Not planned
+
+- Programarr does not delete movies or shows, or their files.
+- It works with Plex only, not with Jellyfin or Emby.
+- It manages one Plex server and has one sign-in, without separate users or roles.
+
 ## Updates and backups
 
 To update, set `PROGRAMARR_IMAGE_TAG` in `.env` to the new version, or keep `latest`. Then run:
