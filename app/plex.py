@@ -147,10 +147,12 @@ class Plex:
             raise PlexError(f"Unexpected response from Plex for {shown or path}")
         return container
 
-    async def _pages(self, path: str, params: dict, size: int) -> AsyncIterator[list[dict]]:
+    async def _pages(self, path: str, params: dict, size: int, *,
+                     id_field: str = "ratingKey", strict: bool = False) -> AsyncIterator[list[dict]]:
         """A listing page by page, to its end: a page that breaks off before Plex' total is an error,
         so a sync never takes part of a library for all of it."""
         start = 0
+        expected_total = None
         seen: set[str] = set()
         while True:
             data = await self._get(path, {**params, "X-Plex-Container-Start": start, "X-Plex-Container-Size": size},
@@ -160,12 +162,20 @@ class Plex:
             if batch is None and (total is not None or data.get("size") in (0, "0")):
                 batch = []
             if not isinstance(batch, list) or any(
-                not isinstance(row, dict) or row.get("ratingKey") in (None, "") for row in batch
+                not isinstance(row, dict) or row.get(id_field) in (None, "") for row in batch
             ):
                 raise PlexError(f"Unexpected response from Plex for {path}")
-            keys = {str(row["ratingKey"]) for row in batch}
+            keys = {str(row[id_field]) for row in batch}
             if len(keys) != len(batch) or seen.intersection(keys):
                 raise PlexError(f"Plex repeated entries while listing {path}")
+            if strict:
+                # A changed total or truncated response could make Mirror remove valid entries.
+                if not start:
+                    expected_total = total
+                if (total != expected_total or len(batch) > size
+                        or str(data.get("size", len(batch))) != str(len(batch))
+                        or str(data.get("offset", start)) != str(start)):
+                    raise PlexError(f"Plex returned an inconsistent page for {path}")
             seen.update(keys)
             yield batch
             start += len(batch)
@@ -177,7 +187,7 @@ class Plex:
                 total = int(total)
             except (TypeError, ValueError, OverflowError) as exc:
                 raise PlexError(f"Unexpected total from Plex for {path}") from exc
-            if total < 0:
+            if total < 0 or (strict and start > total):
                 raise PlexError(f"Unexpected total from Plex for {path}")
             if start >= total:
                 return
@@ -382,6 +392,49 @@ class Plex:
         """Upload an image as the poster; Plex selects it."""
         await self._request("POST", f"/library/metadata/{rating_key}/posters", content=data,
                             content_type=content_type, timeout=120.0)
+
+    # -- owner playlists -------------------------------------------------
+    async def playlist_owner(self) -> tuple[str, str]:
+        """Read the current machine and verify the configured token has owner access.
+        The server name or URL alone may point to another server after a settings change."""
+        machine = (await self.identity())["machine"]
+        response = await self._request("GET", "/myplex/account", shown="playlist owner")
+        try:
+            account = response.json()["MyPlex"]
+            name = account["username"]
+            if (not isinstance(machine, str) or not re.fullmatch(r"[A-Za-z0-9_-]+", machine)
+                    or not isinstance(name, str) or not name.strip() or account.get("signInState") != "ok"):
+                raise ValueError
+        except (ValueError, KeyError, TypeError) as exc:
+            raise PlexError("Could not verify the Plex server owner") from exc
+        return machine, hashlib.sha256(name.strip().casefold().encode()).hexdigest()
+
+    async def playlists(self) -> list[dict]:
+        return [row async for batch in self._pages("/playlists", {}, 200, strict=True) for row in batch]
+
+    async def playlist_entries(self, key: str) -> list[dict]:
+        # A user can add the same movie twice. Each occurrence has its own playlistItemID.
+        path = f"/playlists/{key}/items"
+        pages = self._pages(path, {}, 200, id_field="playlistItemID", strict=True)
+        return [row async for batch in pages for row in batch]
+
+    async def write_playlist_items(self, machine: str, keys: list[str], *, create: str | None = None,
+                                   playlist_id: str | None = None) -> None:
+        uri = f"server://{machine}/com.plexapp.plugins.library/library/metadata/{','.join(keys)}"
+        if create is not None:
+            await self._request("POST", "/playlists", {"type": "video", "smart": 0, "title": create, "uri": uri})
+        else:
+            assert playlist_id is not None
+            await self._request("PUT", f"/playlists/{playlist_id}/items", {"uri": uri})
+
+    async def rename_playlist(self, key: str, name: str) -> None:
+        await self._request("PUT", f"/playlists/{key}", {"title": name})
+
+    async def remove_playlist_entry(self, key: str, entry: str) -> None:
+        await self._request("DELETE", f"/playlists/{key}/items/{entry}")
+
+    async def move_playlist_entry(self, key: str, entry: str, after: str | None) -> None:
+        await self._request("PUT", f"/playlists/{key}/items/{entry}/move", {"after": after} if after else {})
 
     # -- collections -------------------------------------------------------
     async def machine(self) -> str:

@@ -36,7 +36,7 @@ Turn lists and charts into requests and collections.
 - **Read** FlixPatrol, IMDb, Letterboxd, MDBList, TMDB, and Trakt, award winners, and what was watched most
   on your server from Tautulli or Tracearr.
 - **Filter** by rating, release, genre, country, language, and more.
-- **Send** the rest to Radarr, Sonarr, an MDBList list, or a Plex collection.
+- **Send** the rest to Radarr, Sonarr, an MDBList list, a Plex collection, or an ordered Plex playlist.
 - **Check** what a run would do for each title, then go live and put it on a schedule.
 
 [Read more about lists and flows](docs/lists-and-flows.md)

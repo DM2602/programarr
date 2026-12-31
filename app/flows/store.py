@@ -9,13 +9,13 @@ from ..lists import runs as list_runs
 from ..media import store as media_store
 from . import graph as graphs
 from . import schedule
-from .nodes import COLLECTION_OUTCOMES, OUTCOMES, TYPES, MdblistOutput
+from .nodes import COLLECTION_OUTCOMES, OUTCOMES, TYPES, MdblistOutput, PlaylistOutput
 
 PAGE = 50
 ARR_PORTS = tuple(OUTCOMES)  # totals of the Radarr and Sonarr outputs
 # Every outcome of an output, changes first (the order of the titles on the run page)
-OUTPUT_PORTS = ("added", "tagged", "queued", "removed", "present", "missing", "skipped", "failed")
-assert set(OUTPUT_PORTS) == set(OUTCOMES) | set(COLLECTION_OUTCOMES)
+OUTPUT_PORTS = ("added", "tagged", "queued", "removed", "moved", "present", "missing", "skipped", "failed")
+assert set(OUTPUT_PORTS) == set(OUTCOMES) | set(COLLECTION_OUTCOMES) | {"moved"}
 SHOW = ("all", *OUTPUT_PORTS, "filtered")
 COLLECTION_TOTALS = ("added", "removed", "queued", "missing", "failed")
 UNSET = object()  # update(): leave the schedule as it is
@@ -110,6 +110,10 @@ def update(flow_id: int, *, name: str | None = None, graph: dict | None = None, 
             for row in database.query("SELECT node_id FROM mdblist_outputs WHERE flow_id=?", (flow_id,)):
                 if row["node_id"] not in managed:
                     conn.execute("DELETE FROM mdblist_outputs WHERE flow_id=? AND node_id=?", (flow_id, row["node_id"]))
+            playlists = {node["id"] for node in clean["nodes"] if node["type"] == PlaylistOutput.key}
+            for row in database.query("SELECT node_id FROM playlist_outputs WHERE flow_id=?", (flow_id,)):
+                if row["node_id"] not in playlists:
+                    conn.execute("DELETE FROM playlist_outputs WHERE flow_id=? AND node_id=?", (flow_id, row["node_id"]))
     return get(flow_id)
 
 
@@ -197,6 +201,7 @@ def run_brief(row: dict, flow_name: str | None = None) -> dict:
         **_totals(stats),
         "collections": _collection_totals(stats),
         "mdblist": stats.get("mdblist"),
+        "playlists": stats.get("playlists"),
     }
 
 
@@ -229,6 +234,9 @@ def _port_label(node: dict, port: str | None) -> str:
         return ", ".join(_port_label(node, part) for part in port.split(","))
     node_type = TYPES.get(node.get("type", ""))
     if node_type is not None and node_type.category == "output":
+        if isinstance(node_type, PlaylistOutput):
+            return {"present": "In the playlist", "removed": "Removed", "moved": "Moved"}.get(
+                port, OUTCOMES.get(port, port))
         if isinstance(node_type, MdblistOutput):
             return {"present": "In the list", "removed": "Removed"}.get(port, OUTCOMES.get(port, port))
         labels = COLLECTION_OUTCOMES if node_type.key in (
@@ -282,6 +290,7 @@ def run_detail(run_id: int) -> dict | None:
             "compare": compare,
             "collection_id": (info.get("collection") or {}).get("id"),
             "grouped": info.get("grouped"),
+            "playlist": info.get("playlist"),
         })
     sources = database.query("SELECT * FROM parser_runs WHERE flow_run_id=? ORDER BY id", (run_id,))
     previous = database.scalar("SELECT id FROM flow_runs WHERE flow_id=? AND id<? ORDER BY id DESC LIMIT 1",
@@ -406,9 +415,9 @@ def recent_adds(limit: int = 16) -> list[dict]:
         "WHERE t.port='added' AND r.dry_run=0 "
         # Node ids come from the client, so they are compared as keys and never built into a JSON path.
         "AND COALESCE((SELECT json_extract(node.value, '$.type') FROM json_each(r.stats, '$.nodes') AS node "
-        "WHERE node.key=t.node_id), '') NOT IN (?, ?, ?) "
+        "WHERE node.key=t.node_id), '') NOT IN (?, ?, ?, ?) "
         "ORDER BY r.id DESC, t.rowid DESC LIMIT ?",
-        (collection_store.NODE_TYPE, collection_store.GROUPED_NODE_TYPE, MdblistOutput.key, limit * 3))
+        (collection_store.NODE_TYPE, collection_store.GROUPED_NODE_TYPE, MdblistOutput.key, PlaylistOutput.key, limit * 3))
     seen: set[int] = set()
     picked = []
     for row in rows:

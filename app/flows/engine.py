@@ -23,7 +23,7 @@ from ..media.tmdb import TmdbError
 from ..plex import MovieState, Plex, PlexError
 from ..util import event
 from . import graph as graphs
-from . import mdblist_output, outputs, store
+from . import mdblist_output, outputs, playlist_output, store
 from .nodes import (
     ArrOutput,
     ArrSource,
@@ -31,6 +31,7 @@ from .nodes import (
     Filter,
     GroupedCollectionsOutput,
     MdblistOutput,
+    PlaylistOutput,
     PlexFileFilter,
     PlexFilter,
     PlexItem,
@@ -135,12 +136,13 @@ async def run(flow_id: int, trigger: str = "manual", dry_run: bool | None = None
     totals = stats["totals"]
     status = "partial" if notes or totals["failed"] or stats["collection_totals"].get("failed") else "ok"
     _finish(run_id, status, stats, notes, None)
-    message = _message(dry, totals, stats["collection_totals"], bool(stats["collections"]), stats["mdblist"])
+    message = _message(dry, totals, stats["collection_totals"], bool(stats["collections"]),
+                       stats["mdblist"], stats["playlists"])
     if status == "partial":
         event("warning", "flows", f"{flow['name']}: {message}; {'; '.join(notes[:2])}" if notes else message)
     await _notify(flow, run_id, dry, status, totals, None, stats)
     return {"run": run_id, "outcome": status, "dry_run": dry, "message": message, **totals,
-            "collections": stats["collection_totals"], "mdblist": stats["mdblist"]}
+            "collections": stats["collection_totals"], "mdblist": stats["mdblist"], "playlists": stats["playlists"]}
 
 
 def _finish(run_id: int, status: str, stats: dict | None, notes: list[str], error: str | None) -> None:
@@ -700,6 +702,7 @@ async def _execute(run_id: int, flow_id: int, checked: graphs.Checked, infos: di
     nodes: dict[str, dict] = {node_id: dict(info) for node_id, info in infos.items()}
     totals = {port: 0 for port in store.ARR_PORTS}
     list_totals: dict[str, int] = {}
+    playlist_totals: dict[str, int] = {}
     compared_lists: dict[str, dict] = {}
     waiting: list[tuple[str, list[Title]]] = []  # collection outputs, after Radarr and Sonarr
     waiting_grouped: list[tuple[str, list[Title]]] = []  # grouped collection outputs, after Radarr and Sonarr
@@ -769,6 +772,18 @@ async def _execute(run_id: int, flow_id: int, checked: graphs.Checked, infos: di
         if isinstance(node_type, GroupedCollectionsOutput):
             waiting_grouped.append((node_id, list(incoming.values())))
             continue
+        if isinstance(node_type, PlaylistOutput):
+            jobs.progress(message="Reading the Plex playlist")
+            playlist = await playlist_output.send(flow_id, node_id, config, list(incoming.values()), dry,
+                                                  _incomplete(checked, nodes, node_id))
+            info["playlist"] = playlist.preview
+            info["out"] = {port: count for port, count in playlist.counts.items() if count}
+            notes.extend(playlist.notes)
+            for media_id, verdict in playlist.verdicts.items():
+                trace[(media_id, node_id)] = (verdict.port, verdict.detail)
+            for port, count in playlist.counts.items():
+                playlist_totals[port] = playlist_totals.get(port, 0) + count
+            continue
         if isinstance(node_type, MdblistOutput):
             result = await mdblist_output.send(flow_id, node_id, config, list(incoming.values()), dry,
                                                _incomplete(checked, nodes, node_id))
@@ -813,8 +828,17 @@ async def _execute(run_id: int, flow_id: int, checked: graphs.Checked, infos: di
         "collections": collections,
         "collection_totals": collection_totals,
         "mdblist": list_totals or None,
+        "playlists": playlist_totals or None,
         "titles": len({media_id for media_id, _ in trace}),
     }
+
+
+def _playlist_message(dry: bool, counts: dict) -> str:
+    parts = [f"{counts[port]} {label}" for port, label in
+             (("added", "to add" if dry else "added"), ("removed", "to remove" if dry else "removed"),
+              ("moved", "to move" if dry else "moved"), ("skipped", "skipped"), ("failed", "failed"))
+             if counts.get(port)]
+    return "Plex playlist: " + (", ".join(parts) or "no changes")
 
 
 def _list_message(dry: bool, counts: dict) -> str:
@@ -825,7 +849,8 @@ def _list_message(dry: bool, counts: dict) -> str:
 
 
 def _message(dry: bool, totals: dict, collection_totals: dict | None = None,
-             has_collections: bool = False, list_totals: dict | None = None) -> str:
+             has_collections: bool = False, list_totals: dict | None = None,
+             playlist_totals: dict | None = None) -> str:
     parts = []
     if totals["added"]:
         parts.append(f"{totals['added']} to add" if dry else f"{totals['added']} added")
@@ -835,6 +860,8 @@ def _message(dry: bool, totals: dict, collection_totals: dict | None = None,
         parts.append(f"{totals['failed']} failed")
     if list_totals:
         parts.append(_list_message(dry, list_totals))
+    if playlist_totals:
+        parts.append(_playlist_message(dry, playlist_totals))
     changes = collection_totals or {}
     collected = []
     if changes.get("added"):
@@ -867,7 +894,9 @@ async def _notify(flow: dict, run_id: int, dry: bool, status: str, totals: dict,
                if any(entry.get(port) for port in COLLECTION_TOTALS)]
     list_totals = (stats or {}).get("mdblist") or {}
     list_changed = any(list_totals.get(key) for key in ("added", "removed", "failed"))
-    if not (totals.get("added") or totals.get("failed") or changed or list_changed):
+    playlists = (stats or {}).get("playlists") or {}
+    playlist_changed = any(playlists.get(key) for key in ("added", "removed", "moved", "failed"))
+    if not (totals.get("added") or totals.get("failed") or changed or list_changed or playlist_changed):
         return
     lines = []
     count = totals.get("added") or 0
@@ -879,6 +908,8 @@ async def _notify(flow: dict, run_id: int, dry: bool, status: str, totals: dict,
         lines.append(f"**{totals['failed']} failed**")
     if list_changed:
         lines.append(_list_message(dry, list_totals))
+    if playlist_changed:
+        lines.append(_playlist_message(dry, playlists))
     for entry in changed:
         parts = [f"{entry[port]} {label}" for port, label in
                  (("added", "to add" if dry else "added"), ("removed", "to remove" if dry else "removed"),
