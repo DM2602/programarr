@@ -19,6 +19,8 @@ class FakeArr:
         self.tags: list[dict] = [{"id": 1, "label": "kids"}]
         self.exclusions: list[dict] = []  # {"id", "external", "title", "year"}: TMDB ids (Radarr), TVDB ids (Sonarr)
         self.paged = True  # False: an older version without /paged
+        self.exclusions_cut = 0  # this many are counted, but never sent: a list that ends early
+        self.exclusions_answer: object = None  # sent instead of the list, for an answer that is none
         self.down = False  # True: answers 503, as when the service is unreachable
         self.known: dict[int, dict] = {}  # lookup results by TMDB id (Radarr) or TVDB id (Sonarr)
         self.lookups: list[str] = []  # Sonarr lookup terms asked for
@@ -153,6 +155,8 @@ class FakeArr:
         async def exclusions():
             if fake.down:
                 return JSONResponse({"message": "Unavailable"}, status_code=503)
+            if fake.exclusions_answer is not None:
+                return fake.exclusions_answer
             return [shown(row) for row in fake.exclusions]
 
         @app.get(path + "/paged")
@@ -163,7 +167,10 @@ class FakeArr:
                 return JSONResponse({"message": "Unavailable"}, status_code=503)
             page = int(request.query_params.get("page", 1))
             size = int(request.query_params.get("pageSize", 10))
-            rows = fake.exclusions[(page - 1) * size: page * size]
+            if fake.exclusions_answer is not None:
+                return fake.exclusions_answer
+            sent = fake.exclusions[:len(fake.exclusions) - fake.exclusions_cut]
+            rows = sent[(page - 1) * size: page * size]
             return {"page": page, "pageSize": size, "totalRecords": len(fake.exclusions),
                     "records": [shown(row) for row in rows]}
 

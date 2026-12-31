@@ -5,6 +5,7 @@ import {
   ExclamationTriangleIcon,
   InboxStackIcon,
   LinkIcon,
+  NoSymbolIcon,
   QueueListIcon,
   RectangleStackIcon,
   ShareIcon,
@@ -138,6 +139,14 @@ function todos(todo: Overview["todo"]): Todo[] {
       text: todo.franchises_review === 1 ? "franchise poster to review" : "franchise posters to review",
       tone: "yellow",
       icon: RectangleStackIcon,
+    },
+    todo.exclusions_missing > 0 && {
+      key: "exclusions",
+      to: "/lists/exclusions",
+      count: todo.exclusions_missing,
+      text: todo.exclusions_missing === 1 ? "exclusion missing" : "exclusions missing",
+      tone: "red",
+      icon: NoSymbolIcon,
     },
     todo.match_open > 0 && {
       key: "matches",

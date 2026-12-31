@@ -10,7 +10,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Iterable
 
-SCHEMA_VERSION = 22
+SCHEMA_VERSION = 23
 IN_CHUNK = 500  # values per IN (...) in query_in; SQLite allows 32766 variables (999 before 3.32)
 
 SCHEMA_V1 = """
@@ -522,6 +522,12 @@ CREATE TABLE playlist_outputs (
 );
 """
 
+SCHEMA_V23 = """
+-- When a "synced" exclusion was found missing in Radarr or Sonarr together with many others. It still counts
+-- until the user removes it or puts it back there. NULL: on that list as of the last sync.
+ALTER TABLE arr_exclusions ADD COLUMN missing_at INTEGER;
+"""
+
 
 class Database:
     def __init__(self, path: Path):
@@ -609,6 +615,8 @@ class Database:
                 script += SCHEMA_V21
             if current < 22:
                 script += SCHEMA_V22
+            if current < 23:
+                script += SCHEMA_V23
             # executescript commits on its own, so the whole migration is one script.
             # PRAGMA foreign_keys=OFF must run outside the transaction so DROP TABLE collections
             # during SCHEMA_V17 does not cascade-delete collection_items.

@@ -140,6 +140,7 @@ class Todo(Model):
     match_open: int = 0
     flows_failed: int = 0
     franchises_review: int = 0
+    exclusions_missing: int = 0
 
 
 class RecentCard(Model):
@@ -936,6 +937,13 @@ class ExclusionView(Model):
     service: Literal["radarr", "sonarr"] | None = None  # also on that service's exclusion list
     external_id: int | None = None  # TMDB id (Radarr) or TVDB id (Sonarr)
     pending: bool = False  # waits to be written to Radarr or Sonarr
+    missing: bool = False  # gone from that list along with many others, held until the user decides
+
+
+class MissingExclusions(Model):
+    service: Literal["radarr", "sonarr"]
+    missing: int
+    total: int
 
 
 class ExclusionsPage(Model):
@@ -943,6 +951,11 @@ class ExclusionsPage(Model):
     synced_at: int | None = None
     services: list[Literal["radarr", "sonarr"]] = []
     errors: list[str] = []
+    missing: list[MissingExclusions] = []
+
+
+class MissingBody(Body):
+    action: Literal["restore", "remove"]  # back on the list there, or off here too
 
 
 class ExclusionBody(Body):

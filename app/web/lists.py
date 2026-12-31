@@ -24,6 +24,7 @@ from .schemas import (
     MdblistLists,
     MediaSearch,
     MediaView,
+    MissingBody,
     Ok,
     OverridesPage,
     PreviewBody,
@@ -176,6 +177,7 @@ async def exclusions():
         "synced_at": last.get("at"),
         "services": [service for service in exclusion_sync.SERVICES if arr.configured(service)],
         "errors": [result["error"] for result in results.values() if result.get("error")],
+        "missing": exclusion_sync.missing(),
     }
 
 
@@ -186,7 +188,8 @@ async def sync_exclusions():
 
 async def _sync_job() -> dict:
     results = await exclusion_sync.sync()
-    errors = [result["error"] for result in results.values() if result.get("error")]
+    errors = [result.get("error") or exclusion_sync.missing_text(service) for service, result in results.items()
+              if result.get("error") or result.get("missing")]
     if errors:
         return {"outcome": "error", "message": "; ".join(errors)}
     if not results:
@@ -197,6 +200,20 @@ async def _sync_job() -> dict:
         changes = [f"{result[key]} {label}" for key, label in labels if result.get(key)]
         parts.append(f"{service.capitalize()}: {', '.join(changes) or 'no changes'}")
     return {"outcome": "ok", "message": "; ".join(parts)}
+
+
+@router.post("/exclusions/missing/{service}", response_model=JobStarted)
+async def resolve_missing(service: Literal["radarr", "sonarr"], body: MissingBody):
+    verb = "Restore" if body.action == "restore" else "Remove"
+    return start_job("exclusions", f"{verb} exclusions missing in {arr.label(service)}", _missing_job, service,
+                     body.action == "restore")
+
+
+async def _missing_job(service: str, restore: bool) -> dict:
+    try:
+        return {"outcome": "ok", "message": await exclusion_sync.resolve_missing(service, restore)}
+    except (SourceError, arr.ArrError) as exc:
+        return {"outcome": "error", "message": str(exc)}
 
 
 @router.post("/exclusions", response_model=Ok)

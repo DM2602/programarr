@@ -127,6 +127,17 @@ with a year more or less, then by the title alone. Alternative titles on TMDB co
 including removals. This happens before flows, every six hours, and when you choose **Sync**. While a service is
 unavailable, changes stay pending. Flow outputs leave excluded titles out.
 
+When many exclusions are missing in Radarr or Sonarr at once, for example after a new installation, Programarr
+removes none of them. They stay excluded, and **Exclusions** asks what to do:
+
+- **Restore in Radarr** (or Sonarr) puts them back on the list there.
+- **Remove here** takes them off in Programarr as well. Flows can then add these titles.
+
+"Many" means at least five and more than a fifth of the exclusions Programarr had in common with that service.
+Fewer are removed here right away. While some are missing, others that go missing wait with them. Those that are
+back on the list at the next sync count as before. A list that Radarr or Sonarr sends only in part is an error
+and changes nothing.
+
 ## Flows
 
 Connect a source to one or more outputs, with filters in between. For example: a list of trending movies, only

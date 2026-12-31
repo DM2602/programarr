@@ -3038,6 +3038,62 @@
         }
       }
     },
+    "/api/exclusions/missing/{service}": {
+      "post": {
+        "tags": [
+          "lists"
+        ],
+        "summary": "Resolve Missing",
+        "operationId": "resolve_missing_api_exclusions_missing__service__post",
+        "parameters": [
+          {
+            "name": "service",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "enum": [
+                "radarr",
+                "sonarr"
+              ],
+              "type": "string",
+              "title": "Service"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MissingBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobStarted"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/exclusions/media/{media_id}": {
       "delete": {
         "tags": [
@@ -9059,6 +9115,11 @@
             "type": "boolean",
             "title": "Pending",
             "default": false
+          },
+          "missing": {
+            "type": "boolean",
+            "title": "Missing",
+            "default": false
           }
         },
         "type": "object",
@@ -9074,7 +9135,8 @@
           "kind",
           "service",
           "external_id",
-          "pending"
+          "pending",
+          "missing"
         ],
         "title": "ExclusionView"
       },
@@ -9117,6 +9179,14 @@
             "type": "array",
             "title": "Errors",
             "default": []
+          },
+          "missing": {
+            "items": {
+              "$ref": "#/components/schemas/MissingExclusions"
+            },
+            "type": "array",
+            "title": "Missing",
+            "default": []
           }
         },
         "type": "object",
@@ -9124,7 +9194,8 @@
           "rows",
           "synced_at",
           "services",
-          "errors"
+          "errors",
+          "missing"
         ],
         "title": "ExclusionsPage"
       },
@@ -14063,6 +14134,50 @@
         "title": "MediuxSignIn",
         "description": "A code waiting to be approved on MediUX."
       },
+      "MissingBody": {
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "restore",
+              "remove"
+            ],
+            "title": "Action"
+          }
+        },
+        "type": "object",
+        "required": [
+          "action"
+        ],
+        "title": "MissingBody"
+      },
+      "MissingExclusions": {
+        "properties": {
+          "service": {
+            "type": "string",
+            "enum": [
+              "radarr",
+              "sonarr"
+            ],
+            "title": "Service"
+          },
+          "missing": {
+            "type": "integer",
+            "title": "Missing"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          }
+        },
+        "type": "object",
+        "required": [
+          "service",
+          "missing",
+          "total"
+        ],
+        "title": "MissingExclusions"
+      },
       "MissingSeason": {
         "properties": {
           "number": {
@@ -18774,6 +18889,11 @@
             "type": "integer",
             "title": "Franchises Review",
             "default": 0
+          },
+          "exclusions_missing": {
+            "type": "integer",
+            "title": "Exclusions Missing",
+            "default": 0
           }
         },
         "type": "object",
@@ -18785,7 +18905,8 @@
           "detect_open",
           "match_open",
           "flows_failed",
-          "franchises_review"
+          "franchises_review",
+          "exclusions_missing"
         ],
         "title": "Todo"
       },

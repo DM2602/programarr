@@ -96,6 +96,7 @@ async def overview():
             "match_open": list_runs.problem_count(),
             "flows_failed": flow_store.failed_count(),
             "franchises_review": franchises.review_count(),
+            "exclusions_missing": sum(row["missing"] for row in exclusion_sync.missing()),
         },
         "recent": views.recent_cards(),
         "facts": _facts(counts),

@@ -694,9 +694,11 @@ async def _execute(run_id: int, flow_id: int, checked: graphs.Checked, infos: di
     # Exclusions first, so titles excluded in Radarr or Sonarr since the last run never get through.
     # A dry run only reads them: what waits to be written there stays for the next sync.
     jobs.progress(message="Syncing exclusions with Radarr and Sonarr")
-    for result in (await exclusion_sync.sync(write=not dry)).values():
+    for service, result in (await exclusion_sync.sync(write=not dry)).items():
         if result.get("error"):
             notes.append(f"Exclusions: {result['error']}")
+        elif result.get("missing"):
+            notes.append(f"Exclusions: {exclusion_sync.missing_text(service)}")
     sent: dict[str, dict[str, dict[int, Title]]] = {}
     trace: dict[tuple[int, str], tuple[str | None, str]] = {}
     nodes: dict[str, dict] = {node_id: dict(info) for node_id, info in infos.items()}

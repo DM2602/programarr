@@ -11,13 +11,14 @@ import { Segmented } from "../../components/Controls";
 import { useDialogs } from "../../components/Dialogs";
 import { Pager } from "../../components/Pager";
 import { Badge, Card, Empty, Loading, Notice, PageHeader } from "../../components/ui";
-import { dateOnly, timeAgo } from "../../lib/format";
+import { dateOnly, plural, timeAgo } from "../../lib/format";
 import { useTitle } from "../../lib/useTitle";
 import { KindIcon, POSTER_FALLBACK, Ratings } from "./common";
 import { TitleSearch } from "./FixDialog";
 
 type Row = Schemas["ExclusionView"];
 type Service = NonNullable<Row["service"]>;
+type Missing = Schemas["MissingExclusions"];
 
 const SERVICE_LABELS: Record<Service, string> = { radarr: "Radarr", sonarr: "Sonarr" };
 const PER_PAGE = 50;
@@ -57,6 +58,20 @@ export function Exclusions() {
     return run(() => unwrap(api.DELETE("/api/exclusions/arr/{service}/{external_id}", { params: { path } })), "Removing…");
   };
   const sync = () => run(() => unwrap(api.POST("/api/exclusions/sync")), "Syncing…");
+  const resolve = (service: Service, action: "restore" | "remove") =>
+    run(
+      () => unwrap(api.POST("/api/exclusions/missing/{service}", { params: { path: { service } }, body: { action } })),
+      action === "restore" ? "Restoring…" : "Removing…",
+    );
+  const removeMissing = async ({ service, missing }: Missing) => {
+    const ok = await dialogs.confirm({
+      title: `Remove ${plural(missing, "exclusion", "exclusions")}?`,
+      body: "Flows can add these titles again.",
+      confirm: "Remove",
+      danger: true,
+    });
+    if (ok) await resolve(service, "remove");
+  };
   const services = data?.services ?? [];
 
   return (
@@ -92,6 +107,25 @@ export function Exclusions() {
               </Notice>
             </div>
           )}
+          {data.missing.map((row) => (
+            <div key={row.service} className="mb-4" data-missing={row.service}>
+              <Notice>
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                  <p>
+                    {SERVICE_LABELS[row.service]}: {row.missing} of {plural(row.total, "exclusion", "exclusions")} missing, none removed here
+                  </p>
+                  <div className="flex shrink-0 flex-wrap gap-2">
+                    <Button size="sm" variant="primary" onClick={() => void resolve(row.service, "restore")} data-action="restore-missing">
+                      Restore in {SERVICE_LABELS[row.service]}
+                    </Button>
+                    <Button size="sm" onClick={() => void removeMissing(row)} data-action="remove-missing">
+                      Remove here
+                    </Button>
+                  </div>
+                </div>
+              </Notice>
+            </div>
+          ))}
           {data.rows.length ? (
             <>
               <div className="mb-4 flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
@@ -164,6 +198,7 @@ function ExclusionRow({ row, onRemove }: { row: Row; onRemove: () => void }) {
       data-exclusion={rowKey(row)}
       data-service={row.service ?? undefined}
       data-pending={row.pending || undefined}
+      data-row-missing={row.missing || undefined}
     >
       <div className="flex min-w-0 flex-1 items-center gap-4">
         <img src={row.media?.poster ?? POSTER_FALLBACK} alt="" loading="lazy" className="aspect-[2/3] w-11 shrink-0 rounded object-cover ring-1 ring-gray-700" />
@@ -195,7 +230,11 @@ function ExclusionRow({ row, onRemove }: { row: Row; onRemove: () => void }) {
       </div>
       <div className="flex items-center gap-3 self-end sm:self-auto">
         {service &&
-          (row.pending ? (
+          (row.missing ? (
+            <Badge tone="yellow" title={`Missing in ${service}`} icon={<MonoBrandIcon icon={serviceIcon} />}>
+              {service} missing
+            </Badge>
+          ) : row.pending ? (
             <Badge tone="yellow" title={`Written to ${service} at the next sync`} icon={<MonoBrandIcon icon={serviceIcon} />}>
               {service} pending
             </Badge>
