@@ -365,14 +365,22 @@ class TmdbDiscover(Adapter):
                 expected_pages is not None
                 and page_number == expected_pages
                 and expected_total is not None
-                and raw_rows_read < expected_total
             ):
-                notes.append(
-                    f"Only {raw_rows_read} of {expected_total} reported titles read: "
-                    "TMDB returned fewer results than declared"
-                )
-                complete = False
-                break
+                if raw_rows_read < expected_total:
+                    notes.append(
+                        f"Only {raw_rows_read} of {expected_total} reported titles read: "
+                        "TMDB returned fewer results than declared"
+                    )
+                    complete = False
+                    break
+                expected_unique = min(limit, expected_total)
+                if len(rows) < expected_unique:
+                    notes.append(
+                        f"Only {len(rows)} of {expected_unique} expected unique titles read: "
+                        "TMDB returned duplicate IDs instead of expected results"
+                    )
+                    complete = False
+                    break
             page_number += 1
         if (
             complete

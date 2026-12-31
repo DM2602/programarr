@@ -436,6 +436,8 @@ async def _seed_paired_mirror(world, limit: int = 3):
     "conflicting_total_pages_shrink",
     "conflicting_total_pages_same_bound",
     "repeated_page",
+    "duplicate_ids_single_page",
+    "duplicate_ids_across_pages",
     "wrong_page_first",
     "wrong_page_second",
     "all_files_inaccessible",
@@ -482,6 +484,17 @@ async def test_paired_mirror_preserves_collection_and_playlist_on_faults(discove
     elif case == "repeated_page":
         world.tmdb.discover_raw[("movie", 1)] = {
             "page": 1, "results": [row_a, row_b], "total_pages": 2, "total_results": 3,
+        }
+        world.tmdb.discover_raw[("movie", 2)] = {
+            "page": 2, "results": [row_a, row_b], "total_pages": 2, "total_results": 3,
+        }
+    elif case == "duplicate_ids_single_page":
+        world.tmdb.discover_raw[("movie", 1)] = {
+            "page": 1, "results": [row_a, row_b, row_b], "total_pages": 1, "total_results": 3,
+        }
+    elif case == "duplicate_ids_across_pages":
+        world.tmdb.discover_raw[("movie", 1)] = {
+            "page": 1, "results": [row_a], "total_pages": 2, "total_results": 3,
         }
         world.tmdb.discover_raw[("movie", 2)] = {
             "page": 2, "results": [row_a, row_b], "total_pages": 2, "total_results": 3,
@@ -544,7 +557,31 @@ async def test_paired_mirror_limit_individual_unavailable_exclusions_and_valid_z
     assert world.plex.collection_titles(col_key) == ["Guarding Stars", "Heartland"]
     assert world.plex.playlists.keys(pl_key) == pl_items[:2]
 
+    # Duplicate IDs still complete cleanly when the configured limit is already satisfied.
+    world.tmdb.discover_raw[("movie", 1)] = {
+        "page": 1, "results": [row_a, row_b, row_b], "total_pages": 1, "total_results": 3,
+    }
+    res_dup_limit_single = await engine.run(flow_id)
+    assert res_dup_limit_single["outcome"] == "ok", res_dup_limit_single
+    assert world.plex.collection_titles(col_key) == ["Guarding Stars", "Heartland"]
+    assert world.plex.playlists.keys(pl_key) == pl_items[:2]
+
+    world.tmdb.discover_raw[("movie", 1)] = {
+        "page": 1, "results": [row_a], "total_pages": 2, "total_results": 3,
+    }
+    world.tmdb.discover_raw[("movie", 2)] = {
+        "page": 2, "results": [row_a, row_b], "total_pages": 2, "total_results": 3,
+    }
+    res_dup_limit_multi = await engine.run(flow_id)
+    assert res_dup_limit_multi["outcome"] == "ok", res_dup_limit_multi
+    assert world.plex.collection_titles(col_key) == ["Guarding Stars", "Heartland"]
+    assert world.plex.playlists.keys(pl_key) == pl_items[:2]
+    world.tmdb.discover_raw.pop(("movie", 2), None)
+
     # Restore limit=3 and all 3 entries.
+    world.tmdb.discover_raw[("movie", 1)] = {
+        "page": 1, "results": [row_a, row_b, row_c], "total_pages": 1, "total_results": 3,
+    }
     spec["nodes"][0]["config"]["limit"] = 3
     store.update(flow_id, graph=spec)
     assert (await engine.run(flow_id))["outcome"] == "ok"
