@@ -315,7 +315,7 @@ async def test_dry_run_reads_but_writes_nothing(lists):
     assert detail["sources"][0]["label"] == "Netflix Switzerland – Movies, TV Shows"
     titles = store.run_titles(result["run"], "present")
     assert titles["counts"] == {"all": 17, "added": 9, "tagged": 0, "queued": 0, "removed": 0, "present": 2,
-                                "missing": 0, "skipped": 5, "failed": 0, "filtered": 1}
+                                "moved": 0, "missing": 0, "skipped": 5, "failed": 0, "filtered": 1}
     assert [row["media"]["title"] for row in titles["rows"]] == ["Lupin", "The Grinch"]
     lupin = titles["rows"][0]
     # The path names the list a title came from, not just the source.

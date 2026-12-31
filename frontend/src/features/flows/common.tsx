@@ -22,6 +22,7 @@ export const GROUPED_TYPE = "grouped_collections";
 /** An output's outcome; a collection output also removes, queues and lists titles Plex lacks. */
 export function outcomeLabel(outcome: string, dry: boolean, type?: string): string {
   if (type === "mdblist_output" && outcome === "present") return "In the list";
+  if (type === "playlist" && outcome === "present") return "In the playlist";
   if ((type === COLLECTION_TYPE || type === GROUPED_TYPE) && outcome === "present") return "In the collection";
   switch (outcome) {
     case "added":
@@ -32,6 +33,8 @@ export function outcomeLabel(outcome: string, dry: boolean, type?: string): stri
       return "Already exists";
     case "removed":
       return dry ? "Would remove" : "Removed";
+    case "moved":
+      return dry ? "Would move" : "Moved";
     case "queued":
       return "Queued";
     case "missing":
@@ -47,10 +50,13 @@ export function outcomeLabel(outcome: string, dry: boolean, type?: string): stri
 
 /** The outcome after a count: "3 to add", "3 added", "25 existing". */
 export function outcomeCount(outcome: string, dry: boolean, type?: string): string {
+  if (type === "playlist" && outcome === "present") return "in the playlist";
   if ((type === COLLECTION_TYPE || type === GROUPED_TYPE) && outcome === "present") return "in the collection";
   switch (outcome) {
     case "removed":
       return dry ? "to remove" : "removed";
+    case "moved":
+      return dry ? "to move" : "moved";
     case "queued":
       return "queued";
     case "missing":
@@ -72,6 +78,7 @@ export const OUTCOME_TONES: Record<string, Tone> = {
   present: "gray",
   queued: "indigo",
   removed: "purple",
+  moved: "blue",
   missing: "dark",
   skipped: "yellow",
   failed: "red",
@@ -81,6 +88,7 @@ export function NodeIcon({ type, category, className = "h-4 w-4" }: { type: stri
   if (type === "radarr" || type === "radarr_library") return <BrandIcon icon={siRadarr} className={className} />;
   if (type === "sonarr" || type === "sonarr_library") return <BrandIcon icon={siSonarr} className={className} />;
   if (type === "plex_library" || type === "plex_watchlist") return <BrandIcon icon={siPlex} className={className} />;
+  if (type === "playlist") return <QueueListIcon className={`${className} shrink-0 text-amber-400`} aria-hidden="true" />;
   if (type === "awards") return <TrophyIcon className={`${className} shrink-0 text-amber-300`} aria-hidden="true" />;
   if (type === COLLECTION_TYPE || type === GROUPED_TYPE) return <RectangleStackIcon className={`${className} shrink-0 text-amber-400`} aria-hidden="true" />;
   if (type === "type") return <ArrowsRightLeftIcon className={`${className} shrink-0 text-gray-400`} aria-hidden="true" />;
@@ -95,7 +103,7 @@ export function ModeBadge({ dryRun }: { dryRun: boolean }) {
       Dry run
     </Badge>
   ) : (
-    <Badge tone="green" title="Changes Radarr, Sonarr, MDBList and Plex collections">
+    <Badge tone="green" title="Changes Radarr, Sonarr, MDBList, Plex collections and playlists">
       Live
     </Badge>
   );
@@ -142,6 +150,17 @@ export function RunTotals({ run }: { run: FlowRunBrief }) {
       <span key="collections" className="inline-flex flex-wrap items-center gap-x-3 gap-y-1" data-collections>
         <RectangleStackIcon className="h-3.5 w-3.5 text-amber-400" aria-label="Collections" />
         {changes.map((key) => total(`collection-${key}`, collected[key], outcomeCount(key, run.dry_run, COLLECTION_TYPE), key === "failed"))}
+      </span>,
+    );
+  }
+  const playlists = run.playlists;
+  if (playlists) {
+    const keys = (["added", "removed", "moved", "present", "skipped", "failed"] as const).filter((key) => playlists[key]);
+    parts.push(
+      <span key="playlists" className="inline-flex flex-wrap items-center gap-x-3 gap-y-1">
+        <QueueListIcon className="h-3.5 w-3.5 text-amber-400" aria-label="Playlists" />
+        {keys.map((key) => total(`playlist-${key}`, playlists[key], outcomeCount(key, run.dry_run, "playlist"), key === "failed"))}
+        {!keys.length && "No changes"}
       </span>,
     );
   }

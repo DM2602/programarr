@@ -1,5 +1,5 @@
 """Node types: sources (the list adapters and a Plex library), filters with their ports, and the outputs
-Radarr, Sonarr, MDBList and Plex collection.
+Radarr, Sonarr, MDBList, Plex collections and playlists.
 
 Each type has a form (fields), checks its settings (clean) and describes them in one line (summary).
 Filters send every title to exactly one port.
@@ -1236,6 +1236,70 @@ class SonarrOutput(ArrOutput):
     ]
 
 
+class PlaylistOutput(NodeType):
+    key = "playlist"
+    label = "Plex playlist"
+    category: ClassVar[str] = "output"
+    hint = "Server owner only. Plays local movies and episodes in flow order."
+    fields: ClassVar[list[Field]] = [
+        Field("name", "Name", "text", default="", placeholder="Movie night"),
+        Field("library_keys", "Libraries", "multi", dynamic="plex.libraries", default=[]),
+        Field("mode", "Sync", "select", default="mirror", options=[("mirror", "Mirror"), ("append", "Append")],
+              hint="Mirror removes other entries. Append keeps existing entries and their order, even above the limit."),
+        Field("max_items", "Max items", "number", min=0, max=10000, default=0, required=False,
+              hint="0 means no limit. Each episode counts as one item."),
+        Field("show_mode", "Shows", "select", default="pilot",
+              options=[("pilot", "Pilot only"), ("all", "All available episodes")],
+              hint="Pilot only skips shows without S01E01."),
+        Field("include_specials", "Include specials", "bool", default=False, when={"show_mode": ["all"]}),
+    ]
+
+    def missing(self) -> str | None:
+        if not (settings.get("plex_url") and settings.get("plex_token")):
+            return "Set up Plex under Settings › Plex"
+        return None
+
+    def clean(self, config: dict) -> dict:
+        if config.get("recipients") or config.get("recipient_ids"):
+            raise ConfigError("Plex playlists are available to the server owner only")
+        limit = config.get("max_items")
+        if isinstance(limit, bool) or (isinstance(limit, float) and not limit.is_integer()):
+            raise ConfigError("Max items must be a whole number")
+        # A static multi field sorts by option order. Here the user's order decides which copy wins.
+        keys = config.get("library_keys", [])
+        if not isinstance(keys, list) or not keys or not all(isinstance(k, str) and k for k in keys):
+            raise ConfigError("Select at least one Plex library")
+        if len(set(keys)) != len(keys):
+            raise ConfigError("Select each library once")
+        libraries = db.get().query_in(
+            "SELECT key FROM libraries WHERE enabled=1 AND type IN ('movie', 'show') AND key IN ({marks})", keys)
+        if len(libraries) != len(keys):
+            raise ConfigError("Select enabled movie or TV libraries under Settings › Plex")
+        clean = clean_values([f for f in self.fields if f.key != "library_keys"], config, ConfigError)
+        clean["library_keys"] = keys
+        clean["max_items"] = clean["max_items"] or 0
+        if not isinstance(config.get("name"), str) or len(clean["name"]) > 200 or not clean["name"].isprintable():
+            raise ConfigError("Playlist name must be 1 to 200 printable characters")
+        if clean["show_mode"] != "all":
+            clean["include_specials"] = False
+        return clean
+
+    def summary(self, config: dict) -> str:
+        return f"{config['name']}, {config['mode'].title()}"
+
+    def facts(self, config: dict) -> list[dict]:
+        libs = [_library(key) for key in config["library_keys"]]
+        facts = [{"label": "Playlist", "value": config["name"]},
+                 {"label": "Libraries", "value": " → ".join(lib["title"] for lib in libs if lib)},
+                 {"label": "Sync", "value": config["mode"].title()}]
+        if any(lib and lib["type"] == "show" for lib in libs):
+            mode = "Pilot only" if config["show_mode"] == "pilot" else "All available episodes"
+            facts.append({"label": "Shows", "value": mode + (" with specials" if config["include_specials"] else "")})
+        if config["max_items"]:
+            facts.append({"label": "Max items", "value": str(config["max_items"])})
+        return facts
+
+
 class MdblistOutput(NodeType):
     key = "mdblist_output"  # "mdblist" is the source
     label = "MDBList"
@@ -1423,7 +1487,7 @@ def _build() -> Registry:
     for node in (PlexSource(), RadarrSource(), SonarrSource(), TypeSwitch(), RatingFilter(), YearFilter(), GenreFilter(),
                  CountryFilter(), LanguageFilter(), RankFilter(), SeasonsFilter(), PlexFilter(), PlexMovieFilter(),
                  PlexMetadataFilter(), PlexFileFilter(), RadarrOutput(), SonarrOutput(), CollectionOutput(),
-                 GroupedCollectionsOutput(), MdblistOutput()):
+                 GroupedCollectionsOutput(), MdblistOutput(), PlaylistOutput()):
         assert node.key not in registry.types, node.key
         registry.types[node.key] = node
     return registry

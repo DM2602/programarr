@@ -11,7 +11,7 @@ import { Badge, Card, Empty, Loading, Notice, PageHeader, Section } from "../../
 import { plural, timeAgo } from "../../lib/format";
 import { useTitle } from "../../lib/useTitle";
 import { KindIcon, POSTER_FALLBACK, Ratings, type Media } from "../lists/common";
-import { COLLECTION_TYPE, ModeBadge, NodeIcon, OUTCOME_TONES, OutputFacts, outcomeCount, outcomeLabel, RunStatus, triggerLabel, type FlowRunDetail, type RunNode } from "./common";
+import { ModeBadge, NodeIcon, OUTCOME_TONES, OutputFacts, outcomeCount, outcomeLabel, RunStatus, triggerLabel, type FlowRunDetail, type RunNode } from "./common";
 
 type Step = Schemas["TraceStep"];
 type Row = Schemas["FlowTitle"];
@@ -117,10 +117,56 @@ function GroupedSummary({ nodeId, grouped }: { nodeId: string; grouped: NonNulla
   );
 }
 
+function PlaylistSummary({ nodeId, playlist, dry }: {
+  nodeId: string;
+  playlist: NonNullable<RunNode["playlist"]>;
+  dry: boolean;
+}) {
+  const { action, items, removed, skipped, frozen } = playlist;
+  return (
+    <div data-playlist={nodeId} className="mt-4 space-y-3 border-t border-gray-700 pt-3 text-sm [overflow-wrap:anywhere]">
+      {frozen && <Notice>{frozen}</Notice>}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="font-medium text-gray-200">
+          {dry || frozen ? "Planned order" : "Playlist order"} · {plural(items.length, "entry", "entries")}
+        </span>
+        <Badge tone={frozen ? "yellow" : "gray"}>{action}</Badge>
+      </div>
+      {items.length > 0 && (
+        <ol aria-label="Playback order" className="max-h-72 divide-y divide-gray-700/60 overflow-y-auto">
+          {items.map((item, index) => (
+            <li key={index} className="flex items-baseline gap-3 py-1.5">
+              <span className="min-w-5 text-right text-xs text-indigo-300 tabular-nums">{index + 1}</span>
+              <span data-playlist-title className="min-w-0 flex-1 text-gray-100">{item.title}</span>
+              <span className="text-xs text-gray-400 capitalize">{item.kind}</span>
+            </li>
+          ))}
+        </ol>
+      )}
+      {removed.length > 0 && (
+        <details className="text-purple-200">
+          <summary className="cursor-pointer">{dry || frozen ? "Would remove" : "Removed"} ({removed.length})</summary>
+          <ul className="mt-1 max-h-48 list-disc space-y-1 overflow-y-auto pl-5">
+            {removed.map((title, index) => <li key={index}>{title}</li>)}
+          </ul>
+        </details>
+      )}
+      {skipped.length > 0 && (
+        <details className="text-yellow-200">
+          <summary className="cursor-pointer">Skipped ({skipped.length})</summary>
+          <ul className="mt-1 max-h-48 list-disc space-y-1 overflow-y-auto pl-5">
+            {skipped.map((reason, index) => <li key={index}>{reason}</li>)}
+          </ul>
+        </details>
+      )}
+    </div>
+  );
+}
+
 function OutputCard({ node, dry, onShow }: { node: RunNode; dry: boolean; onShow: (outcome: string) => void }) {
   const compare = node.compare;
   return (
-    <Card className="output-card p-4">
+    <Card className="output-card min-w-0 p-4">
       <div className="flex min-w-0 items-center gap-2" data-output={node.id}>
         <NodeIcon type={node.type} category="output" className="h-5 w-5" />
         {node.collection_id ? (
@@ -135,23 +181,32 @@ function OutputCard({ node, dry, onShow }: { node: RunNode; dry: boolean; onShow
         {!node.facts.length && !node.collection_id && <span className="truncate text-xs text-gray-400">{node.summary}</span>}
       </div>
       {node.facts.length > 0 && <OutputFacts facts={node.facts} />}
-      {node.error && <p className="mt-2 text-sm text-red-300">{node.error}</p>}
+      {node.error && node.error !== node.playlist?.frozen && <p className="mt-2 text-sm text-red-300">{node.error}</p>}
       <ul className="mt-3 flex flex-wrap gap-2">
         {node.ports.length ? (
-          node.ports.map((port) => (
-            <li key={port.key}>
-              <button type="button" onClick={() => onShow(port.key)} className="rounded-full" data-outcome={port.key}>
-                <Badge tone={OUTCOME_TONES[port.key] ?? "gray"}>
-                  {port.count} {outcomeCount(port.key, dry, node.type)}
-                </Badge>
-              </button>
-            </li>
-          ))
-        ) : (
+          node.ports.map((port) => {
+            const count = (
+              <Badge tone={OUTCOME_TONES[port.key] ?? "gray"}>
+                {port.count} {outcomeCount(port.key, dry, node.type)}
+              </Badge>
+            );
+            // Playlist counts include individual episodes and removals without a source title.
+            return (
+              <li key={port.key}>
+                {node.type === "playlist" ? <span data-outcome={port.key}>{count}</span> : (
+                  <button type="button" onClick={() => onShow(port.key)} className="rounded-full" data-outcome={port.key}>
+                    {count}
+                  </button>
+                )}
+              </li>
+            );
+          })
+        ) : !node.playlist && (
           <li className="text-sm text-gray-400">No titles reached it</li>
         )}
       </ul>
       {node.grouped && <GroupedSummary nodeId={node.id} grouped={node.grouped} />}
+      {node.playlist && <PlaylistSummary nodeId={node.id} playlist={node.playlist} dry={dry} />}
       {compare && (
         <div className="compare mt-4 border-t border-gray-700 pt-3 text-sm text-gray-300" data-compare={node.id}>
           <p>
@@ -330,14 +385,14 @@ function TitleRow({ row, dry, named }: { row: Row; dry: boolean; named: boolean 
   );
 }
 
-// "present" is "Already exists" in Radarr or Sonarr, "In the collection" for a flow with only collections.
-const SHOW: { key: string; label: (dry: boolean, collectionsOnly: boolean) => string }[] = [
+const SHOW: { key: string; label: (dry: boolean, outputType?: string) => string }[] = [
   { key: "all", label: () => "All" },
   { key: "added", label: (dry) => outcomeLabel("added", dry) },
   { key: "tagged", label: (dry) => outcomeLabel("tagged", dry) },
   { key: "queued", label: (dry) => outcomeLabel("queued", dry) },
   { key: "removed", label: (dry) => outcomeLabel("removed", dry) },
-  { key: "present", label: (dry, collectionsOnly) => outcomeLabel("present", dry, collectionsOnly ? COLLECTION_TYPE : undefined) },
+  { key: "moved", label: (dry) => outcomeLabel("moved", dry) },
+  { key: "present", label: (dry, outputType) => outcomeLabel("present", dry, outputType) },
   { key: "missing", label: (dry) => outcomeLabel("missing", dry) },
   { key: "skipped", label: () => "Skipped" },
   { key: "failed", label: () => "Failed" },
@@ -352,7 +407,7 @@ function Titles({ run, show, setShow }: { run: FlowRunDetail; show: string; setS
   useEffect(() => setPage(1), [show]);
   const counts = titles.data?.counts ?? {};
   const outputs = run.nodes.filter((node) => node.category === "output");
-  const collectionsOnly = outputs.length > 0 && outputs.every((node) => node.type === COLLECTION_TYPE);
+  const outputType = outputs.every((node) => node.type === outputs[0].type) ? outputs[0]?.type : undefined;
   const submit = (event: FormEvent) => {
     event.preventDefault();
     setQuery(q);
@@ -365,7 +420,7 @@ function Titles({ run, show, setShow }: { run: FlowRunDetail; show: string; setS
           label="Titles"
           items={SHOW.filter((entry) => entry.key === "all" || entry.key === show || counts[entry.key]).map((entry) => ({
             key: entry.key,
-            label: entry.label(run.dry_run, collectionsOnly),
+            label: entry.label(run.dry_run, outputType),
             active: entry.key === show,
             count: counts[entry.key],
             onClick: () => {

@@ -17,6 +17,7 @@ from fastapi import FastAPI, Request, Response
 from fastapi.responses import JSONResponse
 
 from .images import poster_for
+from .playlists import Playlists
 
 EXTS = (".jpg", ".jpeg", ".png", ".tbn")
 
@@ -97,7 +98,9 @@ class FakePlex:
         self._random_seq = 0
         (self.media_root / "movies").mkdir(parents=True, exist_ok=True)
         (self.media_root / "tv").mkdir(parents=True, exist_ok=True)
+        self.playlists = Playlists(self)
         self.app = self._make_app()
+        self.playlists.routes(self.app)
 
     # -- building the library -------------------------------------------------
     def _key(self) -> str:

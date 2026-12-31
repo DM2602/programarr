@@ -3710,6 +3710,7 @@ export interface components {
             failed: number;
             collections: components["schemas"]["CollectionTotals"] | null;
             mdblist: components["schemas"]["MdblistTotals"] | null;
+            playlists: components["schemas"]["PlaylistTotals"] | null;
         };
         /** FlowRunDetail */
         FlowRunDetail: {
@@ -3753,6 +3754,7 @@ export interface components {
             failed: number;
             collections: components["schemas"]["CollectionTotals"] | null;
             mdblist: components["schemas"]["MdblistTotals"] | null;
+            playlists: components["schemas"]["PlaylistTotals"] | null;
             /** Notes */
             notes: string[];
             /** Current */
@@ -5381,6 +5383,41 @@ export interface components {
             /** Note */
             note: string | null;
         };
+        /** PlaylistMember */
+        PlaylistMember: {
+            /** Title */
+            title: string;
+            /** Kind */
+            kind: string;
+        };
+        /** PlaylistPreview */
+        PlaylistPreview: {
+            /** Action */
+            action: string;
+            /** Items */
+            items: components["schemas"]["PlaylistMember"][];
+            /** Removed */
+            removed: string[];
+            /** Skipped */
+            skipped: string[];
+            /** Frozen */
+            frozen: string | null;
+        };
+        /** PlaylistTotals */
+        PlaylistTotals: {
+            /** Added */
+            added: number;
+            /** Removed */
+            removed: number;
+            /** Present */
+            present: number;
+            /** Failed */
+            failed: number;
+            /** Moved */
+            moved: number;
+            /** Skipped */
+            skipped: number;
+        };
         /** PlexLibraries */
         PlexLibraries: {
             /** Libraries */
@@ -5701,6 +5738,7 @@ export interface components {
             compare: components["schemas"]["CompareView"] | null;
             /** Collection Id */
             collection_id: number | null;
+            playlist: components["schemas"]["PlaylistPreview"] | null;
             grouped: components["schemas"]["GroupedPreview"] | null;
         };
         /** RunsPage */

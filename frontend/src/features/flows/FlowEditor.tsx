@@ -37,6 +37,7 @@ import { useLeaveGuard } from "../../lib/useLeaveGuard";
 import { useTitle } from "../../lib/useTitle";
 import { ModeBadge, NodeIcon, OutputFacts, outcomeLabel, type FlowGraph, type FlowView, type NodeFact, type NodeType, type RunNode } from "./common";
 import { ScheduleField } from "./ScheduleField";
+import { PlaylistFields } from "./PlaylistFields";
 import { useCloneFlow } from "./useCloneFlow";
 import { ConfigField, fieldDefaults, nodeDefaults, portsOf, rulesOf, visible, type PortInfo, type Rule } from "./fields";
 import { LibraryContext } from "./ValueSearch";
@@ -369,7 +370,9 @@ function NodePanel({ node, info, problems, ports, onChange, onRemove, onClose }:
         </ul>
       )}
       {info?.rules && <RulesEditor info={info} config={node.data.config} ports={ports} onChange={onChange} />}
-      {info && !info.rules && (
+      {info?.type === "playlist" ? (
+        <PlaylistFields fields={info.fields} config={config} onChange={onChange} />
+      ) : info && !info.rules && (
         <div className="mt-4 space-y-4">
           {info.fields
             .filter((field) => visible(field, config))
@@ -789,7 +792,7 @@ function Editor({ flow, types }: { flow: FlowView; types: NodeType[] }) {
     if (live) {
       const ok = await dialogs.confirm({
         title: "Go live?",
-        body: "Live runs write to the configured outputs. Mirror can also remove titles from Plex collections and MDBList lists.",
+        body: "Live runs write to the configured outputs. Mirror can remove entries from Plex playlists, Plex collections and MDBList lists.",
         confirm: "Go live",
       });
       if (!ok) return;

@@ -342,7 +342,7 @@ def test_scheduler_due(world):
 
 def test_fresh_database_and_backup_before_upgrade(tmp_path, monkeypatch):
     database = db.Database(tmp_path / "programarr.db")
-    assert database.scalar("PRAGMA user_version") == db.SCHEMA_VERSION == 21
+    assert database.scalar("PRAGMA user_version") == db.SCHEMA_VERSION == 22
     database.close()
     # A file from version 1: copied before the migration, data kept, the list and flow tables added.
     path = tmp_path / "old.db"
@@ -493,7 +493,7 @@ def test_fresh_database_and_backup_before_upgrade(tmp_path, monkeypatch):
 
     database = db.init(path)
     settings.reset_cache()
-    assert database.scalar("PRAGMA user_version") == db.SCHEMA_VERSION == 21
+    assert database.scalar("PRAGMA user_version") == db.SCHEMA_VERSION == 22
     assert (tmp_path / "programarr-pre-v15.db").exists()
     for key in settings.FIXED_URLS:
         assert settings.get(key) == settings.DEFAULTS[key]
@@ -559,7 +559,7 @@ def test_fresh_database_and_backup_before_upgrade(tmp_path, monkeypatch):
     conn.commit()
     conn.close()
     database = db.Database(path_v18)
-    assert database.scalar("PRAGMA user_version") == db.SCHEMA_VERSION == 21
+    assert database.scalar("PRAGMA user_version") == db.SCHEMA_VERSION == 22
     assert database.scalar("SELECT title FROM items WHERE key='42'") == "Kept"
     assert database.scalar("SELECT action FROM history WHERE slot_id='m:42'") == "write"
     assert database.scalar("SELECT status FROM reviews WHERE item_key='42'") == "open"
@@ -576,7 +576,7 @@ def test_fresh_database_and_backup_before_upgrade(tmp_path, monkeypatch):
     conn.commit()
     conn.close()
     database = db.Database(path_v19)
-    assert database.scalar("PRAGMA user_version") == db.SCHEMA_VERSION == 21
+    assert database.scalar("PRAGMA user_version") == db.SCHEMA_VERSION == 22
     assert (tmp_path / "programarr-pre-v19.db").exists()
     assert database.one("SELECT title, plex_key, show_home, smart, smart_rule, smart_query "
                         "FROM collections WHERE id=7") == {
@@ -593,7 +593,7 @@ def test_fresh_database_and_backup_before_upgrade(tmp_path, monkeypatch):
     conn.commit()
     conn.close()
     database = db.Database(path_v20)
-    assert database.scalar("PRAGMA user_version") == db.SCHEMA_VERSION == 21
+    assert database.scalar("PRAGMA user_version") == db.SCHEMA_VERSION == 22
     assert (tmp_path / "programarr-pre-v20.db").exists()
     assert database.one("SELECT title, plex_key, show_shared, smart, smart_query, play_state "
                         "FROM collections WHERE id=8") == {
@@ -604,6 +604,24 @@ def test_fresh_database_and_backup_before_upgrade(tmp_path, monkeypatch):
     monkeypatch.setattr(db, "SCHEMA_VERSION", 1)
     with pytest.raises(RuntimeError, match="newer Programarr"):
         db.Database(path)
+
+
+def test_v21_upgrade_leaves_existing_flows_unbound(tmp_path):
+    path = tmp_path / "v21.db"
+    with sqlite3.connect(path) as conn:
+        conn.executescript("".join(getattr(db, f"SCHEMA_V{n}") for n in range(1, 22)) + "\nPRAGMA user_version=21;")
+        conn.execute("INSERT INTO flows (id, name, graph) VALUES (1, 'Local', '{}')")
+    conn.close()
+    database = db.Database(path)
+    try:
+        assert database.scalar("PRAGMA user_version") == 22
+        assert database.scalar("SELECT name FROM flows") == "Local"
+        assert database.scalar("SELECT COUNT(*) FROM playlist_outputs") == 0
+        database.execute("INSERT INTO playlist_outputs VALUES (1, 'p', 'server', 'owner', '800', NULL)")
+        database.execute("DELETE FROM flows WHERE id=1")
+        assert database.scalar("SELECT COUNT(*) FROM playlist_outputs") == 0
+    finally:
+        database.close()
 
 
 def test_write_works_when_share_refuses_chmod(tmp_path, monkeypatch):
