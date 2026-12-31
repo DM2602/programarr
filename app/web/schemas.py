@@ -1063,6 +1063,11 @@ class MdblistTotals(Model):
     failed: int
 
 
+class PlaylistTotals(MdblistTotals):
+    moved: int
+    skipped: int
+
+
 class FlowRunBrief(Model):
     id: int
     flow_id: int
@@ -1082,6 +1087,7 @@ class FlowRunBrief(Model):
     failed: int
     collections: CollectionTotals | None = None
     mdblist: MdblistTotals | None = None
+    playlists: PlaylistTotals | None = None
 
 
 class FlowView(Model):
@@ -1222,6 +1228,22 @@ class GroupedPreview(Model):
     retained: list[GroupedRetained] = []
 
 
+class PlaylistMember(Model):
+    title: str
+    kind: str
+
+
+class PlaylistPreview(Model):
+    action: str
+    item_count: int | None = None
+    removed_count: int | None = None
+    skipped_count: int | None = None
+    items: list[PlaylistMember]
+    removed: list[str]
+    skipped: list[str]
+    frozen: str | None = None
+
+
 class RunNode(Model):
     id: str
     type: str
@@ -1236,6 +1258,7 @@ class RunNode(Model):
     error: str | None = None
     compare: CompareView | None = None
     collection_id: int | None = None  # a collection output: its collection
+    playlist: PlaylistPreview | None = None
     grouped: GroupedPreview | None = None  # a grouped collections output: its preview and sync result
 
 

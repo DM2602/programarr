@@ -2,8 +2,8 @@
 
 # Lists and flows
 
-A list brings titles into Programarr. A flow sends them through filters to Radarr, Sonarr, MDBList, or a Plex
-collection.
+A list brings titles into Programarr. A flow sends them through filters to Radarr, Sonarr, MDBList, a Plex
+collection, or a [Plex playlist](#plex-playlist).
 
 [List sources](#list-sources) · [Match log](#match-log) · [Exclusions](#exclusions) · [Flows](#flows) · [Outputs](#outputs) · [Dry run, live, and schedule](#dry-run-live-and-schedule)
 
@@ -242,6 +242,39 @@ answer for movies whose languages matter, they go to no branch at all, and the r
   or filter was incomplete, the list stays as it is.
 - The description is sent to MDBList, and you get a warning if MDBList does not confirm it. Its
   [public API](https://api.mdblist.com/docs/) names only the title and privacy as editable.
+
+### Plex playlist
+
+Connect a ranked source to **Plex playlist**, give it a unique name and select one or more synced movie or
+TV libraries on the connected server. The output creates a static video playlist for the server owner.
+
+- The best upstream rank plays first. Ties and unranked titles sort by title. Use the arrows to put preferred
+  libraries first. For each movie or numbered episode, the first playable copy wins. A lower library can fill
+  a gap in a season. When two titles match the same Plex item, the higher-ranked title gets it. Excluded
+  titles and files that Plex reports missing or inaccessible stay out. This output never requests downloads.
+- **Pilot only** skips a show if S01E01 is missing. **All available episodes** expands each show at its rank
+  in season and episode number order. Episodes without a season or episode number appear under **Skipped**.
+  **Include specials** puts season zero first. A movie, a show with two
+  episodes and another movie therefore play as A, B S01E01, B S01E02, C.
+- **Max items** counts individual movies and episodes. A limit of two in that example stops after B S01E01.
+  Zero means unlimited.
+- **Mirror** matches the planned order and removes extra entries, including manual additions and duplicates.
+  A complete, empty result clears the managed playlist. Programarr never deletes the playlist or creates an
+  empty one. **Append** keeps existing entries in place, including duplicates, and adds missing items only
+  while there is room under the limit.
+
+Choose a different name for each playlist output in the flow. Start with a **dry run**. Check playback order,
+skipped titles and proposed removals on the run page. Run history shows the first 250 entries of each list
+and its total. This display limit does not affect playback or sync.
+
+Incomplete source or episode reads stop the update. After a write failure, Programarr reads the playlist
+again to report confirmed changes. If it cannot verify the result, check Plex and run again to reconcile.
+During creation a temporary name beginning with `Programarr pending` lets Programarr recover an interrupted
+request. Leave that name in place until the next run.
+
+Rename a managed playlist in the output to keep its Plex ID. Programarr checks the server and owner on every
+run and never adopts an existing playlist by its requested name. Give a cloned flow a different playlist name.
+Removing the output and saving, or deleting the flow, ends sync and leaves the playlist in Plex.
 
 ### Plex collection
 

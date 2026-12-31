@@ -9833,6 +9833,16 @@
                 "type": "null"
               }
             ]
+          },
+          "playlists": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlaylistTotals"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -9854,7 +9864,8 @@
           "skipped",
           "failed",
           "collections",
-          "mdblist"
+          "mdblist",
+          "playlists"
         ],
         "title": "FlowRunBrief"
       },
@@ -9975,6 +9986,16 @@
               }
             ]
           },
+          "playlists": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlaylistTotals"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "notes": {
             "items": {
               "type": "string"
@@ -10043,6 +10064,7 @@
           "failed",
           "collections",
           "mdblist",
+          "playlists",
           "notes",
           "current",
           "nodes",
@@ -15345,6 +15367,147 @@
         ],
         "title": "PendingRow"
       },
+      "PlaylistMember": {
+        "properties": {
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          }
+        },
+        "type": "object",
+        "required": [
+          "title",
+          "kind"
+        ],
+        "title": "PlaylistMember"
+      },
+      "PlaylistPreview": {
+        "properties": {
+          "action": {
+            "type": "string",
+            "title": "Action"
+          },
+          "item_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Item Count"
+          },
+          "removed_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Removed Count"
+          },
+          "skipped_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Skipped Count"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PlaylistMember"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "removed": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Removed"
+          },
+          "skipped": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Skipped"
+          },
+          "frozen": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Frozen"
+          }
+        },
+        "type": "object",
+        "required": [
+          "action",
+          "item_count",
+          "removed_count",
+          "skipped_count",
+          "items",
+          "removed",
+          "skipped",
+          "frozen"
+        ],
+        "title": "PlaylistPreview"
+      },
+      "PlaylistTotals": {
+        "properties": {
+          "added": {
+            "type": "integer",
+            "title": "Added"
+          },
+          "removed": {
+            "type": "integer",
+            "title": "Removed"
+          },
+          "present": {
+            "type": "integer",
+            "title": "Present"
+          },
+          "failed": {
+            "type": "integer",
+            "title": "Failed"
+          },
+          "moved": {
+            "type": "integer",
+            "title": "Moved"
+          },
+          "skipped": {
+            "type": "integer",
+            "title": "Skipped"
+          }
+        },
+        "type": "object",
+        "required": [
+          "added",
+          "removed",
+          "present",
+          "failed",
+          "moved",
+          "skipped"
+        ],
+        "title": "PlaylistTotals"
+      },
       "PlexLibraries": {
         "properties": {
           "libraries": {
@@ -16334,6 +16497,16 @@
             ],
             "title": "Collection Id"
           },
+          "playlist": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlaylistPreview"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "grouped": {
             "anyOf": [
               {
@@ -16360,6 +16533,7 @@
           "error",
           "compare",
           "collection_id",
+          "playlist",
           "grouped"
         ],
         "title": "RunNode"

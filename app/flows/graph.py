@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from .nodes import TYPES, ConfigError, NodeType
+from .nodes import TYPES, ConfigError, NodeType, PlaylistOutput
 
 MAX_NODES = 60
 
@@ -86,6 +86,7 @@ def check(graph: dict | None) -> Checked:
         problems.append(Problem(None, "Two nodes have the same id"))
         return result
     known: dict[str, NodeType] = {}
+    playlist_names: set[str] = set()
     for node in nodes:
         node_type = TYPES.get(node["type"])
         if node_type is None:
@@ -97,6 +98,11 @@ def check(graph: dict | None) -> Checked:
             problems.append(Problem(node["id"], missing))
         try:
             result.configs[node["id"]] = node_type.clean(node["config"])
+            if isinstance(node_type, PlaylistOutput):
+                name = result.configs[node["id"]]["name"].casefold()
+                if name in playlist_names:
+                    problems.append(Problem(node["id"], "Use a different name for each Plex playlist output"))
+                playlist_names.add(name)
         except ConfigError as exc:
             problems.append(Problem(node["id"], str(exc)))
 

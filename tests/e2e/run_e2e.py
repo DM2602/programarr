@@ -1479,6 +1479,65 @@ def run_browser(world, keep: bool, shots: Path | None) -> int:
         assert before == (world.radarr.writes, world.sonarr.writes, len(world.radarr.titles), len(world.sonarr.titles))
         steps.ok("A dry run sends the Watchlist's movies to Radarr and its shows to Sonarr", page)
 
+        # A ranked Watchlist with a local show between two movies and one title missing in Plex.
+        old_titles, old_guids = world.watchlist.titles, world.watchlist.guids
+        world.watchlist.titles, world.watchlist.guids = [], {}
+        world.watchlist.add("movie", "Dune", 2021, "tmdb://438631")
+        world.watchlist.add("show", "Andor", 2022, "tmdb://83867", "tvdb://393189")
+        world.watchlist.add("movie", "Arrival", 2016, "tmdb://329865")
+        world.watchlist.add("movie", "Guarding Stars", 2026, "tmdb://1001")
+        goto(page, "/flows")
+        page.click("[data-action=new-flow]")
+        page.fill("[role=dialog] input", "Movie night")
+        page.click("[role=dialog] button[type=submit]")
+        page.wait_for_url(re.compile(r".*/flows/\d+$"))
+        playlist_path = page.url.removeprefix(BASE)
+        add_node("plex_watchlist1", "source", limit="10")
+        page.click("[data-add-menu=output]")
+        page.click(".add-menu [data-add=playlist]")
+        panel = page.locator("[data-panel=playlist1]")
+        panel.locator("[data-field=name]").fill("Movie night")
+        panel.locator("[data-field=library_keys]").select_option("1")
+        panel.locator("[data-library='1']").wait_for()
+        assert panel.locator("[data-field=show_mode]").count() == 0
+        panel.locator("[data-field=library_keys]").select_option("2")
+        assert panel.locator("[data-field=show_mode]").input_value() == "pilot"
+        panel.locator("[data-field=show_mode]").select_option("all")
+        assert not panel.locator("[data-field=include_specials]").is_checked()
+        panel.locator("[data-library='2']").get_by_role("button", name=re.compile("Move .* up")).click()
+        page.click("[data-action=close-panel]")
+        page.locator("[data-node=playlist1] [data-fact=Libraries]", has_text="Serien → Filme").wait_for()
+        drag(page, page.locator("[data-node=plex_watchlist1] .react-flow__handle.source"),
+             page.locator("[data-node=playlist1] .react-flow__handle.target"))
+        page.wait_for_selector("[data-checks=ok]")
+        page.click("[data-action=save]")
+        page.wait_for_selector("text=Unsaved", state="detached")
+        goto(page, playlist_path)
+        page.click("[data-node=playlist1]")
+        panel.locator("[data-library='2']").wait_for()
+        assert [item.get_attribute("data-library") for item in panel.locator("[data-library]").all()] == ["2", "1"]
+        assert panel.locator("[data-field=show_mode]").input_value() == "all"
+        page.set_viewport_size({"width": 390, "height": 844})
+        assert panel.evaluate("el => el.scrollWidth <= el.clientWidth + 1"), "Playlist settings overflow on a phone"
+        page.click("[data-action=close-panel]")
+        world.router.log.clear()
+        page.click("[data-action=dry-run]")
+        page.wait_for_url(re.compile(r".*/flows/runs/\d+$"))
+        playlist = page.locator("[data-playlist=playlist1]")
+        playlist.wait_for()
+        titles_in_order = playlist.locator("[data-playlist-title]").all_inner_texts()
+        assert titles_in_order == ["Dune", "Andor S01E01", "Andor S01E02", "Andor S02E01", "Andor S02E02",
+                                   "Arrival"], playlist.inner_text()
+        playlist.get_by_text("Skipped (1)").click()
+        playlist.get_by_text(re.compile("Guarding Stars")).wait_for()
+        plex_calls = [entry for entry in world.router.log if " plex.test/" in entry]
+        assert "GET plex.test/playlists" in plex_calls and all(entry.startswith("GET ") for entry in plex_calls), plex_calls
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1"), "Playlist run overflows on a phone"
+        steps.ok("Plex playlist: library priority, mixed playback order, skipped movies and phone layout", page)
+        page.set_viewport_size({"width": 1360, "height": 900})
+        page.request.delete(BASE + "/api" + playlist_path, headers={"X-Programarr": "1"})
+        world.watchlist.titles, world.watchlist.guids = old_titles, old_guids
+
         # 42j — Smart rules preview: Action & Adventure round-trip, edit invalidation, delayed race, phone width
         now_ts = int(time.time())
         temp_keys: list[str] = []

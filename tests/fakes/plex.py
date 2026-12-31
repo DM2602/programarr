@@ -17,6 +17,7 @@ from fastapi import FastAPI, Request, Response
 from fastapi.responses import JSONResponse
 
 from .images import poster_for
+from .playlists import Playlists
 
 EXTS = (".jpg", ".jpeg", ".png", ".tbn")
 
@@ -97,7 +98,9 @@ class FakePlex:
         self._random_seq = 0
         (self.media_root / "movies").mkdir(parents=True, exist_ok=True)
         (self.media_root / "tv").mkdir(parents=True, exist_ok=True)
+        self.playlists = Playlists(self)
         self.app = self._make_app()
+        self.playlists.routes(self.app)
 
     # -- building the library -------------------------------------------------
     def _key(self) -> str:
@@ -817,6 +820,11 @@ class FakePlex:
             return Response(status_code=200)
 
         def details(key: str, viewer: dict | None) -> dict | None:
+            if key in plex.episodes:
+                episode = plex.episodes[key]
+                return {"ratingKey": key, "type": "episode", "grandparentRatingKey": episode["show"],
+                        "index": episode.get("index"), "parentIndex": episode.get("parentIndex"),
+                        "Media": [{"Part": [{"file": episode["file"]}]}]}
             if key in plex.items:
                 item = plex.items[key]
                 return plex._movie_json(item, True, viewer) if item["type"] == "movie" else plex._show_json(item, True)
@@ -830,6 +838,12 @@ class FakePlex:
             left_out = request.query_params.get("excludeElements", "").split(",")
             rows = [{name: value for name, value in row.items() if name not in left_out}
                     for row in (details(key, request.state.viewer) for key in keys.split(",")) if row]
+            if request.query_params.get("checkFiles") == "1":
+                for row in rows:
+                    source = plex.episodes.get(row["ratingKey"]) or plex.items.get(row["ratingKey"], {})
+                    for version in row.get("Media", []):
+                        for part in version.get("Part", []):
+                            part.update(exists=source.get("exists", True), accessible=source.get("accessible", True))
             return container(size=len(rows), Metadata=rows) if rows else Response(status_code=404)
 
         @app.post("/library/metadata/{key}/posters")

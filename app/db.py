@@ -10,7 +10,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Iterable
 
-SCHEMA_VERSION = 21
+SCHEMA_VERSION = 22
 IN_CHUNK = 500  # values per IN (...) in query_in; SQLite allows 32766 variables (999 before 3.32)
 
 SCHEMA_V1 = """
@@ -507,6 +507,21 @@ SCHEMA_V21 = """
 ALTER TABLE collections ADD COLUMN play_state TEXT NOT NULL DEFAULT 'server';
 """
 
+SCHEMA_V22 = """
+-- Local ownership only. A pending, unique working title lets a retry recover a lost POST response.
+CREATE TABLE playlist_outputs (
+  flow_id INTEGER NOT NULL REFERENCES flows(id) ON DELETE CASCADE,
+  node_id TEXT NOT NULL,
+  machine TEXT NOT NULL,
+  account TEXT NOT NULL,
+  playlist_id TEXT,
+  pending_title TEXT,
+  CHECK ((playlist_id IS NULL) != (pending_title IS NULL)),
+  PRIMARY KEY (flow_id, node_id),
+  UNIQUE (machine, account, playlist_id)
+);
+"""
+
 
 class Database:
     def __init__(self, path: Path):
@@ -592,6 +607,8 @@ class Database:
                 script += SCHEMA_V20
             if current < 21:
                 script += SCHEMA_V21
+            if current < 22:
+                script += SCHEMA_V22
             # executescript commits on its own, so the whole migration is one script.
             # PRAGMA foreign_keys=OFF must run outside the transaction so DROP TABLE collections
             # during SCHEMA_V17 does not cascade-delete collection_items.
