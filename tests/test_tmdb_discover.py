@@ -302,29 +302,30 @@ async def test_ranked_order_deduplication_cap_rate_limiting_and_partial_paginati
     assert world.plex.collection_titles(made["ratingKey"]) == ["Guarding Stars", "Heartland", "The Grinch"]
     world.tmdb.rate_limit_remaining = 0
 
-    # Page-cap truncation (repeated titles prevent reaching limit within MAX_DISCOVER_PAGES while TMDB
+    # Page-cap truncation (distinct titles still cannot reach limit within MAX_DISCOVER_PAGES while TMDB
     # advertises more pages) marks the run incomplete and protects mirrored outputs.
     monkeypatch.setattr(tmdb_list, "MAX_DISCOVER_PAGES", 2)
     world.tmdb.discover_pages = {
-        ("movie", 1): (["movie:1001"], 5),
-        ("movie", 2): (["movie:1001"], 5),
+        ("movie", 1): (["movie:1001"], 5, 5),
+        ("movie", 2): (["movie:1003"], 5, 5),
     }
     capped_preview = await runs.preview("tmdb_discover", runs.prepare("tmdb_discover", {"type": "movies", "limit": 3}))
     assert capped_preview["outcome"] == "partial"
-    assert capped_preview["incomplete"] and "Only 1 of 3 unique titles read after 2 pages" in capped_preview["incomplete"]
+    assert capped_preview["incomplete"] and "Only 2 of 3 unique titles read after 2 pages" in capped_preview["incomplete"]
     capped_flow = await engine.run(flow_id)
     assert capped_flow["outcome"] == "partial"
     assert world.plex.collection_titles(made["ratingKey"]) == ["Guarding Stars", "Heartland", "The Grinch"]
 
     # When all reported TMDB pages ARE exhausted within MAX_DISCOVER_PAGES, fewer results than limit remain complete.
     world.tmdb.discover_pages = {
-        ("movie", 1): (["movie:1001"], 2),
-        ("movie", 2): (["movie:1001"], 2),
+        ("movie", 1): (["movie:1001"], 2, 2),
+        ("movie", 2): (["movie:1003"], 2, 2),
     }
     exhausted_preview = await runs.preview(
         "tmdb_discover", runs.prepare("tmdb_discover", {"type": "movies", "limit": 3})
     )
     assert exhausted_preview["outcome"] == "ok" and exhausted_preview["incomplete"] is None
+    assert _run_tmdb_ids(exhausted_preview["run"]) == [1001, 1003]
 
 
 async def test_disabled_service_compatibility_and_lists_flows_parity(discover_world, client):  # noqa: F811
@@ -391,3 +392,273 @@ async def test_disabled_service_compatibility_and_lists_flows_parity(discover_wo
     checked = graph.check(store.get(flow_id)["graph"])
     assert ("src", expected_msg) in [(p.node, p.message) for p in checked.problems]
     assert not [line for line in world.router.log if "tmdb.test" in line]
+
+
+async def _seed_paired_mirror(world, limit: int = 3):
+    world.tmdb.discover_raw.clear()
+    world.tmdb.fail_discover_page.clear()
+    world.tmdb.rate_limit_remaining = 0
+    world.tmdb.discover_pages = {
+        ("movie", 1): (["movie:1001", "movie:1003", "movie:360920"], 1, 3),
+    }
+    flow_id = store.create("Paired Mirror Safeguards", {
+        "nodes": [
+            {"id": "src", "type": "tmdb_discover", "config": {"type": "movies", "limit": limit}},
+            {"id": "col", "type": "collection", "config": {
+                "library": "1", "name": "Paired Discover", "sync": "mirror", "order": "list",
+            }},
+            {"id": "pl", "type": "playlist", "config": {
+                "name": "Paired Discover", "library_keys": ["1"], "mode": "mirror",
+            }},
+        ],
+        "edges": [
+            {"source": "src", "port": "out", "target": "col"},
+            {"source": "src", "port": "out", "target": "pl"},
+        ],
+    })
+    store.update(flow_id, dry_run=False)
+    seeded = await engine.run(flow_id)
+    assert seeded["outcome"] == "ok", seeded
+    collection = world.plex.find_collection("Paired Discover")
+    assert collection is not None
+    playlist_key, = world.plex.playlists.rows
+    initial_movies = ["Guarding Stars", "Heartland", "The Grinch"]
+    assert world.plex.collection_titles(collection["ratingKey"]) == initial_movies
+    assert len(world.plex.playlists.keys(playlist_key)) == 3
+    return flow_id, collection["ratingKey"], playlist_key, list(world.plex.playlists.keys(playlist_key))
+
+
+@pytest.mark.parametrize("case", [
+    "http_404",
+    "missing_results",
+    "row_without_id",
+    "short_total_results",
+    "conflicting_total_pages_shrink",
+    "conflicting_total_pages_same_bound",
+    "repeated_page",
+    "duplicate_ids_single_page",
+    "duplicate_ids_across_pages",
+    "wrong_page_first",
+    "wrong_page_second",
+    "all_files_inaccessible",
+    "http_502",
+    "persistent_429",
+])
+async def test_paired_mirror_preserves_collection_and_playlist_on_faults(discover_world, case):
+    world = discover_world
+    flow_id, col_key, pl_key, pl_items = await _seed_paired_mirror(world)
+    expected_titles = ["Guarding Stars", "Heartland", "The Grinch"]
+    row_a = world.tmdb._result(world.tmdb.catalog["movie:1001"])
+    row_b = world.tmdb._result(world.tmdb.catalog["movie:1003"])
+    row_c = world.tmdb._result(world.tmdb.catalog["movie:360920"])
+    world.tmdb.discover_pages.clear()
+    world.plex.playlists.calls.clear()
+
+    if case == "http_404":
+        world.tmdb.discover_raw[("movie", 1)] = (404, {"status_message": "not found"})
+    elif case == "missing_results":
+        world.tmdb.discover_raw[("movie", 1)] = {"page": 1, "total_pages": 1, "total_results": 0}
+    elif case == "row_without_id":
+        no_id = {k: v for k, v in row_c.items() if k != "id"}
+        world.tmdb.discover_raw[("movie", 1)] = {
+            "page": 1, "results": [row_a, row_b, no_id], "total_pages": 1, "total_results": 3,
+        }
+    elif case == "short_total_results":
+        world.tmdb.discover_raw[("movie", 1)] = {
+            "page": 1, "results": [row_a, row_b], "total_pages": 1, "total_results": 3,
+        }
+    elif case == "conflicting_total_pages_shrink":
+        world.tmdb.discover_raw[("movie", 1)] = {
+            "page": 1, "results": [row_a, row_b], "total_pages": 3, "total_results": 3,
+        }
+        world.tmdb.discover_raw[("movie", 2)] = {
+            "page": 2, "results": [row_c], "total_pages": 1, "total_results": 3,
+        }
+    elif case == "conflicting_total_pages_same_bound":
+        world.tmdb.discover_raw[("movie", 1)] = {
+            "page": 1, "results": [row_a, row_b], "total_pages": 3, "total_results": 3,
+        }
+        world.tmdb.discover_raw[("movie", 2)] = {
+            "page": 2, "results": [row_c], "total_pages": 2, "total_results": 3,
+        }
+    elif case == "repeated_page":
+        world.tmdb.discover_raw[("movie", 1)] = {
+            "page": 1, "results": [row_a, row_b], "total_pages": 2, "total_results": 3,
+        }
+        world.tmdb.discover_raw[("movie", 2)] = {
+            "page": 2, "results": [row_a, row_b], "total_pages": 2, "total_results": 3,
+        }
+    elif case == "duplicate_ids_single_page":
+        world.tmdb.discover_raw[("movie", 1)] = {
+            "page": 1, "results": [row_a, row_b, row_b], "total_pages": 1, "total_results": 3,
+        }
+    elif case == "duplicate_ids_across_pages":
+        world.tmdb.discover_raw[("movie", 1)] = {
+            "page": 1, "results": [row_a], "total_pages": 2, "total_results": 3,
+        }
+        world.tmdb.discover_raw[("movie", 2)] = {
+            "page": 2, "results": [row_a, row_b], "total_pages": 2, "total_results": 3,
+        }
+    elif case == "wrong_page_first":
+        world.tmdb.discover_raw[("movie", 1)] = {
+            "page": 2, "results": [row_a, row_b, row_c], "total_pages": 2, "total_results": 3,
+        }
+    elif case == "wrong_page_second":
+        world.tmdb.discover_raw[("movie", 1)] = {
+            "page": 1, "results": [row_a, row_b], "total_pages": 2, "total_results": 3,
+        }
+        world.tmdb.discover_raw[("movie", 2)] = {
+            "page": 1, "results": [row_c], "total_pages": 2, "total_results": 3,
+        }
+    elif case == "all_files_inaccessible":
+        world.tmdb.discover_raw[("movie", 1)] = {
+            "page": 1, "results": [row_a, row_b, row_c], "total_pages": 1, "total_results": 3,
+        }
+        for key in pl_items:
+            world.plex.items[key]["exists"] = False
+            world.plex.items[key]["accessible"] = False
+    elif case == "http_502":
+        world.tmdb.fail_discover_page[1] = (502, {})
+    elif case == "persistent_429":
+        world.tmdb.rate_limit_remaining = 10
+
+    res = await engine.run(flow_id)
+    assert res["outcome"] == "partial", (case, res)
+    assert world.plex.collection_titles(col_key) == expected_titles, case
+    assert world.plex.playlists.keys(pl_key) == pl_items, case
+    assert not world.plex.playlists.calls, case
+
+
+async def test_paired_mirror_limit_individual_unavailable_exclusions_and_valid_zero(discover_world):
+    world = discover_world
+    flow_id, col_key, pl_key, pl_items = await _seed_paired_mirror(world)
+    row_a = world.tmdb._result(world.tmdb.catalog["movie:1001"])
+    row_b = world.tmdb._result(world.tmdb.catalog["movie:1003"])
+    row_c = world.tmdb._result(world.tmdb.catalog["movie:360920"])
+
+    # Stopping cleanly at configured limit across single and multiple pages remains complete.
+    spec = store.get(flow_id)["graph"]
+    spec["nodes"][0]["config"]["limit"] = 2
+    store.update(flow_id, graph=spec)
+    world.tmdb.discover_pages.clear()
+    world.tmdb.discover_raw[("movie", 1)] = {
+        "page": 1, "results": [row_a, row_b], "total_pages": 2, "total_results": 3,
+    }
+    res_limit_multi = await engine.run(flow_id)
+    assert res_limit_multi["outcome"] == "ok", res_limit_multi
+    assert world.plex.collection_titles(col_key) == ["Guarding Stars", "Heartland"]
+    assert world.plex.playlists.keys(pl_key) == pl_items[:2]
+
+    world.tmdb.discover_raw[("movie", 1)] = {
+        "page": 1, "results": [row_a, row_b, row_c], "total_pages": 1, "total_results": 3,
+    }
+    res_limit_single = await engine.run(flow_id)
+    assert res_limit_single["outcome"] == "ok", res_limit_single
+    assert world.plex.collection_titles(col_key) == ["Guarding Stars", "Heartland"]
+    assert world.plex.playlists.keys(pl_key) == pl_items[:2]
+
+    # Duplicate IDs still complete cleanly when the configured limit is already satisfied.
+    world.tmdb.discover_raw[("movie", 1)] = {
+        "page": 1, "results": [row_a, row_b, row_b], "total_pages": 1, "total_results": 3,
+    }
+    res_dup_limit_single = await engine.run(flow_id)
+    assert res_dup_limit_single["outcome"] == "ok", res_dup_limit_single
+    assert world.plex.collection_titles(col_key) == ["Guarding Stars", "Heartland"]
+    assert world.plex.playlists.keys(pl_key) == pl_items[:2]
+
+    world.tmdb.discover_raw[("movie", 1)] = {
+        "page": 1, "results": [row_a], "total_pages": 2, "total_results": 3,
+    }
+    world.tmdb.discover_raw[("movie", 2)] = {
+        "page": 2, "results": [row_a, row_b], "total_pages": 2, "total_results": 3,
+    }
+    res_dup_limit_multi = await engine.run(flow_id)
+    assert res_dup_limit_multi["outcome"] == "ok", res_dup_limit_multi
+    assert world.plex.collection_titles(col_key) == ["Guarding Stars", "Heartland"]
+    assert world.plex.playlists.keys(pl_key) == pl_items[:2]
+    world.tmdb.discover_raw.pop(("movie", 2), None)
+
+    # Restore limit=3 and all 3 entries.
+    world.tmdb.discover_raw[("movie", 1)] = {
+        "page": 1, "results": [row_a, row_b, row_c], "total_pages": 1, "total_results": 3,
+    }
+    spec["nodes"][0]["config"]["limit"] = 3
+    store.update(flow_id, graph=spec)
+    assert (await engine.run(flow_id))["outcome"] == "ok"
+    assert len(world.plex.playlists.keys(pl_key)) == 3
+
+    # Individual unavailable movie: playlist skips it normally while collection keeps all 3.
+    world.plex.items[pl_items[1]]["exists"] = False
+    res_single = await engine.run(flow_id)
+    assert res_single["outcome"] == "ok", res_single
+    assert world.plex.collection_titles(col_key) == ["Guarding Stars", "Heartland", "The Grinch"]
+    assert world.plex.playlists.keys(pl_key) == [pl_items[0], pl_items[2]]
+    world.plex.items[pl_items[1]]["exists"] = True
+    assert (await engine.run(flow_id))["outcome"] == "ok"
+
+    # Deliberate exclusion of all 3 movies: empties playlist and deletes mirrored collection.
+    from app.lists import exclusions as exclusion_sync
+
+    mids = [row["id"] for row in db.get().query(
+        "SELECT id FROM media_cache WHERE tmdb_id IN (1001, 1003, 360920)"
+    )]
+    assert len(mids) == 3
+    for mid in mids:
+        await exclusion_sync.exclude(None, None, mid, "test exclusion")
+    res_excl = await engine.run(flow_id)
+    assert res_excl["outcome"] == "ok", res_excl
+    assert world.plex.playlists.keys(pl_key) == []
+    assert world.plex.find_collection("Paired Discover") is None
+
+    # Clear exclusions and re-seed, then verify valid zero-result responses with total_pages=0 and 1.
+    for mid in mids:
+        await exclusion_sync.unexclude_media(mid)
+    assert (await engine.run(flow_id))["outcome"] == "ok"
+    col_key = world.plex.find_collection("Paired Discover")["ratingKey"]
+    assert len(world.plex.playlists.keys(pl_key)) == 3
+
+    world.tmdb.discover_raw[("movie", 1)] = {
+        "page": 1, "results": [], "total_pages": 0, "total_results": 0,
+    }
+    res_zero_0 = await engine.run(flow_id)
+    assert res_zero_0["outcome"] == "ok", res_zero_0
+    assert world.plex.playlists.keys(pl_key) == []
+    assert world.plex.find_collection("Paired Discover") is None
+
+    world.tmdb.discover_raw[("movie", 1)] = {
+        "page": 1, "results": [row_a, row_b, row_c], "total_pages": 1, "total_results": 3,
+    }
+    assert (await engine.run(flow_id))["outcome"] == "ok"
+    assert world.plex.find_collection("Paired Discover") is not None
+    assert len(world.plex.playlists.keys(pl_key)) == 3
+
+    world.tmdb.discover_raw[("movie", 1)] = {
+        "page": 1, "results": [], "total_pages": 1, "total_results": 0,
+    }
+    res_zero_1 = await engine.run(flow_id)
+    assert res_zero_1["outcome"] == "ok", res_zero_1
+    assert world.plex.playlists.keys(pl_key) == []
+    assert world.plex.find_collection("Paired Discover") is None
+
+
+async def test_watch_providers_rejects_404_or_malformed_without_caching(discover_world):
+    world = discover_world
+    cache.drop("tmdb:providers:")
+    world.tmdb.watch_providers.pop(("movie", "DE"), None)
+    original_routes = list(world.tmdb.app.routes)
+
+    # Simulate malformed response missing results list on watch providers.
+    from fastapi.responses import JSONResponse
+
+    @world.tmdb.app.get("/3/watch/providers/movie")
+    async def broken_providers():
+        return JSONResponse({"page": 1}, status_code=200)
+
+    # Put the override route first so FastAPI matches it before the default handler.
+    world.tmdb.app.router.routes.insert(0, world.tmdb.app.router.routes.pop())
+    try:
+        with pytest.raises(SourceError, match="unexpected watch provider data"):
+            await tmdb_list.watch_providers("movie", "DE")
+        assert cache.get("tmdb:providers:movie:DE") is None
+    finally:
+        world.tmdb.app.router.routes[:] = original_routes

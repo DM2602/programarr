@@ -122,9 +122,11 @@ async def watch_providers(kind: str, region: str) -> list[dict]:
         data = await tmdb.get(
             f"/watch/providers/{tmdb.KINDS[kind]}",
             {"watch_region": code, "language": "en-US"},
-        ) or {}
+        )
     except tmdb.TmdbError as exc:
         raise SourceError(str(exc)) from exc
+    if data is None or not isinstance(data.get("results"), list):
+        raise SourceError("TMDB sent unexpected watch provider data")
     by_id: dict[int, tuple[int, str]] = {}
     for row in data.get("results") or []:
         if not isinstance(row, dict):
@@ -298,10 +300,15 @@ class TmdbDiscover(Adapter):
         seen: set[int] = set()
         notes: list[str] = []
         complete = True
-        page_number, pages = 1, 1
-        while len(rows) < limit and page_number <= min(pages, MAX_DISCOVER_PAGES):
+        page_number = 1
+        expected_pages: int | None = None
+        expected_total: int | None = None
+        raw_rows_read = 0
+        while len(rows) < limit and page_number <= min(
+            expected_pages if expected_pages is not None else 1, MAX_DISCOVER_PAGES
+        ):
             try:
-                found, reported_pages = await tmdb.page(path, kind, page_number, query)
+                page = await tmdb.discover_page(path, kind, page_number, query)
             except tmdb.TmdbError as exc:
                 if page_number == 1:
                     raise SourceError(str(exc)) from exc
@@ -309,31 +316,82 @@ class TmdbDiscover(Adapter):
                 complete = False
                 break
             if page_number == 1:
-                pages = max(1, reported_pages)
-                if not found:
-                    if reported_pages > 1:
-                        notes.append(f"Only 0 of {limit} titles read: TMDB ended early on page 1")
-                        complete = False
-                    break
-            elif not found:
-                notes.append(f"Only {len(rows)} of {limit} titles read: TMDB ended early on page {page_number}")
+                expected_pages = page.total_pages
+                expected_total = page.total_results
+            elif page.total_pages != expected_pages or page.total_results != expected_total:
+                notes.append(
+                    f"Only {len(rows)} of {limit} titles read (page {page_number}): "
+                    f"TMDB changed totals from {expected_pages} pages/{expected_total} results "
+                    f"to {page.total_pages} pages/{page.total_results} results"
+                )
                 complete = False
                 break
-            else:
-                pages = max(1, reported_pages)
-            for row in found:
+            if page.invalid_rows:
+                noun = "result" if page.invalid_rows == 1 else "results"
+                notes.append(f"TMDB sent {page.invalid_rows} incomplete {noun} on page {page_number}")
+                complete = False
+            raw_rows_read += len(page.rows) + page.invalid_rows
+            if not page.rows:
+                if page_number == 1:
+                    if page.total_results > 0 or page.total_pages > 1:
+                        if complete:
+                            notes.append(f"Only 0 of {limit} titles read: TMDB ended early on page 1")
+                        complete = False
+                else:
+                    notes.append(f"Only {len(rows)} of {limit} titles read: TMDB ended early on page {page_number}")
+                    complete = False
+                break
+            added_this_page = 0
+            for row in page.rows:
                 tmdb_id = int(row["tmdb_id"])
                 if tmdb_id in seen:
                     continue
                 seen.add(tmdb_id)
                 rows.append(row)
+                added_this_page += 1
                 if len(rows) >= limit:
                     break
+            if page_number > 1 and added_this_page == 0:
+                notes.append(
+                    f"Only {len(rows)} of {limit} titles read: TMDB repeated page {page_number} with no new titles"
+                )
+                complete = False
+                break
+            if expected_total is not None and raw_rows_read > expected_total:
+                notes.append(f"TMDB returned more results than reported ({raw_rows_read} vs {expected_total})")
+                complete = False
+                break
+            if (
+                expected_pages is not None
+                and page_number == expected_pages
+                and expected_total is not None
+            ):
+                if raw_rows_read < expected_total:
+                    notes.append(
+                        f"Only {raw_rows_read} of {expected_total} reported titles read: "
+                        "TMDB returned fewer results than declared"
+                    )
+                    complete = False
+                    break
+                expected_unique = min(limit, expected_total)
+                if len(rows) < expected_unique:
+                    notes.append(
+                        f"Only {len(rows)} of {expected_unique} expected unique titles read: "
+                        "TMDB returned duplicate IDs instead of expected results"
+                    )
+                    complete = False
+                    break
             page_number += 1
-        if complete and len(rows) < limit and page_number > MAX_DISCOVER_PAGES and pages > MAX_DISCOVER_PAGES:
+        if (
+            complete
+            and len(rows) < limit
+            and expected_pages is not None
+            and page_number > MAX_DISCOVER_PAGES
+            and expected_pages > MAX_DISCOVER_PAGES
+        ):
             notes.append(
                 f"Only {len(rows)} of {limit} unique titles read after {MAX_DISCOVER_PAGES} pages "
-                f"(TMDB reported {pages} pages)"
+                f"(TMDB reported {expected_pages} pages)"
             )
             complete = False
         entries = [

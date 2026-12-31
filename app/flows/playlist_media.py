@@ -132,11 +132,12 @@ def _position(episode: dict, library: str, show: str) -> tuple[int, int] | None:
 
 
 async def _episodes(plex: Plex, copies: list[tuple[str, str]], available: dict[str, int],
-                    title: Title, config: dict, result: Resolution) -> list[dict]:
+                    title: Title, config: dict, result: Resolution) -> tuple[list[dict], int]:
     """Use the first playable copy of each numbered episode. Fill gaps from lower priority libraries."""
     chosen: dict[tuple[int, int], dict] = {}
     guids: set[str] = set()
     unnumbered = 0
+    unavailable = 0
     for library, show in copies:
         count = 0
         async for page in plex._pages(f"/library/metadata/{show}/allLeaves", {}, _PAGE, strict=True):
@@ -157,8 +158,10 @@ async def _episodes(plex: Plex, copies: list[tuple[str, str]], available: dict[s
                     continue
                 if position[0] == 0 and not config.get("include_specials"):
                     continue
-                if _available(episode) is not False:
-                    positions[key] = position, episode.get("guid")
+                if _available(episode) is False:
+                    unavailable += 1
+                    continue
+                positions[key] = position, episode.get("guid")
             # allLeaves does not guarantee a file check. Verify candidate episodes in bounded detail requests.
             async for detail in _details(plex, list(positions)):
                 key = str(detail["ratingKey"])
@@ -171,7 +174,10 @@ async def _episodes(plex: Plex, copies: list[tuple[str, str]], available: dict[s
                 if playable[key] is None:
                     raise PlexError("Plex did not return episode file details")
             for key, (position, guid) in positions.items():
-                if position in chosen or guid in guids or not playable[key]:
+                if not playable[key]:
+                    unavailable += 1
+                    continue
+                if position in chosen or guid in guids:
                     continue
                 if guid:
                     guids.add(guid)
@@ -182,7 +188,7 @@ async def _episodes(plex: Plex, copies: list[tuple[str, str]], available: dict[s
     if unnumbered:
         noun = "episode" if unnumbered == 1 else "episodes"
         result.skipped.append(f"{title.media['title']}: {unnumbered} {noun} without a number")
-    return [chosen[position] for position in sorted(chosen)]
+    return [chosen[position] for position in sorted(chosen)], unavailable
 
 
 async def resolve(plex: Plex, titles: list[Title], config: dict) -> Resolution:
@@ -195,6 +201,7 @@ async def resolve(plex: Plex, titles: list[Title], config: dict) -> Resolution:
         result.skip(ranked.pop(mid), "Excluded")
     limit = int(config.get("max_items") or 0)
     seen: set[str] = set()
+    inaccessible_titles = 0
     try:
         copies = _copies(ranked, config["library_keys"])
         # A shared external ID can match multiple titles. Give each Plex key to its best-ranked match.
@@ -217,16 +224,21 @@ async def resolve(plex: Plex, titles: list[Title], config: dict) -> Resolution:
             name = title.media["title"]
             if title.media["kind"] == "show":
                 try:
-                    entries = await _episodes(plex, copies[mid], available, title, config, result)
+                    entries, unavailable = await _episodes(plex, copies[mid], available, title, config, result)
                 except PlexError as exc:
                     raise PlexError(f"{name}: {exc}") from exc
                 if not entries:
-                    pilot = config.get("show_mode", "pilot") == "pilot"
-                    result.skip(title, "Pilot S01E01 missing" if pilot else "No available episodes")
+                    if unavailable:
+                        inaccessible_titles += 1
+                        result.skip(title, "No available episode files")
+                    else:
+                        pilot = config.get("show_mode", "pilot") == "pilot"
+                        result.skip(title, "Pilot S01E01 missing" if pilot else "No available episodes")
                     continue
             else:
                 key = next((key for _, key in copies[mid] if key in available), None)
                 if key is None:
+                    inaccessible_titles += 1
                     result.skip(title, "No available movie file")
                     continue
                 entries = [{"key": key, "kind": "movie", "title": name, "media_id": mid}]
@@ -240,6 +252,9 @@ async def resolve(plex: Plex, titles: list[Title], config: dict) -> Resolution:
                             noun = "episode" if remaining == 1 else "episodes"
                             result.skipped.append(f"{name}: {remaining} more {noun} over the limit of {limit}")
                         break
+        if not result.items and inaccessible_titles:
+            result.incomplete = True
+            result.skipped.append("All matched playlist files are inaccessible in Plex")
     except (PlexError, AttributeError, TypeError, ValueError, OverflowError) as exc:
         if not isinstance(exc, PlexError):
             # Keep the traceback for debugging without logging exception text containing Plex data.

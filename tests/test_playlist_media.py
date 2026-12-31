@@ -283,3 +283,34 @@ async def test_stale_matches_do_not_turn_into_a_complete_empty_playlist(world, m
         db.get().execute("UPDATE items SET tmdb_id=NULL WHERE key=?", (a,))
     plan = await _plan(titles[:1])
     assert plan.incomplete and plan.skipped and not plan.items
+
+
+async def test_all_matched_files_inaccessible_marks_resolution_incomplete(world, mixed):
+    titles, a, b, c = mixed
+    first, second = world.plex.episodes
+
+    # Single movie whose file is inaccessible freezes the playlist.
+    world.plex.items[a]["exists"] = False
+    single_movie = await _plan(titles[:1])
+    assert single_movie.incomplete and not single_movie.items
+    assert single_movie.skipped[-1] == "All matched playlist files are inaccessible in Plex"
+
+    # Show where all matched episodes are inaccessible freezes the playlist.
+    world.plex.episodes[first]["accessible"] = False
+    world.plex.episodes[second]["accessible"] = False
+    all_show = await _plan([titles[1]])
+    assert all_show.incomplete and not all_show.items
+    assert all_show.skipped[-1] == "All matched playlist files are inaccessible in Plex"
+
+    # All three matched titles inaccessible freezes the playlist.
+    world.plex.items[c]["exists"] = False
+    all_three = await _plan(titles)
+    assert all_three.incomplete and not all_three.items
+    assert all_three.skipped[-1] == "All matched playlist files are inaccessible in Plex"
+
+    # Missing pilot S01E01 (deleted, not inaccessible) stays a complete skip.
+    del world.plex.episodes[first]
+    world.plex.episodes[second]["accessible"] = True
+    missing_pilot = await _plan([titles[1]], show_mode="pilot")
+    assert not missing_pilot.incomplete and not missing_pilot.items
+    assert missing_pilot.skipped == ["B: Pilot S01E01 missing"]
