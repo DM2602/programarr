@@ -1285,6 +1285,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/lists/tmdb/providers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Tmdb Providers
+         * @description TMDB watch providers available in a two-letter country region for movies or TV shows.
+         */
+        get: operations["tmdb_providers_api_lists_tmdb_providers_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/exclusions": {
         parameters: {
             query?: never;
@@ -6497,6 +6517,18 @@ export interface components {
             /** Message */
             message: string;
         };
+        /** TmdbProviderOption */
+        TmdbProviderOption: {
+            /** Id */
+            id: number;
+            /** Name */
+            name: string;
+        };
+        /** TmdbProviders */
+        TmdbProviders: {
+            /** Providers */
+            providers: components["schemas"]["TmdbProviderOption"][];
+        };
         /** Todo */
         Todo: {
             /** Review */
@@ -8729,6 +8761,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TracearrServers"];
+                };
+            };
+        };
+    };
+    tmdb_providers_api_lists_tmdb_providers_get: {
+        parameters: {
+            query?: {
+                kind?: "movie" | "show";
+                region?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TmdbProviders"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

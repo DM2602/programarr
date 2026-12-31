@@ -39,7 +39,7 @@ import { ModeBadge, NodeIcon, OutputFacts, outcomeLabel, type FlowGraph, type Fl
 import { ScheduleField } from "./ScheduleField";
 import { PlaylistFields } from "./PlaylistFields";
 import { useCloneFlow } from "./useCloneFlow";
-import { ConfigField, fieldDefaults, nodeDefaults, portsOf, rulesOf, visible, type PortInfo, type Rule } from "./fields";
+import { ConfigField, fieldDefaults, nodeDefaults, portsOf, rulesOf, sanitizeSourceValues, visible, type PortInfo, type Rule } from "./fields";
 import { LibraryContext } from "./ValueSearch";
 
 type StepData = { type: string; config: Record<string, unknown> };
@@ -301,6 +301,7 @@ function RulesEditor({ info, config, ports, onChange }: {
                   key={`${rule.id}-${field.key}`}
                   field={field}
                   value={rule[field.key]}
+                  values={rule}
                   onChange={(value) => write(rules.map((other, at) => (at === index ? { ...other, [field.key]: value } : other)))}
                 />
               ))}
@@ -336,7 +337,7 @@ function NodePanel({ node, info, problems, ports, onChange, onRemove, onClose }:
 }) {
   // Settings a node never touched show their defaults, as the server applies them.
   const config = useMemo(() => ({ ...(info ? fieldDefaults(info.fields) : {}), ...node.data.config }), [info, node.data.config]);
-  const set = useCallback((key: string, value: unknown) => onChange({ ...config, [key]: value }), [config, onChange]);
+  const set = useCallback((key: string, value: unknown) => onChange(sanitizeSourceValues({ ...config, [key]: value }, config)), [config, onChange]);
   const link = info?.missing ? settingsLink(info.missing) : null;
   return (
     <div className="node-panel" data-panel={node.id}>
@@ -377,7 +378,7 @@ function NodePanel({ node, info, problems, ports, onChange, onRemove, onClose }:
           {info.fields
             .filter((field) => visible(field, config))
             .map((field) => (
-              <ConfigField key={`${node.id}-${field.key}`} field={field} value={config[field.key]} onChange={(value) => set(field.key, value)} />
+              <ConfigField key={`${node.id}-${field.key}`} field={field} value={config[field.key]} values={config} onChange={(value) => set(field.key, value)} />
             ))}
           {!info.fields.length && <p className="text-sm text-gray-400">No settings</p>}
         </div>

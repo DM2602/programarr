@@ -23,6 +23,49 @@ class FakeTmdb:
         self.belongs: dict[int, int] = {}  # movie id -> collection id
         self.no_textless: set[str] = set()  # "movie:438631": no poster without text
         self.searches: list[str] = []
+        self.discover_queries: list[tuple[str, dict[str, str]]] = []
+        self.provider_queries: list[tuple[str, dict[str, str]]] = []
+        self.discover_page_size: int = 20
+        self.discover_pages: dict[tuple[str, int], tuple[list[str], int]] = {}
+        self.fail_discover_page: dict[int, tuple[int, dict[str, str]]] = {}
+        self.rate_limit_remaining: int = 0
+        self.watch_providers: dict[tuple[str, str], list[dict]] = {
+            ("movie", "CH"): [
+                {"provider_id": 8, "provider_name": "Netflix", "display_priority": 1, "display_priorities": {"CH": 1}},
+                {"provider_id": 337, "provider_name": "Disney Plus", "display_priority": 2, "display_priorities": {"CH": 2}},
+                {"provider_id": 210, "provider_name": "Sky Show", "display_priority": 5, "display_priorities": {"CH": 3}},
+                {"provider_id": 119, "provider_name": "Amazon Prime Video", "display_priority": 4, "display_priorities": {"CH": 4}},
+                {"provider_id": 2, "provider_name": "Apple TV", "display_priority": 6, "display_priorities": {"CH": 5}},
+                {"provider_id": 621, "provider_name": "Blue TV", "display_priority": 9, "display_priorities": {"CH": 6}},
+            ],
+            ("tv", "CH"): [
+                {"provider_id": 8, "provider_name": "Netflix", "display_priority": 1, "display_priorities": {"CH": 1}},
+                {"provider_id": 337, "provider_name": "Disney Plus", "display_priority": 2, "display_priorities": {"CH": 2}},
+                {"provider_id": 210, "provider_name": "Sky Show", "display_priority": 5, "display_priorities": {"CH": 3}},
+                {"provider_id": 119, "provider_name": "Amazon Prime Video", "display_priority": 4, "display_priorities": {"CH": 4}},
+                {"provider_id": 680, "provider_name": "Play Suisse", "display_priority": 10, "display_priorities": {"CH": 5}},
+            ],
+            ("movie", "DE"): [
+                {"provider_id": 8, "provider_name": "Netflix", "display_priority": 1, "display_priorities": {"DE": 1}},
+                {"provider_id": 337, "provider_name": "Disney Plus", "display_priority": 2, "display_priorities": {"DE": 2}},
+                {"provider_id": 9, "provider_name": "Amazon Prime Video", "display_priority": 3, "display_priorities": {"DE": 3}},
+                {"provider_id": 30, "provider_name": "WOW", "display_priority": 8, "display_priorities": {"DE": 4}},
+            ],
+            ("tv", "DE"): [
+                {"provider_id": 8, "provider_name": "Netflix", "display_priority": 1, "display_priorities": {"DE": 1}},
+                {"provider_id": 337, "provider_name": "Disney Plus", "display_priority": 2, "display_priorities": {"DE": 2}},
+                {"provider_id": 9, "provider_name": "Amazon Prime Video", "display_priority": 3, "display_priorities": {"DE": 3}},
+                {"provider_id": 30, "provider_name": "WOW", "display_priority": 8, "display_priorities": {"DE": 4}},
+            ],
+            ("movie", "US"): [
+                {"provider_id": 8, "provider_name": "Netflix", "display_priority": 1, "display_priorities": {"US": 1}},
+                {"provider_id": 9, "provider_name": "Amazon Prime Video", "display_priority": 2, "display_priorities": {"US": 2}},
+            ],
+            ("tv", "US"): [
+                {"provider_id": 8, "provider_name": "Netflix", "display_priority": 1, "display_priorities": {"US": 1}},
+                {"provider_id": 9, "provider_name": "Amazon Prime Video", "display_priority": 2, "display_priorities": {"US": 2}},
+            ],
+        }
         self.app = self._make_app()
         self.images_app = self._make_images()
 
@@ -32,11 +75,13 @@ class FakeTmdb:
     def add_title(self, kind: str, tmdb: int, title: str, date: str, *, original: str | None = None,
                   popularity: float = 10.0, imdb: str | None = None, tvdb: int | None = None,
                   alt: tuple[str, ...] = (), poster: bool = True, seasons: list[tuple] = (),
-                  genres: tuple[int, ...] = (18,)) -> None:
+                  genres: tuple[int, ...] = (18,), vote_average: float = 7.5, vote_count: int = 100,
+                  availability: dict[str, dict[int, tuple[str, ...]]] | None = None) -> None:
         """kind is TMDB's: movie or tv. Genres are TMDB genre ids (18: Drama)."""
         self.catalog[f"{kind}:{tmdb}"] = {
             "kind": kind, "id": tmdb, "title": title, "original": original or title, "date": date,
             "popularity": popularity, "imdb": imdb, "tvdb": tvdb, "alt": list(alt), "genres": list(genres),
+            "vote_average": vote_average, "vote_count": vote_count, "availability": availability or {},
             "poster": f"/p{kind}{tmdb}.jpg" if poster else None,
             "seasons": [{"season_number": n, "episode_count": count, "air_date": date, "poster_path": f"/p{tmdb}s{n}.jpg"}
                         for n, count, date in seasons],
@@ -72,7 +117,8 @@ class FakeTmdb:
         else:
             row = {"id": entry["id"], "name": entry["title"], "original_name": entry["original"],
                    "first_air_date": entry["date"]}
-        row.update({"popularity": entry["popularity"], "vote_count": 100, "poster_path": entry["poster"]})
+        row.update({"popularity": entry["popularity"], "vote_average": entry.get("vote_average", 7.5),
+                    "vote_count": entry.get("vote_count", 100), "poster_path": entry["poster"]})
         if media_type:
             row["media_type"] = entry["kind"]
         return row
@@ -144,6 +190,39 @@ class FakeTmdb:
             entry = fake.catalog.get(f"{kind}:{tmdb}")
             titles = [{"iso_3166_1": "US", "title": title, "type": ""} for title in (entry or {}).get("alt", [])]
             return {"id": int(tmdb), "titles": titles} if kind == "movie" else {"id": int(tmdb), "results": titles}
+
+        @app.get("/3/watch/providers/{kind}")
+        async def watch_providers(kind: str, request: Request):
+            if kind not in ("movie", "tv"):
+                return JSONResponse({"status_message": "not found"}, status_code=404)
+            query = {k: v for k, v in request.query_params.items() if k != "api_key"}
+            fake.provider_queries.append((kind, query))
+            if fake.rate_limit_remaining > 0:
+                fake.rate_limit_remaining -= 1
+                return JSONResponse({"status_message": "Rate limit exceeded"}, status_code=429,
+                                    headers={"Retry-After": "0"})
+            region = (query.get("watch_region") or "").upper()
+            return {"results": list(fake.watch_providers.get((kind, region), []))}
+
+        @app.get("/3/discover/{kind}")
+        async def discover(kind: str, request: Request):
+            if kind not in ("movie", "tv"):
+                return JSONResponse({"status_message": "not found"}, status_code=404)
+            query = {k: v for k, v in request.query_params.items() if k != "api_key"}
+            fake.discover_queries.append((kind, query))
+            if fake.rate_limit_remaining > 0:
+                fake.rate_limit_remaining -= 1
+                return JSONResponse({"status_message": "Rate limit exceeded"}, status_code=429,
+                                    headers={"Retry-After": "0"})
+            page = int(query.get("page") or 1)
+            if page in fake.fail_discover_page:
+                status, headers = fake.fail_discover_page[page]
+                return JSONResponse({"status_message": f"error {status}"}, status_code=status, headers=headers)
+            if (kind, page) in fake.discover_pages:
+                keys, total_pages = fake.discover_pages[(kind, page)]
+                rows = [fake._result(fake.catalog[key]) for key in keys if key in fake.catalog]
+                return {"page": page, "results": rows, "total_pages": total_pages, "total_results": len(rows)}
+            return fake._discover(kind, query, page)
 
         @app.get("/3/movie/{chart}")
         async def movie_chart(chart: str, request: Request):
@@ -237,6 +316,66 @@ class FakeTmdb:
             return JSONResponse({"status_message": "not found"}, status_code=404)
         rows = [self._result(self.catalog[key], media_type) for key in keys if key in self.catalog]
         return {"page": 1, "results": rows, "total_pages": 1}
+
+    def _discover(self, kind: str, query: dict[str, str], page: int) -> dict:
+        date_field = "primary_release_date" if kind == "movie" else "first_air_date"
+        gte = query.get(f"{date_field}.gte")
+        lte = query.get(f"{date_field}.lte")
+        min_score = float(query["vote_average.gte"]) if "vote_average.gte" in query else None
+        min_votes = int(query["vote_count.gte"]) if "vote_count.gte" in query else None
+        with_genres = query.get("with_genres") or ""
+        or_genres = {int(g) for g in with_genres.split("|") if g.isdigit()} if "|" in with_genres else set()
+        and_genres = {int(g) for g in with_genres.split(",") if g.isdigit()} if not or_genres and with_genres else set()
+        region = query.get("watch_region") or ""
+        providers = {int(p) for p in (query.get("with_watch_providers") or "").replace(",", "|").split("|") if p.isdigit()}
+        monetization = {m for m in (query.get("with_watch_monetization_types") or "").replace(",", "|").split("|") if m}
+
+        matched = []
+        for entry in self.catalog.values():
+            if entry["kind"] != kind:
+                continue
+            date_val = entry.get("date") or ""
+            if gte and (not date_val or date_val < gte):
+                continue
+            if lte and (not date_val or date_val > lte):
+                continue
+            entry_genres = set(entry.get("genres") or ())
+            if or_genres and not (entry_genres & or_genres):
+                continue
+            if and_genres and not (and_genres <= entry_genres):
+                continue
+            if min_score is not None and float(entry.get("vote_average", 7.5)) < min_score:
+                continue
+            if min_votes is not None and int(entry.get("vote_count", 100)) < min_votes:
+                continue
+            if region:
+                regional = (entry.get("availability") or {}).get(region) or {}
+                if not regional:
+                    continue
+                chosen = [offers for pid, offers in regional.items() if not providers or pid in providers]
+                if not chosen:
+                    continue
+                if monetization and not any(set(offers) & monetization for offers in chosen):
+                    continue
+            matched.append(entry)
+
+        sort_by = query.get("sort_by") or "popularity.desc"
+        if sort_by == "vote_average.desc":
+            matched.sort(key=lambda e: (-float(e.get("vote_average", 7.5)), -float(e["popularity"]), e["id"]))
+        elif sort_by == "vote_count.desc":
+            matched.sort(key=lambda e: (-int(e.get("vote_count", 100)), -float(e["popularity"]), e["id"]))
+        elif sort_by in ("primary_release_date.desc", "first_air_date.desc"):
+            matched.sort(key=lambda e: (e.get("date") or "", float(e["popularity"]), -e["id"]), reverse=True)
+        elif sort_by in ("primary_release_date.asc", "first_air_date.asc"):
+            matched.sort(key=lambda e: (e.get("date") or "9999-99-99", -float(e["popularity"]), e["id"]))
+        else:
+            matched.sort(key=lambda e: (-float(e["popularity"]), e["id"]))
+
+        size = max(1, int(self.discover_page_size))
+        total_pages = max(1, (len(matched) + size - 1) // size) if matched else 0
+        start = (page - 1) * size
+        page_rows = [self._result(entry) for entry in matched[start:start + size]]
+        return {"page": page, "results": page_rows, "total_pages": total_pages, "total_results": len(matched)}
 
     def _make_images(self) -> FastAPI:
         app = FastAPI()

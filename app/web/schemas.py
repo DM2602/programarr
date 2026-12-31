@@ -974,6 +974,15 @@ class TracearrServers(Model):
     servers: list[str]
 
 
+class TmdbProviderOption(Model):
+    id: int
+    name: str
+
+
+class TmdbProviders(Model):
+    providers: list[TmdbProviderOption]
+
+
 class ArrLink(Model):
     """Where a title stands in Radarr or Sonarr; service is None when that one is not set up."""
 

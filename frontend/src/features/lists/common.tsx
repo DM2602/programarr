@@ -26,6 +26,7 @@ export const SOURCE_LABELS: Record<string, string> = {
   plex_watchlist: "Plex",
   tautulli: "Tautulli",
   tmdb: "TMDB",
+  tmdb_discover: "TMDB Discover",
   tracearr: "Tracearr",
   trakt: "Trakt",
   awards: "Awards",

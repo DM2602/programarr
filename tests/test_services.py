@@ -57,7 +57,7 @@ async def a_day(world) -> list[str]:
     world.letterboxd.challenge = True
     said = []
     for source, params in (("mdblist", {"list": "moviefan/netflix-ch"}), ("trakt", {}), ("tautulli", {}), ("tracearr", {}), ("tmdb", {}),
-                           ("imdb", {}), ("letterboxd", {}),
+                           ("tmdb_discover", {}), ("imdb", {}), ("letterboxd", {}),
                            ("flixpatrol", {"platform": "netflix", "region": "switzerland", "sections": ["movies"], "limit": 10})):
         try:
             said.append((await runs.preview(source, runs.prepare(source, params)))["message"])
@@ -79,8 +79,9 @@ async def test_nothing_is_asked_while_everything_is_off(used):
     assert asked(used) == set()
     assert said == ["Turn on MDBList under Settings › Lists", "Turn on Trakt under Settings › Lists",
                     "Turn on Tautulli under Settings › Services", "Turn on Tracearr under Settings › Services",
-                    "Turn on TMDB under Settings › Sources", "Turn on IMDb under Settings › Lists",
-                    "Turn on Letterboxd under Settings › Lists", "Turn on FlixPatrol under Settings › Lists"]
+                    "Turn on TMDB under Settings › Sources", "Turn on TMDB under Settings › Sources",
+                    "Turn on IMDb under Settings › Lists", "Turn on Letterboxd under Settings › Lists",
+                    "Turn on FlixPatrol under Settings › Lists"]
     # Nor by a way that does not look at the switch first.
     for call in (arr.get("radarr", "/movie"), arr.get("sonarr", "/series"), mdblist.account(), media_tmdb.get("/movie/1")):
         with pytest.raises(Exception, match="Turn on (Radarr|Sonarr|MDBList|TMDB) under Settings › "):

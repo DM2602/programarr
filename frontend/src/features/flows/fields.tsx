@@ -1,6 +1,6 @@
 import { XMarkIcon } from "@heroicons/react/20/solid";
 import { useEffect, useId, useMemo, useState, type KeyboardEvent } from "react";
-import { useArrOptions, useMdblistLists, usePlexLibraries, useTracearrServers } from "../../api/queries";
+import { useArrOptions, useMdblistLists, usePlexLibraries, useTmdbProviders, useTracearrServers } from "../../api/queries";
 import type { NodeField } from "./common";
 import { ValueSearch } from "./ValueSearch";
 
@@ -9,6 +9,8 @@ type Option = { value: string; label: string };
 
 const regions = safeNames("region");
 const languages = safeNames("language");
+const MOVIE_ONLY_GENRES = new Set(["history", "horror", "music", "romance", "thriller", "tv-movie"]);
+const SHOW_ONLY_GENRES = new Set(["kids", "news", "reality", "soap", "talk"]);
 
 function safeNames(type: "region" | "language"): Intl.DisplayNames | null {
   try {
@@ -70,23 +72,66 @@ export function visible(field: NodeField, values: Values): boolean {
   return Object.entries(field.when).every(([key, allowed]) => allowed.includes(String(values[key] ?? "")));
 }
 
+/** Clear dependent selections that no longer apply after changing media type or region. */
+export function sanitizeSourceValues(next: Values, prev?: Values): Values {
+  let updated = next;
+  const copy = () => {
+    if (updated === next) updated = { ...next };
+    return updated;
+  };
+  const region = typeof updated.region === "string" ? updated.region.trim() : "";
+  if ("provider" in updated && !region && updated.provider) {
+    copy().provider = "";
+  }
+  if ("monetization" in updated && !region && updated.monetization && updated.monetization !== "flatrate") {
+    copy().monetization = "flatrate";
+  }
+  if (prev && "region" in prev && prev.region !== updated.region && !region) {
+    if ("provider" in updated) copy().provider = "";
+    if ("monetization" in updated) copy().monetization = "flatrate";
+  }
+  const genre = typeof updated.genre === "string" ? updated.genre : "";
+  if (genre) {
+    if (updated.type === "shows" && MOVIE_ONLY_GENRES.has(genre)) copy().genre = "";
+    if (updated.type === "movies" && SHOW_ONLY_GENRES.has(genre)) copy().genre = "";
+  }
+  return updated;
+}
+
 const ALL: Option = { value: "all", label: "All" };
 
 /** Options or suggestions a field loads from Radarr, Sonarr, MDBList, Tracearr or the Plex libraries. Where a source
  *  counts what was watched, all of them is a choice too. */
-function useDynamic(dynamic: string | null | undefined): { options: Option[]; loading: boolean; error: string | null } {
+function useDynamic(
+  dynamic: string | null | undefined,
+  values?: Values,
+): { options: Option[]; loading: boolean; settled: boolean; error: string | null } {
   const [service, what] = (dynamic ?? "").split(".");
   const arr = service === "radarr" || service === "sonarr" ? service : null;
   const options = useArrOptions(arr ?? "radarr", !!arr);
   const lists = useMdblistLists(service === "mdblist");
   const libraries = usePlexLibraries(what === "libraries");
   const servers = useTracearrServers(dynamic === "tracearr.servers");
+  const isTmdbProviders = dynamic === "tmdb.providers";
+  const tmdbRegion = isTmdbProviders && typeof values?.region === "string" ? values.region.trim().toUpperCase() : "";
+  const tmdbKind: "movie" | "show" = values?.type === "shows" ? "show" : "movie";
+  const tmdbProviders = useTmdbProviders(tmdbKind, tmdbRegion, isTmdbProviders && tmdbRegion.length === 2);
   return useMemo(() => {
+    if (isTmdbProviders) {
+      if (tmdbRegion.length !== 2) return { options: [], loading: false, settled: false, error: null };
+      const list = (tmdbProviders.data?.providers ?? []).map((row) => ({ value: String(row.id), label: row.name }));
+      return {
+        options: list,
+        loading: tmdbProviders.isPending,
+        settled: Boolean(tmdbProviders.data) && !tmdbProviders.isFetching,
+        error: tmdbProviders.error?.message ?? null,
+      };
+    }
     if (what === "libraries") {
       const list = (libraries.data?.libraries ?? []).map((row) => ({ value: row.key, label: row.title }));
-      if (service !== "plex") return { options: [ALL, ...list], loading: libraries.isPending, error: libraries.error?.message ?? null };
+      if (service !== "plex") return { options: [ALL, ...list], loading: libraries.isPending, settled: !libraries.isPending, error: libraries.error?.message ?? null };
       const error = libraries.error?.message ?? (libraries.data && !list.length ? "No libraries selected (Settings › Plex)" : null);
-      return { options: list, loading: libraries.isPending, error };
+      return { options: list, loading: libraries.isPending, settled: !libraries.isPending, error };
     }
     if (arr) {
       const data = options.data;
@@ -95,26 +140,51 @@ function useDynamic(dynamic: string | null | undefined): { options: Option[]; lo
       if (data && what === "profiles") list = data.profiles.map((row) => ({ value: String(row.id), label: row.name }));
       if (data && what === "root_folders") list = data.root_folders.map((row) => ({ value: row.path, label: row.path }));
       if (data && what === "tags") list = data.tags.map((row) => ({ value: row.label, label: row.label }));
-      return { options: list, loading: options.isPending, error };
+      return { options: list, loading: options.isPending, settled: !options.isPending, error };
     }
     if (dynamic === "mdblist.static") {
       const owned = (lists.data?.lists ?? []).filter((row) => !row.dynamic).map((row) => ({ value: String(row.id), label: row.name }));
       return {
         options: [{ value: "managed", label: "Create once, then update" }, ...owned],
         loading: lists.isPending,
+        settled: !lists.isPending,
         error: lists.error?.message ?? null,
       };
     }
     if (dynamic === "mdblist.lists") {
       const list = (lists.data?.lists ?? []).map((row) => ({ value: `${row.user}/${row.slug}`, label: `${row.name} (${row.user}/${row.slug})` }));
-      return { options: list, loading: lists.isPending && lists.fetchStatus !== "idle", error: null };
+      const loading = lists.isPending && lists.fetchStatus !== "idle";
+      return { options: list, loading, settled: !loading, error: null };
     }
     if (dynamic === "tracearr.servers") {
       const list = (servers.data?.servers ?? []).map((name) => ({ value: name, label: name }));
-      return { options: [ALL, ...list], loading: servers.isPending, error: servers.error?.message ?? null };
+      return { options: [ALL, ...list], loading: servers.isPending, settled: !servers.isPending, error: servers.error?.message ?? null };
     }
-    return { options: [], loading: false, error: null };
-  }, [arr, service, what, dynamic, options.data, options.error, options.isPending, lists.data, lists.isPending, lists.fetchStatus, libraries.data, libraries.error, libraries.isPending, servers.data, servers.error, servers.isPending]);
+    return { options: [], loading: false, settled: true, error: null };
+  }, [
+    arr,
+    service,
+    what,
+    dynamic,
+    isTmdbProviders,
+    tmdbRegion,
+    tmdbProviders.data,
+    tmdbProviders.error,
+    tmdbProviders.isFetching,
+    tmdbProviders.isPending,
+    options.data,
+    options.error,
+    options.isPending,
+    lists.data,
+    lists.isPending,
+    lists.fetchStatus,
+    libraries.data,
+    libraries.error,
+    libraries.isPending,
+    servers.data,
+    servers.error,
+    servers.isPending,
+  ]);
 }
 
 function Label({ htmlFor, children }: { htmlFor?: string; children: string }) {
@@ -213,26 +283,62 @@ function Tokens({ field, value, onChange }: { field: NodeField; value: unknown; 
   );
 }
 
-function DynamicSelect({ field, value, onChange }: { field: NodeField; value: unknown; onChange: (value: unknown) => void }) {
+function DynamicSelect({
+  field,
+  value,
+  values,
+  onChange,
+}: {
+  field: NodeField;
+  value: unknown;
+  values?: Values;
+  onChange: (value: unknown) => void;
+}) {
   const id = useId();
-  const { options, loading, error } = useDynamic(field.dynamic);
+  const isTmdbProviders = field.dynamic === "tmdb.providers";
+  const hasRegion = !isTmdbProviders || Boolean(typeof values?.region === "string" && values.region.trim());
+  const { options, loading, settled, error } = useDynamic(field.dynamic, values);
   const current = value === null || value === undefined ? "" : String(value);
-  const allOptions = field.required ? options : [{ value: "", label: "Any" }, ...options];
+  const emptyLabel = isTmdbProviders ? "Any provider" : "Any";
+  const allOptions = field.required ? options : [{ value: "", label: emptyLabel }, ...options];
   const parse = (raw: string) => (!raw ? "" : field.dynamic?.endsWith("profiles") ? Number(raw) : raw);
   // A required new node takes the first profile or folder, like Radarr's add dialog.
   useEffect(() => {
     if (field.required && !current && options.length) onChange(parse(options[0].value));
   }, [field.required, current, options, onChange, field.dynamic]);
+  // Clear stale watch provider selection when region is cleared or new region/type no longer offers it.
+  useEffect(() => {
+    if (!isTmdbProviders || !current) return;
+    if (!hasRegion) {
+      onChange("");
+      return;
+    }
+    if (settled && !error && !options.some((option) => option.value === current)) {
+      onChange("");
+    }
+  }, [isTmdbProviders, hasRegion, current, settled, error, options, onChange]);
+  if (isTmdbProviders && !hasRegion) {
+    return (
+      <div>
+        <Label htmlFor={id}>{field.label}</Label>
+        <select id={id} name={field.key} className="field-input" value="" data-field={field.key} disabled>
+          <option value="">Choose a region first</option>
+        </select>
+        <Hint field={field} />
+      </div>
+    );
+  }
   const known = allOptions.some((option) => option.value === current);
   return (
     <div>
       <Label htmlFor={id}>{field.label}</Label>
       <select
         id={id}
+        name={field.key}
         className="field-input"
         value={current}
         data-field={field.key}
-        disabled={field.required && loading && !options.length}
+        disabled={(field.required && loading && !options.length) || (isTmdbProviders && loading && !options.length)}
         onChange={(event) => onChange(parse(event.target.value))}
       >
         {!known && <option value={current}>{current ? (loading || error ? current : `${current} (not found)`) : loading ? "Loading…" : "Choose"}</option>}
@@ -248,11 +354,42 @@ function DynamicSelect({ field, value, onChange }: { field: NodeField; value: un
   );
 }
 
-export function ConfigField({ field, value, onChange }: { field: NodeField; value: unknown; onChange: (value: unknown) => void }) {
+function selectOptions(field: NodeField, values?: Values): Option[] {
+  if (field.key === "region" && field.options.some((opt) => /^[A-Z]{2}$/.test(opt.value))) {
+    const empty = field.options.filter((opt) => !opt.value);
+    const countries = field.options
+      .filter((opt) => Boolean(opt.value))
+      .map((opt) => {
+        const name = codeName("countries", opt.value);
+        return { value: opt.value, label: name !== opt.value ? `${name} (${opt.value})` : opt.label };
+      })
+      .sort((a, b) => a.label.localeCompare(b.label, "en"));
+    return [...empty, ...countries];
+  }
+  if (field.key === "genre" && values?.type === "shows") {
+    return field.options.filter((opt) => !MOVIE_ONLY_GENRES.has(opt.value));
+  }
+  if (field.key === "genre" && values?.type === "movies") {
+    return field.options.filter((opt) => !SHOW_ONLY_GENRES.has(opt.value));
+  }
+  return field.options;
+}
+
+export function ConfigField({
+  field,
+  value,
+  values,
+  onChange,
+}: {
+  field: NodeField;
+  value: unknown;
+  values?: Values;
+  onChange: (value: unknown) => void;
+}) {
   const id = useId();
   if (field.type === "bool") return <Toggle field={field} value={value} onChange={onChange} />;
   if (field.type === "tokens") return <Tokens field={field} value={value} onChange={onChange} />;
-  if (field.type === "select" && field.dynamic) return <DynamicSelect field={field} value={value} onChange={onChange} />;
+  if (field.type === "select" && field.dynamic) return <DynamicSelect field={field} value={value} values={values} onChange={onChange} />;
   if (field.type === "lookup") {
     return (
       <div>
@@ -291,11 +428,22 @@ export function ConfigField({ field, value, onChange }: { field: NodeField; valu
     );
   }
   if (field.type === "select") {
+    const opts = selectOptions(field, values);
+    const disabled =
+      field.key === "monetization" && values !== undefined && "region" in values && !(typeof values.region === "string" && values.region.trim());
     return (
       <div>
         <Label htmlFor={id}>{field.label}</Label>
-        <select id={id} className="field-input" value={String(value ?? "")} data-field={field.key} onChange={(event) => onChange(event.target.value)}>
-          {field.options.map((option) => (
+        <select
+          id={id}
+          name={field.key}
+          className="field-input"
+          value={String(value ?? "")}
+          disabled={disabled}
+          data-field={field.key}
+          onChange={(event) => onChange(event.target.value)}
+        >
+          {opts.map((option) => (
             <option key={option.value} value={option.value}>
               {option.label}
             </option>
@@ -311,10 +459,12 @@ export function ConfigField({ field, value, onChange }: { field: NodeField; valu
         <Label htmlFor={id}>{field.label}</Label>
         <input
           id={id}
+          name={field.key}
           type="number"
           className="field-input max-w-36"
           min={field.min ?? undefined}
           max={field.max ?? undefined}
+          placeholder={field.placeholder ?? undefined}
           step={field.step ?? (field.type === "decimal" ? 0.1 : 1)}
           value={value === null || value === undefined ? "" : String(value)}
           data-field={field.key}
@@ -346,6 +496,7 @@ export function ConfigField({ field, value, onChange }: { field: NodeField; valu
       <Label htmlFor={id}>{field.label}</Label>
       <input
         id={id}
+        name={field.key}
         className="field-input"
         value={String(value ?? "")}
         placeholder={field.placeholder ?? undefined}
