@@ -26,7 +26,8 @@ class FakeTmdb:
         self.discover_queries: list[tuple[str, dict[str, str]]] = []
         self.provider_queries: list[tuple[str, dict[str, str]]] = []
         self.discover_page_size: int = 20
-        self.discover_pages: dict[tuple[str, int], tuple[list[str], int]] = {}
+        self.discover_pages: dict[tuple[str, int], tuple[list[str], int] | tuple[list[str], int, int]] = {}
+        self.discover_raw: dict[tuple[str, int], dict | tuple[int, dict]] = {}
         self.fail_discover_page: dict[int, tuple[int, dict[str, str]]] = {}
         self.rate_limit_remaining: int = 0
         self.watch_providers: dict[tuple[str, str], list[dict]] = {
@@ -218,10 +219,21 @@ class FakeTmdb:
             if page in fake.fail_discover_page:
                 status, headers = fake.fail_discover_page[page]
                 return JSONResponse({"status_message": f"error {status}"}, status_code=status, headers=headers)
+            if (kind, page) in fake.discover_raw:
+                raw = fake.discover_raw[(kind, page)]
+                if isinstance(raw, tuple):
+                    status, payload = raw
+                    return JSONResponse(payload, status_code=status)
+                return JSONResponse(raw, status_code=200)
             if (kind, page) in fake.discover_pages:
-                keys, total_pages = fake.discover_pages[(kind, page)]
+                entry = fake.discover_pages[(kind, page)]
+                if len(entry) == 3:
+                    keys, total_pages, total_results = entry
+                else:
+                    keys, total_pages = entry
+                    total_results = sum(len(item[0]) for (k, _p), item in fake.discover_pages.items() if k == kind)
                 rows = [fake._result(fake.catalog[key]) for key in keys if key in fake.catalog]
-                return {"page": page, "results": rows, "total_pages": total_pages, "total_results": len(rows)}
+                return {"page": page, "results": rows, "total_pages": total_pages, "total_results": total_results}
             return fake._discover(kind, query, page)
 
         @app.get("/3/movie/{chart}")

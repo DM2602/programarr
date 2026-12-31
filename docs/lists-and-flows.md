@@ -90,8 +90,9 @@ library**, **Radarr library**, and **Sonarr library**.
   explicit **Availability** scope: **Subscription (flatrate)** by default, **Subscription or free**, **Rental only**,
   **Purchase only**, **Rent or buy**, or **All**. Provider lists are cached per media type and region, and changing
   the region or media type clears selections that do not apply.
-- Multi-page results keep TMDB's ranked order and remove duplicates across page boundaries. If pagination fails or
-  ends early partway through, the run counts as incomplete so **Mirror** outputs keep existing entries.
+- Multi-page results keep TMDB's ranked order and remove duplicates across page boundaries. Discover validates page
+  numbers, item IDs, reported totals, and repeated pages, and marks failed or inconsistent reads incomplete so
+  **Mirror** outputs keep existing entries. Valid zero-result responses remain complete.
 
 </details>
 
@@ -283,8 +284,10 @@ Choose a different name for each playlist output in the flow. Start with a **dry
 skipped titles and proposed removals on the run page. Run history shows the first 250 entries of each list
 and its total. This display limit does not affect playback or sync.
 
-Incomplete source or episode reads stop the update. After a write failure, Programarr reads the playlist
-again to report confirmed changes. If it cannot verify the result, check Plex and run again to reconcile.
+Incomplete source or episode reads stop the update. If Plex reports every matched file inaccessible, the update
+also stops as incomplete so existing playlist entries stay in place, while individual unavailable files,
+deliberate exclusions, and genuine zero matches behave normally. After a write failure, Programarr reads the
+playlist again to report confirmed changes. If it cannot verify the result, check Plex and run again to reconcile.
 During creation a temporary name beginning with `Programarr pending` lets Programarr recover an interrupted
 request. Leave that name in place until the next run.
 

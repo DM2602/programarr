@@ -5,6 +5,7 @@ Uses the same key as the poster module (Settings › Sources), a v3 key or a v4 
 from __future__ import annotations
 
 import asyncio
+from dataclasses import dataclass
 import json
 import re
 
@@ -130,6 +131,61 @@ async def find(external_id: str, source: str) -> list[tuple[str, int]]:
     found = [("movie", int(row["id"])) for row in data.get("movie_results") or []]
     found += [("show", int(row["id"])) for row in data.get("tv_results") or []]
     return found
+
+
+@dataclass(frozen=True)
+class DiscoverPage:
+    rows: list[dict]
+    page: int
+    total_pages: int
+    total_results: int
+    invalid_rows: int = 0
+
+
+def _non_negative_int(value: object, name: str) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        raise TmdbError(f"TMDB sent an invalid Discover {name}")
+    return value
+
+
+async def discover_page(path: str, kind: str, page_number: int = 1, params: dict | None = None) -> DiscoverPage:
+    """One strictly validated page of TMDB Discover results."""
+    data = await get(path, {"page": page_number, "language": "en-US", **(params or {})})
+    if data is None:
+        raise TmdbError("TMDB returned 404")
+    raw_results = data.get("results")
+    if not isinstance(raw_results, list):
+        raise TmdbError("TMDB sent unexpected Discover results")
+    reported_page = _non_negative_int(data.get("page"), "page")
+    total_pages = _non_negative_int(data.get("total_pages"), "total_pages")
+    total_results = _non_negative_int(data.get("total_results"), "total_results")
+    if reported_page != page_number:
+        raise TmdbError(f"TMDB returned page {reported_page} instead of page {page_number}")
+    if raw_results and (total_pages == 0 or total_results == 0):
+        raise TmdbError("TMDB sent inconsistent Discover totals")
+    if total_results > 0 and total_pages == 0:
+        raise TmdbError("TMDB sent inconsistent Discover totals")
+    if total_results == 0 and total_pages > 1:
+        raise TmdbError("TMDB sent inconsistent Discover totals")
+    if page_number > total_pages and not (page_number == 1 and total_results == 0 and total_pages == 0):
+        raise TmdbError("TMDB returned a page beyond total_pages")
+    rows: list[dict] = []
+    invalid_rows = 0
+    for row in raw_results:
+        if not isinstance(row, dict) or isinstance(row.get("id"), bool) or not isinstance(row.get("id"), int) or row["id"] <= 0:
+            invalid_rows += 1
+            continue
+        try:
+            rows.append(brief(kind, row))
+        except (TypeError, ValueError):
+            invalid_rows += 1
+    return DiscoverPage(
+        rows=rows,
+        page=reported_page,
+        total_pages=total_pages,
+        total_results=total_results,
+        invalid_rows=invalid_rows,
+    )
 
 
 async def page(path: str, kind: str, page_number: int = 1, params: dict | None = None) -> tuple[list[dict], int]:
