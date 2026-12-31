@@ -311,6 +311,9 @@ class TmdbDiscover(Adapter):
             if page_number == 1:
                 pages = max(1, reported_pages)
                 if not found:
+                    if reported_pages > 1:
+                        notes.append(f"Only 0 of {limit} titles read: TMDB ended early on page 1")
+                        complete = False
                     break
             elif not found:
                 notes.append(f"Only {len(rows)} of {limit} titles read: TMDB ended early on page {page_number}")
@@ -327,6 +330,12 @@ class TmdbDiscover(Adapter):
                 if len(rows) >= limit:
                     break
             page_number += 1
+        if complete and len(rows) < limit and page_number > MAX_DISCOVER_PAGES and pages > MAX_DISCOVER_PAGES:
+            notes.append(
+                f"Only {len(rows)} of {limit} unique titles read after {MAX_DISCOVER_PAGES} pages "
+                f"(TMDB reported {pages} pages)"
+            )
+            complete = False
         entries = [
             RawEntry(
                 position=index + 1,

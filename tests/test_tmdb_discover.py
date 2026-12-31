@@ -234,7 +234,7 @@ def test_provider_caching_changed_region_and_validation(discover_world, client):
     assert client.get("/api/lists/tmdb/providers", params={"kind": "movie", "region": "CH?x=1"}).status_code == 400
 
 
-async def test_ranked_order_deduplication_cap_rate_limiting_and_partial_pagination(discover_world):
+async def test_ranked_order_deduplication_cap_rate_limiting_and_partial_pagination(discover_world, monkeypatch):
     world = discover_world
 
     # Multi-page deduplication + ranked order preservation + cap.
@@ -301,6 +301,30 @@ async def test_ranked_order_deduplication_cap_rate_limiting_and_partial_paginati
     assert limited_flow["outcome"] == "partial"
     assert world.plex.collection_titles(made["ratingKey"]) == ["Guarding Stars", "Heartland", "The Grinch"]
     world.tmdb.rate_limit_remaining = 0
+
+    # Page-cap truncation (repeated titles prevent reaching limit within MAX_DISCOVER_PAGES while TMDB
+    # advertises more pages) marks the run incomplete and protects mirrored outputs.
+    monkeypatch.setattr(tmdb_list, "MAX_DISCOVER_PAGES", 2)
+    world.tmdb.discover_pages = {
+        ("movie", 1): (["movie:1001"], 5),
+        ("movie", 2): (["movie:1001"], 5),
+    }
+    capped_preview = await runs.preview("tmdb_discover", runs.prepare("tmdb_discover", {"type": "movies", "limit": 3}))
+    assert capped_preview["outcome"] == "partial"
+    assert capped_preview["incomplete"] and "Only 1 of 3 unique titles read after 2 pages" in capped_preview["incomplete"]
+    capped_flow = await engine.run(flow_id)
+    assert capped_flow["outcome"] == "partial"
+    assert world.plex.collection_titles(made["ratingKey"]) == ["Guarding Stars", "Heartland", "The Grinch"]
+
+    # When all reported TMDB pages ARE exhausted within MAX_DISCOVER_PAGES, fewer results than limit remain complete.
+    world.tmdb.discover_pages = {
+        ("movie", 1): (["movie:1001"], 2),
+        ("movie", 2): (["movie:1001"], 2),
+    }
+    exhausted_preview = await runs.preview(
+        "tmdb_discover", runs.prepare("tmdb_discover", {"type": "movies", "limit": 3})
+    )
+    assert exhausted_preview["outcome"] == "ok" and exhausted_preview["incomplete"] is None
 
 
 async def test_disabled_service_compatibility_and_lists_flows_parity(discover_world, client):  # noqa: F811
