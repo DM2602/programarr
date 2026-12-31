@@ -2,7 +2,7 @@
 import pytest
 
 from app import db, settings
-from app.flows import engine, graph, store
+from app.flows import engine, graph, playlist_media, playlist_output, store
 from app.plex import Plex, PlexError
 from app.posters import library
 from tests.test_collections import plex_world  # noqa: F401 - fixture
@@ -272,3 +272,103 @@ async def test_large_playlist_batched_create_and_changed_last_page(world, setup,
 ])
 async def test_invalid_playlist_settings(setup, bad):
     assert not graph.check(output(**bad)).ok
+
+
+async def test_duplicate_playlist_names_rejected_before_run(setup):
+    spec = output()
+    spec["nodes"].append({**output(name="  RANKED ")["nodes"][-1], "id": "second"})
+    spec["edges"].append({**spec["edges"][0], "target": "second"})
+    checked = graph.check(spec)
+    assert not checked.ok
+    assert any(p.node == "second" and "different name" in p.message for p in checked.problems)
+    spec["nodes"][-1]["config"]["name"] = "Second"
+    assert graph.check(spec).ok
+
+
+async def test_append_sees_manual_addition_during_resolution(world, setup, monkeypatch):
+    flow, lists, a, b, _ = setup
+    store.update(flow, graph=output(max_items=1), dry_run=False)
+    await engine.run(flow)
+    key, = lists.rows
+    lists.calls.clear()
+    store.update(flow, graph=output(mode="append"))
+    resolve = playlist_media.resolve
+
+    async def edit(*args):
+        media = await resolve(*args)
+        lists.add(key, [b])
+        return media
+
+    monkeypatch.setattr(playlist_media, "resolve", edit)
+    result = await engine.run(flow)
+    assert result["outcome"] == "ok" and result["playlists"]["present"] == 2
+    assert not lists.calls and lists.keys(key) == [a, b]
+
+
+async def test_partial_removal_keeps_confirmed_additions_and_trace(world, setup):
+    flow, lists, a, b, c = setup
+    store.update(flow, dry_run=False)
+    await engine.run(flow)
+    key, = lists.rows
+    world.tmdb.charts["/trending/movie/week"] = ["movie:360920", "movie:1003"]
+    entry = lists.entries[key][0]["playlistItemID"]
+    world.plex.broken[f"DELETE /playlists/{key}/items/{entry}"] = 502
+    result = await engine.run(flow)
+    assert result["outcome"] == "partial" and lists.keys(key) == [a, b, c]
+    assert result["playlists"] == {"added": 1, "failed": 1, "present": 1, "removed": 0, "skipped": 0, "moved": 0}
+    assert "1 added" in result["message"] and "1 failed" in result["message"]
+    assert [t["media"]["title"] for t in store.run_titles(result["run"], "added")["rows"]] == ["Heartland"]
+    assert preview(result)["action"] == "Partial"
+    world.plex.broken.clear()
+    assert (await engine.run(flow))["playlists"]["removed"] == 1 and lists.keys(key) == [b, c]
+
+
+async def test_new_entry_keeps_added_verdict_after_failed_move(world, setup, monkeypatch):
+    flow, lists, a, b, c = setup
+    store.update(flow, dry_run=False)
+    await engine.run(flow)
+    key, = lists.rows
+    world.tmdb.charts["/trending/movie/week"] = ["movie:1003", "movie:1001", "movie:360920"]
+
+    async def rejected(*args):
+        raise PlexError("Move rejected")
+
+    monkeypatch.setattr(Plex, "move_playlist_entry", rejected)
+    result = await engine.run(flow)
+    assert lists.keys(key) == [a, b, c] and result["outcome"] == "partial"
+    assert result["playlists"]["added"] == result["playlists"]["failed"] == 1
+    assert result["playlists"]["moved"] == 0
+    assert [t["media"]["title"] for t in store.run_titles(result["run"], "added")["rows"]] == ["Heartland"]
+
+
+async def test_failed_write_and_reread_cannot_confirm_removals(world, setup, monkeypatch):
+    flow, lists, a, b, _ = setup
+    store.update(flow, dry_run=False)
+    await engine.run(flow)
+    key, = lists.rows
+    store.update(flow, graph=output(max_items=1))
+
+    async def unavailable(_self, _key, _entry):
+        world.plex.broken["GET /playlists"] = 503
+        raise PlexError("Disconnected")
+
+    monkeypatch.setattr(Plex, "remove_playlist_entry", unavailable)
+    result = await engine.run(flow)
+    assert "Could not verify" in preview(result)["frozen"]
+    assert result["playlists"]["removed"] == 0 and lists.keys(key) == [a, b]
+
+
+async def test_run_preview_is_bounded_without_truncating_sync(world, setup, monkeypatch):
+    flow, lists, a, b, c = setup
+    monkeypatch.setattr(playlist_output, "_PREVIEW_LIMIT", 1)
+    store.update(flow, dry_run=False)
+    live = await engine.run(flow)
+    key, = lists.rows
+    assert lists.keys(key) == [a, b]
+    assert preview(live)["item_count"] == 2 and len(preview(live)["items"]) == 1
+    lists.add(key, [c, c])
+    store.update(flow, graph=output(max_items=1))
+    plan = preview(await engine.run(flow))
+    assert plan["removed_count"] == 3 and len(plan["removed"]) == 1
+    assert plan["skipped_count"] == 2 and len(plan["skipped"]) == 1
+    assert lists.keys(key) == [a]

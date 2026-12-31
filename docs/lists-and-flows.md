@@ -250,9 +250,11 @@ TV libraries on the connected server. The output creates a static video playlist
 
 - The best upstream rank plays first. Ties and unranked titles sort by title. Use the arrows to put preferred
   libraries first. For each movie or numbered episode, the first playable copy wins. A lower library can fill
-  a gap in a season. Excluded titles and unavailable movies stay out. This output never requests downloads.
+  a gap in a season. When two titles match the same Plex item, the higher-ranked title gets it. Excluded
+  titles and files that Plex reports missing or inaccessible stay out. This output never requests downloads.
 - **Pilot only** skips a show if S01E01 is missing. **All available episodes** expands each show at its rank
-  in season and episode number order. **Include specials** puts season zero first. A movie, a show with two
+  in season and episode number order. Episodes without a season or episode number appear under **Skipped**.
+  **Include specials** puts season zero first. A movie, a show with two
   episodes and another movie therefore play as A, B S01E01, B S01E02, C.
 - **Max items** counts individual movies and episodes. A limit of two in that example stops after B S01E01.
   Zero means unlimited.
@@ -261,8 +263,12 @@ TV libraries on the connected server. The output creates a static video playlist
   empty one. **Append** keeps existing entries in place, including duplicates, and adds missing items only
   while there is room under the limit.
 
-Start with a **dry run**. Check playback order, skipped titles and proposed removals on the run page.
-Incomplete source or episode reads stop the update. If a write fails, run again to reconcile what Plex saved.
+Choose a different name for each playlist output in the flow. Start with a **dry run**. Check playback order,
+skipped titles and proposed removals on the run page. Run history shows the first 250 entries of each list
+and its total. This display limit does not affect playback or sync.
+
+Incomplete source or episode reads stop the update. After a write failure, Programarr reads the playlist
+again to report confirmed changes. If it cannot verify the result, check Plex and run again to reconcile.
 During creation a temporary name beginning with `Programarr pending` lets Programarr recover an interrupted
 request. Leave that name in place until the next run.
 

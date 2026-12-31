@@ -15391,6 +15391,39 @@
             "type": "string",
             "title": "Action"
           },
+          "item_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Item Count"
+          },
+          "removed_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Removed Count"
+          },
+          "skipped_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Skipped Count"
+          },
           "items": {
             "items": {
               "$ref": "#/components/schemas/PlaylistMember"
@@ -15427,6 +15460,9 @@
         "type": "object",
         "required": [
           "action",
+          "item_count",
+          "removed_count",
+          "skipped_count",
           "items",
           "removed",
           "skipped",

@@ -14,6 +14,7 @@ from .nodes import Title, Verdict
 
 _locks = KeyedLocks()
 _BATCH = 50
+_PREVIEW_LIMIT = 250
 _PORTS = ("added", "removed", "present", "moved", "skipped", "failed")
 
 
@@ -123,8 +124,11 @@ def _plan(current: list[dict], media: playlist_media.Resolution, config: dict, r
     if mirror:
         stable = _stable(order, kept + add)
         moves = [(key, order[i - 1] if i else None) for i, key in enumerate(order) if key not in stable]
-    result.preview.update(items=[{"title": item["title"], "kind": item["kind"]} for item in desired],
-                          skipped=media.skipped, removed=[item["title"] for item in removed])
+    result.preview.update(
+        items=[{"title": item["title"], "kind": item["kind"]} for item in desired[:_PREVIEW_LIMIT]],
+        skipped=media.skipped[:_PREVIEW_LIMIT], removed=[item["title"] for item in removed[:_PREVIEW_LIMIT]],
+        item_count=len(desired), skipped_count=len(media.skipped), removed_count=len(removed),
+    )
     result.counts.update(added=len(add), removed=len(removed), moved=len(moves),
                          present=len(existing & incoming), skipped=len(media.skipped))
     added = set(add)
@@ -228,6 +232,41 @@ async def _write(plex: Plex, owner: tuple[str, str], output: tuple[int, str], na
         raise PlexError("Plex did not confirm the final playlist order. Run again to reconcile.")
 
 
+async def _partial(plex: Plex, output: tuple[int, str], name: str, plan: Plan, media: playlist_media.Resolution,
+                   result: Result, reason: str) -> Result:
+    """A failed write may have reached Plex. Only credit changes visible on a fresh read."""
+    saved = db.get().one("SELECT playlist_id, pending_title FROM playlist_outputs WHERE flow_id=? AND node_id=?", output)
+    try:
+        target = await _target(plex, name, saved["playlist_id"], saved["pending_title"]) if saved else None
+        actual = await _entries(plex, _id(target["ratingKey"]), target) if target else []
+    except PlexError:
+        target = None
+        actual = []
+        reason += " Could not verify the final state. Some changes may already be saved."
+    keys = set(_keys(actual))
+    entries = {item["entry"] for item in actual}
+    added = set(plan.add) & keys
+    removed = sum(item["entry"] not in entries for item in plan.remove) if target else 0
+    predecessors = {item["key"]: actual[i - 1]["key"] if i else None for i, item in enumerate(actual)}
+    moved = {key for key, after in plan.moves if key in keys and predecessors[key] == after}
+    pending_moves = {key for key, _ in plan.moves} - moved
+    missing = set(plan.add) - added
+    failed = len(missing | pending_moves) + len(plan.remove) - removed
+    if added or removed or moved:
+        reason += " Plex saved some changes. Run again to reconcile."
+    result.notes.append(f"Plex playlist: {reason}")
+    result.preview.update(action="Partial" if added or removed or moved else "Failed", frozen=reason)
+    result.counts.update(added=len(added), removed=removed, moved=len(moved), failed=max(1, failed))
+    # A title can have several episodes, or its addition can succeed before a move fails.
+    # Keep confirmed additions in the title trace and flag the remaining work in the detail.
+    confirmed = {item["media_id"] for item in media.items if item["key"] in added}
+    for item in media.items:
+        mid = item["media_id"]
+        if item["key"] in missing or item["key"] in pending_moves:
+            result.verdicts[mid] = Verdict("added" if mid in confirmed else "failed", reason)
+    return result
+
+
 async def send(flow_id: int, node_id: str, config: dict, titles: list[Title], dry: bool,
                incomplete: str | None) -> Result:
     result = Result()
@@ -243,12 +282,13 @@ async def send(flow_id: int, node_id: str, config: dict, titles: list[Title], dr
                 raise PlexError("This playlist belongs to a different Plex server or owner")
             marker = saved["pending_title"] if saved else None
             name = config["name"]
-            target = await _target(plex, name, saved["playlist_id"] if saved else None, marker)
-            current = await _entries(plex, _id(target["ratingKey"]), target) if target else []
             media = await playlist_media.resolve(plex, titles, config if config["mode"] == "mirror"
                                                  else {**config, "max_items": 0})
             if media.incomplete:
                 return result.freeze(titles, f"Incomplete playlist input. {media.skipped[-1]}")
+            # Resolving large shows may take time. Plan against the latest edits immediately before writing.
+            target = await _target(plex, name, saved["playlist_id"] if saved else None, marker)
+            current = await _entries(plex, _id(target["ratingKey"]), target) if target else []
             plan = _plan(current, media, config, result)
             if not target and not plan.desired:
                 return result
@@ -259,7 +299,10 @@ async def send(flow_id: int, node_id: str, config: dict, titles: list[Title], dr
             else:
                 return result
             if not dry:
-                await _write(plex, owner, output, name, target, marker, current, plan)
+                try:
+                    await _write(plex, owner, output, name, target, marker, current, plan)
+                except PlexError as exc:
+                    return await _partial(plex, output, name, plan, media, result, str(exc))
         except PlexError as exc:
             return result.freeze(titles, str(exc), failed=True)
     return result

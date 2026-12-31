@@ -5394,6 +5394,12 @@ export interface components {
         PlaylistPreview: {
             /** Action */
             action: string;
+            /** Item Count */
+            item_count: number | null;
+            /** Removed Count */
+            removed_count: number | null;
+            /** Skipped Count */
+            skipped_count: number | null;
             /** Items */
             items: components["schemas"]["PlaylistMember"][];
             /** Removed */

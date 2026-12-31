@@ -123,12 +123,15 @@ function PlaylistSummary({ nodeId, playlist, dry }: {
   dry: boolean;
 }) {
   const { action, items, removed, skipped, frozen } = playlist;
+  const count = (shown: number, total?: number | null) =>
+    total && total > shown ? `first ${shown} of ${total}` : String(shown);
   return (
     <div data-playlist={nodeId} className="mt-4 space-y-3 border-t border-gray-700 pt-3 text-sm [overflow-wrap:anywhere]">
       {frozen && <Notice>{frozen}</Notice>}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="font-medium text-gray-200">
-          {dry || frozen ? "Planned order" : "Playlist order"} · {plural(items.length, "entry", "entries")}
+          {dry || frozen ? "Planned order" : "Playlist order"} · {playlist.item_count && playlist.item_count > items.length
+            ? `${count(items.length, playlist.item_count)} entries` : plural(items.length, "entry", "entries")}
         </span>
         <Badge tone={frozen ? "yellow" : "gray"}>{action}</Badge>
       </div>
@@ -145,7 +148,9 @@ function PlaylistSummary({ nodeId, playlist, dry }: {
       )}
       {removed.length > 0 && (
         <details className="text-purple-200">
-          <summary className="cursor-pointer">{dry || frozen ? "Would remove" : "Removed"} ({removed.length})</summary>
+          <summary className="cursor-pointer">
+            {dry || frozen ? "Would remove" : "Removed"} ({count(removed.length, playlist.removed_count)})
+          </summary>
           <ul className="mt-1 max-h-48 list-disc space-y-1 overflow-y-auto pl-5">
             {removed.map((title, index) => <li key={index}>{title}</li>)}
           </ul>
@@ -153,7 +158,7 @@ function PlaylistSummary({ nodeId, playlist, dry }: {
       )}
       {skipped.length > 0 && (
         <details className="text-yellow-200">
-          <summary className="cursor-pointer">Skipped ({skipped.length})</summary>
+          <summary className="cursor-pointer">Skipped ({count(skipped.length, playlist.skipped_count)})</summary>
           <ul className="mt-1 max-h-48 list-disc space-y-1 overflow-y-auto pl-5">
             {skipped.map((reason, index) => <li key={index}>{reason}</li>)}
           </ul>

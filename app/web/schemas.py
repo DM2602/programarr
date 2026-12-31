@@ -1235,6 +1235,9 @@ class PlaylistMember(Model):
 
 class PlaylistPreview(Model):
     action: str
+    item_count: int | None = None
+    removed_count: int | None = None
+    skipped_count: int | None = None
     items: list[PlaylistMember]
     removed: list[str]
     skipped: list[str]

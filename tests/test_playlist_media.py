@@ -44,10 +44,11 @@ async def test_mixed_playlist_expands_shows_in_rank_order_and_caps_after_expansi
     assert [row["key"] for row in plan.items] == [a, first, second, c]
     assert [row["title"] for row in plan.items] == ["A", "B S01E01", "B S01E02", "C"]
     assert [row["kind"] for row in plan.items] == ["movie", "episode", "episode", "movie"]
-    assert len(world.plex.details) == 1
+    assert len(world.plex.details) == 2 and world.plex.details[-1] == [second, first]
     assert world.router.log.count(f"GET plex.test/library/metadata/{b}/allLeaves") == 1
     capped = await _plan(titles, max_items=2)
     assert capped.items == plan.items[:2]
+    assert "B: 1 more episode over the limit of 2" in capped.skipped
     assert capped.reasons[titles[2].media_id] == "Over the limit of 2"
     assert all(entry.startswith("GET ") for entry in world.router.log)
 
@@ -196,13 +197,67 @@ async def test_bad_episode_page_freezes_the_entire_playlist(world, mixed, monkey
         if fault == "missing":
             return {"Metadata": [], "totalSize": 2}
         changed = {"duplicate": rows[0], "wrong type": {"type": "show", "ratingKey": b}, "movie": {"ratingKey": c},
-                   "wrong show": {"grandparentRatingKey": "999"}, "bad number": {"parentIndex": None}}[fault]
+                   "wrong show": {"grandparentRatingKey": "999"}, "bad number": {"parentIndex": "bad"}}[fault]
         return {"Metadata": [{**rows[1], **changed}], "totalSize": 2}
 
     monkeypatch.setattr(Plex, "_get", paged)
     plan = await _plan(titles)
     assert requests == [(0, playlist_media._PAGE), (1, playlist_media._PAGE)]
     assert plan.incomplete and plan.skipped and not plan.items
+    assert plan.skipped[-1].startswith("B: ")
+
+
+@pytest.mark.parametrize("field", ["parentIndex", "index"])
+@pytest.mark.parametrize("mode", ["pilot", "all"])
+async def test_missing_episode_number_only_skips_that_episode(world, mixed, field, mode):
+    titles, a, b, c = mixed
+    first, second = world.plex.episodes
+    world.plex.episodes[second][field] = None
+    plan = await _plan(titles, show_mode=mode)
+    assert not plan.incomplete and [row["key"] for row in plan.items] == [a, first, c]
+    assert plan.skipped == ["B: 1 episode without a number"]
+
+
+async def test_matching_tmdb_id_and_conflicting_secondary_ids(world, mixed):
+    titles, a, b, c = mixed
+    titles[0] = _title(1, "movie", "A", 101, external_ids={"imdb_id": "tt1111111"})
+    world.plex.items[a]["guids"].append({"id": "imdb://tt2222222"})
+    world.plex.items[b]["guids"] = [{"id": "tmdb://102"}, {"id": "tvdb://222"}]
+    plan = await _plan(titles)
+    assert not plan.incomplete and [row["key"] for row in plan.items] == [a, *world.plex.episodes, c]
+    world.plex.items[a]["guids"] = [{"id": "tmdb://999"}]
+    plan = await _plan(titles)
+    assert plan.incomplete and "A: Plex playlist title identity changed" in plan.skipped[-1]
+
+
+async def test_shared_key_goes_to_the_better_ranked_match(world, mixed):
+    titles, a, b, c = mixed
+    alternate = _title(4, "show", "Other", 999, external_ids={"tvdb_id": 202})
+    plan = await _plan([alternate, *titles])
+    assert [row["title"] for row in plan.items] == ["A", "B S01E01", "B S01E02", "C"]
+    assert plan.skipped == ["Other: Same Plex item as a higher-ranked title"]
+
+
+async def test_checks_movie_and_episode_files_even_when_listing_has_paths(world, mixed):
+    titles, a, b, c = mixed
+    first, second = world.plex.episodes
+    world.plex.items[a]["exists"] = False
+    world.plex.episodes[first]["accessible"] = False
+    plan = await _plan(titles)
+    assert [row["key"] for row in plan.items] == [second, c]
+    assert plan.skipped == ["A: No available movie file"]
+
+
+async def test_unexpected_media_error_logs_trace_without_response_data(world, mixed, monkeypatch, caplog):
+    def fail(_row):
+        raise TypeError("private response data")
+
+    monkeypatch.setattr(playlist_media, "_available", fail)
+    plan = await _plan(mixed[0])
+    assert plan.incomplete and not plan.items
+    assert "Invalid Plex playlist media details" in caplog.text and "TypeError" in caplog.text
+    assert "private response data" not in str(plan.skipped)
+    assert "resolve:" in caplog.text and "fail:" in caplog.text and "private response data" not in caplog.text
 
 
 @pytest.mark.parametrize("fault", ["disabled", "unsynced", "lost key", "changed identity", "missing id", "lost match",
