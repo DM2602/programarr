@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 
 from .. import arr, db, jobs, notify
 from ..arr import library as arr_library
+from ..flows import holds
 from ..flows.nodes import Title, Verdict, by_rank
 from ..media import store as media_store
 from ..plex import COLLECTION_SORT, TYPE_MOVIE, TYPE_SHOW, Plex, PlexError
@@ -41,6 +42,7 @@ class Outcome:
     counts: dict[str, int] = field(default_factory=lambda: {port: 0 for port in PORTS})
     notes: list[str] = field(default_factory=list)
     title: str = ""
+    held: holds.Hold | None = None  # a mirror that would have lost most of its titles
 
     def put(self, media_id: int, port: str, detail: str = "") -> None:
         """A title's outcome; a later one replaces an earlier one (a skipped title leaves the collection)."""
@@ -86,17 +88,31 @@ async def _members(plex: Plex, collection: dict) -> list[str] | None:
 
 async def run_output(collection_id: int, titles: list[Title], arr_titles: dict[int, str], list_name: str | None,
                      dry_run: bool, values: dict | None = None, incomplete: str | None = None,
-                     sort_title: str = "") -> Outcome:
+                     sort_title: str = "", released: dict[str, int] | None = None) -> Outcome:
     """One collection output in a flow run: the titles' states, and in a live run Plex brought in line.
     `values` are the source's own placeholders (an award source: {year} of its ceremony). `incomplete`
-    names a source that failed or answered only in part: then nothing leaves the collection, as in Append."""
+    names a source that failed or answered only in part: then nothing leaves the collection, as in Append.
+    The same goes for a result with far fewer titles, unless the user `released` it (see flows/holds.py)."""
     async with _lock(collection_id):
-        return await _run_output(collection_id, titles, arr_titles, list_name, dry_run, values, incomplete, sort_title)
+        return await _run_output(collection_id, titles, arr_titles, list_name, dry_run, values, incomplete, sort_title,
+                                 released)
+
+
+def hold(collection: dict, current: dict[int, dict], target: list[Title], title: str,
+         released: dict[str, int] | None = None) -> holds.Hold | None:
+    """A mirror that would lose most of its titles, among them at least one that is in Plex."""
+    wanted = {entry.media_id for entry in target}
+    leaving = [media_id for media_id, row in current.items() if row["state"] == "in_plex" and media_id not in wanted]
+    key = f"collection:{collection['id']}"
+    if not leaving or not holds.too_few(key, len(current), len(target), released):
+        return None
+    names = db.get().query_in("SELECT title FROM media_cache WHERE id IN ({marks})", leaving)
+    return holds.hold(key, title, len(current), len(target), sorted(row["title"] or "" for row in names))
 
 
 async def _run_output(collection_id: int, titles: list[Title], arr_titles: dict[int, str], list_name: str | None,
                       dry_run: bool, values: dict | None = None, incomplete: str | None = None,
-                      sort_title: str = "") -> Outcome:
+                      sort_title: str = "", released: dict[str, int] | None = None) -> Outcome:
     outcome = Outcome()
     collection = store.get(collection_id)
     if collection is not None and collection.get("smart"):
@@ -142,6 +158,11 @@ async def _run_output(collection_id: int, titles: list[Title], arr_titles: dict[
     plex = Plex.from_settings()
     current = ({row["media_id"]: row for row in store.items(collection_id)}
                if collection["membership_library"] == lib["key"] else {})
+    if mirror and not incomplete_mirror:
+        outcome.held = hold(collection, current, target, outcome.title, released)
+        if outcome.held:
+            incomplete_mirror = True  # from here on like a source that answered only in part
+            outcome.notes.append(f"{outcome.title}: nothing taken out, {outcome.held.reason}")
     try:
         members = await _members(plex, collection)
     except PlexError as exc:

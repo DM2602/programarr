@@ -22,6 +22,7 @@ import logging
 from dataclasses import dataclass, field
 
 from .. import db, plex_values
+from ..flows import holds
 from ..flows.nodes import Title, Verdict, by_rank
 from ..media import store as media_store
 from ..plex import Plex, PlexError
@@ -70,6 +71,7 @@ class GroupedOutcome:
     summaries: list[dict] = field(default_factory=list)
     preview: dict = field(default_factory=dict)
     changed: bool = False
+    held: list[holds.Hold] = field(default_factory=list)  # groups that would have lost most of their titles
 
     def put_verdict(self, media_id: int, port: str, detail: str = "") -> None:
         old = self.verdicts.get(media_id)
@@ -406,7 +408,8 @@ async def _dry_run_group_counts(
 
 async def run_grouped_output(flow_id: int, node_id: str, config: dict, titles: list[Title], listing,
                              arr_titles: dict[int, str], list_name: str | None, dry_run: bool,
-                             values: dict | None = None, incomplete: str | None = None) -> GroupedOutcome:
+                             values: dict | None = None, incomplete: str | None = None,
+                             released: dict[str, int] | None = None) -> GroupedOutcome:
     """Preview (dry_run=True) or sync (dry_run=False) all groups for one grouped_collections node."""
     outcome = GroupedOutcome()
     planned = await plan(flow_id, node_id, config, titles, listing, list_name, values, incomplete)
@@ -429,6 +432,12 @@ async def run_grouped_output(flow_id: int, node_id: str, config: dict, titles: l
                 continue
             owned = owned_by_id.get(group.group_id)
             mirror = config["sync"] == "mirror" and not planned.incomplete
+            held = (collection_sync.hold(owned, {row["media_id"]: row for row in store.items(owned["id"])},
+                                         group.titles, group.title, released) if owned and mirror else None)
+            if held:
+                mirror = False
+                outcome.held.append(held)
+                outcome.notes.append(f"{group.title}: nothing taken out, {held.reason}")
             g_counts, g_verdicts, read_err = await _dry_run_group_counts(
                 Plex.from_settings(), config["library"], group, owned, mirror=mirror)
             if read_err:
@@ -488,7 +497,7 @@ async def run_grouped_output(flow_id: int, node_id: str, config: dict, titles: l
         try:
             child_outcome = await collection_sync.run_output(
                 child["id"], group.titles, arr_titles, list_name, False, child_values,
-                incomplete=None, sort_title=config.get("sort_title") or "",
+                incomplete=None, sort_title=config.get("sort_title") or "", released=released,
             )
         except Exception as exc:  # isolate single-child failure
             log.exception("Grouped collection %s failed", group.title)
@@ -513,6 +522,10 @@ async def run_grouped_output(flow_id: int, node_id: str, config: dict, titles: l
             outcome.changed = True
         else:
             group.status = "unchanged"
+        if child_outcome.held:
+            outcome.held.append(child_outcome.held)
+            if group.status in ("synced", "unchanged"):
+                group.status = "frozen"
 
         for port, n in child_outcome.counts.items():
             outcome.counts[port] += n

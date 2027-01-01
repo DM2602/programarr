@@ -596,7 +596,16 @@ async def test_paired_mirror_limit_individual_unavailable_exclusions_and_valid_z
     world.plex.items[pl_items[1]]["exists"] = True
     assert (await engine.run(flow_id))["outcome"] == "ok"
 
-    # Deliberate exclusion of all 3 movies: empties playlist and deletes mirrored collection.
+    async def emptied() -> dict:
+        """Nothing leaves at once. Once the user agrees, the playlist is empty and the collection gone."""
+        held = await engine.run(flow_id)
+        assert held["outcome"] == "partial" and len(world.plex.playlists.keys(pl_key)) == 3
+        assert len(world.plex.collection_titles(world.plex.find_collection("Paired Discover")["ratingKey"])) == 3
+        result = await engine.run(flow_id, released=store.release(flow_id, held["run"]))
+        assert world.plex.playlists.keys(pl_key) == [] and world.plex.find_collection("Paired Discover") is None
+        return result
+
+    # Deliberate exclusion of all 3 movies.
     from app.lists import exclusions as exclusion_sync
 
     mids = [row["id"] for row in db.get().query(
@@ -605,10 +614,8 @@ async def test_paired_mirror_limit_individual_unavailable_exclusions_and_valid_z
     assert len(mids) == 3
     for mid in mids:
         await exclusion_sync.exclude(None, None, mid, "test exclusion")
-    res_excl = await engine.run(flow_id)
+    res_excl = await emptied()
     assert res_excl["outcome"] == "ok", res_excl
-    assert world.plex.playlists.keys(pl_key) == []
-    assert world.plex.find_collection("Paired Discover") is None
 
     # Clear exclusions and re-seed, then verify valid zero-result responses with total_pages=0 and 1.
     for mid in mids:
@@ -620,10 +627,8 @@ async def test_paired_mirror_limit_individual_unavailable_exclusions_and_valid_z
     world.tmdb.discover_raw[("movie", 1)] = {
         "page": 1, "results": [], "total_pages": 0, "total_results": 0,
     }
-    res_zero_0 = await engine.run(flow_id)
+    res_zero_0 = await emptied()
     assert res_zero_0["outcome"] == "ok", res_zero_0
-    assert world.plex.playlists.keys(pl_key) == []
-    assert world.plex.find_collection("Paired Discover") is None
 
     world.tmdb.discover_raw[("movie", 1)] = {
         "page": 1, "results": [row_a, row_b, row_c], "total_pages": 1, "total_results": 3,
@@ -635,10 +640,8 @@ async def test_paired_mirror_limit_individual_unavailable_exclusions_and_valid_z
     world.tmdb.discover_raw[("movie", 1)] = {
         "page": 1, "results": [], "total_pages": 1, "total_results": 0,
     }
-    res_zero_1 = await engine.run(flow_id)
+    res_zero_1 = await emptied()
     assert res_zero_1["outcome"] == "ok", res_zero_1
-    assert world.plex.playlists.keys(pl_key) == []
-    assert world.plex.find_collection("Paired Discover") is None
 
 
 async def test_watch_providers_rejects_404_or_malformed_without_caching(discover_world):

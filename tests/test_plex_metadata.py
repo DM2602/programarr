@@ -481,7 +481,10 @@ async def test_a_filter_plex_refuses_takes_nothing_out_of_a_collection(movies): 
     assert store.run_detail(result["run"])["notes"][0].startswith(f"Filme: {unread} (")  # Plex still told the director
 
     movies.plex.refused.clear()
-    assert (await engine.run(flow_id))["outcome"] == "ok"
+    # With the new rules Anna goes to the other collection, and hers would be empty: the user has to agree.
+    held = await engine.run(flow_id)
+    assert members("Picked") == {"Anna"}
+    assert (await engine.run(flow_id, released=store.release(flow_id, held["run"])))["outcome"] == "ok"
 
 
 async def test_plex_is_not_asked_again_once_it_stops_answering(movies, monkeypatch):  # noqa: F811

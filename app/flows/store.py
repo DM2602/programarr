@@ -184,6 +184,39 @@ def _collection_totals(stats: dict) -> dict | None:
             **{port: int(found.get(port) or 0) for port in COLLECTION_TOTALS}}
 
 
+# -- held removals (holds.py) ------------------------------------------------------------------------
+
+# Live runs that got to the outputs, with the flow as it is now: after a change the next run has to look again.
+_LIVE = ("FROM flow_runs r JOIN flows f ON f.id=r.flow_id AND f.version=r.flow_version "
+         "WHERE r.dry_run=0 AND r.status IN ('ok','partial')")
+
+
+def held(run: dict | None) -> list[dict]:
+    """The mirrors a run left as they were, because their result had shrunk too much (fields of holds.Hold)."""
+    return ((db.loads(run["stats"], {}) if run else None) or {}).get("held") or []
+
+
+def last_live(flow_id: int, before: int | None = None) -> dict | None:
+    return db.get().one(f"SELECT r.id, r.stats {_LIVE} AND r.flow_id=? AND r.id<? ORDER BY r.id DESC LIMIT 1",
+                        (flow_id, before or 2**62))
+
+
+def release(flow_id: int, run_id: int) -> dict[str, int] | None:
+    """What the user agrees to on the page of a run: how many titles each held mirror keeps. None when the run
+    held nothing or no longer counts."""
+    last = last_live(flow_id)
+    if last is None or last["id"] != run_id:
+        return None
+    return {entry["key"]: entry["after"] for entry in held(last)} or None
+
+
+def held_runs() -> list[int]:
+    """Runs with held removals to decide on, the newest first (dashboard)."""
+    return [row["id"] for row in db.get().query(
+        f"SELECT id FROM flow_runs WHERE id IN (SELECT MAX(r.id) {_LIVE} AND f.dry_run=0 GROUP BY r.flow_id) "
+        "AND json_array_length(stats, '$.held')>0 ORDER BY id DESC")]
+
+
 def run_brief(row: dict, flow_name: str | None = None) -> dict:
     stats = db.loads(row.get("stats"), {}) or {}
     return {
@@ -300,6 +333,8 @@ def run_detail(run_id: int) -> dict | None:
     return {
         **run_brief(row),
         "notes": db.loads(row["notes"], []) or [],
+        "held": held(row),
+        "can_release": release(row["flow_id"], run_id) is not None,
         "current": row["flow_version"] == row["current_version"],
         "nodes": nodes,
         "sources": [list_runs.run_brief(source) for source in sources],

@@ -139,6 +139,7 @@ class Todo(Model):
     detect_open: int
     match_open: int = 0
     flows_failed: int = 0
+    flows_held: list[int] = []  # runs with held removals
     franchises_review: int = 0
 
 
@@ -1152,6 +1153,7 @@ class FlowUpdate(Body):
 
 class FlowRunBody(Body):
     dry_run: bool | None = None
+    release: int | None = None  # the run whose held removals go through now
 
 
 class FlowCheckBody(Body):
@@ -1271,8 +1273,19 @@ class RunNode(Model):
     grouped: GroupedPreview | None = None  # a grouped collections output: its preview and sync result
 
 
+class HeldMirror(Model):
+    key: str
+    title: str
+    before: int
+    after: int
+    leaving: list[str]  # names of the titles that would leave, the first 100
+    count: int  # how many would leave
+
+
 class FlowRunDetail(FlowRunBrief):
     notes: list[str]
+    held: list[HeldMirror]  # left as they were: the result had fewer than half of their titles
+    can_release: bool
     current: bool
     nodes: list[RunNode]
     sources: list[RunBrief]

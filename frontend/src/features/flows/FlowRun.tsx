@@ -6,9 +6,10 @@ import { useRunJob } from "../../api/jobs";
 import { useFlowRun, useFlowRunTitles, useStatus } from "../../api/queries";
 import { Button, ButtonLink } from "../../components/Button";
 import { Tabs } from "../../components/Controls";
+import { useDialogs } from "../../components/Dialogs";
 import { Pager } from "../../components/Pager";
 import { Badge, Card, Empty, Loading, Notice, PageHeader, Section } from "../../components/ui";
-import { plural, timeAgo } from "../../lib/format";
+import { joinAnd, plural, timeAgo } from "../../lib/format";
 import { useTitle } from "../../lib/useTitle";
 import { KindIcon, POSTER_FALLBACK, Ratings, type Media } from "../lists/common";
 import { ModeBadge, NodeIcon, OUTCOME_TONES, OutputFacts, outcomeCount, outcomeLabel, RunStatus, triggerLabel, type FlowRunDetail, type RunNode } from "./common";
@@ -458,6 +459,31 @@ function Titles({ run, show, setShow }: { run: FlowRunDetail; show: string; setS
   );
 }
 
+/** Mirrors that kept everything, because the result had fewer than half of their titles. */
+function HeldMirrors({ run, onRemove }: { run: FlowRunDetail; onRemove: () => void }) {
+  if (!run.held.length) return null;
+  return (
+    <div className="mt-3 space-y-2 border-t border-yellow-500/30 pt-3">
+      {run.held.map((mirror) => (
+        <details key={mirror.key} data-held={mirror.title}>
+          <summary className="cursor-pointer">
+            {mirror.title}: {plural(mirror.count, "title", "titles")} would leave
+          </summary>
+          <p className="mt-1 max-h-48 overflow-y-auto pl-4 text-xs text-yellow-100/80 [overflow-wrap:anywhere]">
+            {mirror.leaving.join(", ")}
+            {mirror.count > mirror.leaving.length && ` and ${mirror.count - mirror.leaving.length} more`}
+          </p>
+        </details>
+      ))}
+      {run.can_release && (
+        <Button size="sm" onClick={onRemove} data-action="remove-held">
+          Remove these titles
+        </Button>
+      )}
+    </div>
+  );
+}
+
 export function FlowRun() {
   const { id = "" } = useParams();
   const runId = Number(id);
@@ -465,19 +491,27 @@ export function FlowRun() {
   const { data: status } = useStatus();
   const [show, setShow] = useState("all");
   const runJob = useRunJob();
+  const { confirm } = useDialogs();
   const navigate = useNavigate();
   useTitle(run ? `${run.flow_name}: run` : "Run");
 
   if (isPending) return <Loading />;
   if (error || !run) return <Notice tone="red">{error?.message ?? "Run not found"}</Notice>;
 
-  const again = async () => {
-    const job = await runJob(
-      () => unwrap(api.POST("/api/flows/{flow_id}/run", { params: { path: { flow_id: run.flow_id } }, body: { dry_run: run.dry_run } })),
-      run.dry_run ? "Dry run…" : "Running…",
-    );
+  const start = async (body: Schemas["FlowRunBody"], label: string) => {
+    const job = await runJob(() => unwrap(api.POST("/api/flows/{flow_id}/run", { params: { path: { flow_id: run.flow_id } }, body })), label);
     const next = job?.result?.run;
     if (next) navigate(`/flows/runs/${next}`);
+  };
+  const again = () => start({ dry_run: run.dry_run }, run.dry_run ? "Dry run…" : "Running…");
+  const removeHeld = async () => {
+    const ok = await confirm({
+      title: "Remove these titles?",
+      body: `The flow runs again and removes what is no longer in its result from ${joinAnd(run.held.map((mirror) => mirror.title))}.`,
+      confirm: "Remove",
+      danger: true,
+    });
+    if (ok) await start({ release: run.id }, "Running…");
   };
   const outputs = run.nodes.filter((node) => node.category === "output");
   const job = status?.jobs.find((entry) => entry.kind === "flow" && entry.status === "running"); // flows run one by one
@@ -531,6 +565,7 @@ export function FlowRun() {
               <li key={note}>{note}</li>
             ))}
           </ul>
+          <HeldMirrors run={run} onRemove={() => void removeHeld()} />
         </Notice>
       )}
       {outputs.length > 0 && run.status !== "running" && (

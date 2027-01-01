@@ -74,8 +74,8 @@ library**, **Radarr library**, and **Sonarr library**.
   out.
 - If Plex denies access, the token may have expired. Enter a new one of the server's owner.
 - If the list ends early, changes while it is read, or has entries without a type or title, the result counts as
-  incomplete, and **Mirror** removes nothing. An empty Watchlist is a complete one, so **Mirror** then removes
-  everything.
+  incomplete, and **Mirror** removes nothing. An empty Watchlist is a complete one. **Mirror** then removes
+  everything once [you agree](#when-most-titles-would-leave).
 - Where title and year are not enough, Programarr asks Plex once for the IDs of the title.
 
 </details>
@@ -157,7 +157,8 @@ with rules send a title to the first branch that fits, or to all of them. **No m
 
 If a **Plex library** title cannot be identified on TMDB, the run reports an incomplete source.
 MDBList stays unchanged and mirrored collections keep their members. A successfully synced empty library
-is complete, so a mirror can remove its last member. Multiple editions of a matched title count as one output.
+is complete, so a mirror can remove its last member once [you agree](#when-most-titles-would-leave).
+Multiple editions of a matched title count as one output.
 
 ### Plex movie filter
 
@@ -256,7 +257,7 @@ answer for movies whose languages matter, they go to no branch at all, and the r
 - By default, the output creates a private static list and keeps using it, also after you rename it. You can
   choose a static list of your own instead.
 - **Append** keeps other titles in the list. **Mirror** removes them, so look at the dry run first. If a source
-  or filter was incomplete, the list stays as it is.
+  or filter was incomplete, or [most titles would leave](#when-most-titles-would-leave), the list stays as it is.
 - The description is sent to MDBList, and you get a warning if MDBList does not confirm it. Its
   [public API](https://api.mdblist.com/docs/) names only the title and privacy as editable.
 
@@ -276,9 +277,9 @@ TV libraries on the connected server. The output creates a static video playlist
 - **Max items** counts individual movies and episodes. A limit of two in that example stops after B S01E01.
   Zero means unlimited.
 - **Mirror** matches the planned order and removes extra entries, including manual additions and duplicates.
-  A complete, empty result clears the managed playlist. Programarr never deletes the playlist or creates an
-  empty one. **Append** keeps existing entries in place, including duplicates, and adds missing items only
-  while there is room under the limit.
+  A complete, empty result clears the managed playlist once [you agree](#when-most-titles-would-leave).
+  Programarr never deletes the playlist or creates an empty one. **Append** keeps existing entries in place,
+  including duplicates, and adds missing items only while there is room under the limit.
 
 Choose a different name for each playlist output in the flow. Start with a **dry run**. Check playback order,
 skipped titles and proposed removals on the run page. Run history shows the first 250 entries of each list
@@ -298,6 +299,21 @@ Removing the output and saving, or deleting the flow, ends sync and leaves the p
 ### Plex collection
 
 See [Collections and Home screen](collections.md).
+
+### When most titles would leave
+
+A source can answer without an error and still list far too little, for example after a website has changed its layout.
+**Mirror** therefore removes nothing when the result has fewer than half of the titles that the collection, the playlist,
+or the MDBList list had. The run ends with a warning, the dashboard shows it under **To do**, and Discord gets one
+message.
+
+- The page of the run names the titles that would leave. **Remove these titles** runs the flow again and removes them.
+- When the next result has enough titles again, **Mirror** goes on without you.
+- Only the number of titles counts, so a chart with ten new titles every week loses nothing. In a collection, titles
+  that are not in Plex yet count as well. In a playlist, a show is one title.
+- A collection still gets new titles meanwhile. A playlist or an MDBList list stays as it is.
+- It makes no difference why the result got smaller. Programarr also asks after you change the flow, and before the last
+  title leaves a small collection.
 
 ### Grouped collections
 

@@ -221,9 +221,11 @@ async def test_a_failed_or_partial_source_takes_nothing_out(plex_world, monkeypa
     assert "The Grinch" not in trace(partial["run"], "col")
     assert world.plex.collection_titles(made["ratingKey"]) == ["Guarding Stars", "The Grinch"]
 
-    # A list that really is empty still empties the mirror, and Plex keeps no empty collections.
+    # A list that really is empty empties the mirror once the user agrees, and Plex keeps no empty collections.
     world.tmdb.charts["/trending/movie/week"] = []
-    empty = await engine.run(flow_id)
+    held = await engine.run(flow_id)
+    assert world.plex.collection_titles(made["ratingKey"]) == ["Guarding Stars", "The Grinch"]
+    empty = await engine.run(flow_id, released=store.release(flow_id, held["run"]))
     assert set(trace(empty["run"], "col").values()) == {("removed", "No longer in the result")}
     assert world.plex.find_collection(f"Trending {month()}") is None
 
@@ -463,7 +465,7 @@ async def test_genre_collections_from_a_plex_library(plex_world):
     outcome = await sync.run_output(action_id, titles[::-1], {}, None, True)
     assert outcome.verdicts[99999] == sync.Verdict("skipped", "Not a movie")
     collections.update(action_id, {"max_items": 0})
-    outcome = await sync.run_output(action_id, [titles[1]], {}, None, True)
+    outcome = await sync.run_output(action_id, [titles[1]], {}, None, True, released={f"collection:{action_id}": 0})
     assert outcome.verdicts[guarding] == sync.Verdict("removed", "No longer in the result")
     assert outcome.counts["skipped"] == 1 and outcome.counts["removed"] == 1
     light_id = collections.for_node(flow_id, "light")["id"]

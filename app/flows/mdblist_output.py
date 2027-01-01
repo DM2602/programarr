@@ -1,11 +1,13 @@
 """Keep a static MDBList in sync with one flow output. A dry run only reads the remote list."""
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 
 from .. import db, jobs
 from ..media import mdblist
 from ..media.mdblist import MdblistError
+from . import holds
 from .nodes import Title, Verdict, by_rank
 
 Item = tuple[str, int]  # media kind and TMDB id (the numbers overlap)
@@ -18,6 +20,7 @@ class Result:
     verdicts: dict[int, Verdict] = field(default_factory=dict)
     notes: list[str] = field(default_factory=list)
     list_id: int | None = None
+    held: holds.Hold | None = None  # a mirror that would have lost most of its titles
 
 
 async def _write(method: str, path: str, body: dict) -> dict:
@@ -83,6 +86,16 @@ async def _items(list_id: int) -> set[Item]:
             raise MdblistError("MDBList: incomplete list page")
 
 
+def _known(items: Iterable[Item]) -> dict[Item, dict]:
+    """The titles among these list items that are known here."""
+    found = {}
+    for kind in ("movie", "show"):
+        for row in db.get().query_in("SELECT id, tmdb_id, title FROM media_cache WHERE kind=? AND tmdb_id IN ({marks})",
+                                     [number for item_kind, number in items if item_kind == kind], before=[kind]):
+            found[kind, int(row["tmdb_id"])] = row
+    return found
+
+
 async def _change(list_id: int, action: str, items: list[Item]) -> None:
     body: dict[str, list] = {}
     for kind, number in items:
@@ -102,7 +115,7 @@ async def _change(list_id: int, action: str, items: list[Item]) -> None:
 
 
 async def send(flow_id: int, node_id: str, config: dict, titles: list[Title], dry: bool,
-               incomplete: str | None) -> Result:
+               incomplete: str | None, released: dict[str, int] | None = None) -> Result:
     result = Result()
     if incomplete:
         result.notes.append(f"MDBList unchanged: {incomplete}")
@@ -128,6 +141,16 @@ async def send(flow_id: int, node_id: str, config: dict, titles: list[Title], dr
             if row is None:
                 raise MdblistError("MDBList: select a static list owned by this account")
             current = await _items(list_id)
+            leaving = current - wanted.keys() if config["sync"] == "mirror" else set()
+            if leaving and holds.too_few(f"mdblist:{node_id}", len(current), len(wanted), released):
+                known = _known(leaving)
+                names = sorted(known.get(item, {}).get("title") or f"TMDB {item[0]} {item[1]}" for item in leaving)
+                result.list_id = list_id
+                result.held = holds.hold(f"mdblist:{node_id}", name or row["name"], len(current), len(wanted), names)
+                result.notes.append(f"MDBList unchanged: {result.held.reason}")
+                for title in titles:
+                    result.verdicts[title.media_id] = Verdict("skipped", result.held.reason)
+                return result
             if not dry and name and name != row["name"]:
                 await _write("PUT", f"/lists/{list_id}", {"name": name})
             name = name or row["name"]
@@ -151,12 +174,7 @@ async def send(flow_id: int, node_id: str, config: dict, titles: list[Title], dr
                 result.counts["present"] += 1
         # Add before removing so an unsuccessful add never empties the list.
         # List members outside the flow may have a local title to show in the removal trace.
-        media_ids = dict(wanted)
-        for kind in ("movie", "show"):
-            numbers = [number for item_kind, number in remove if item_kind == kind]
-            for row in database.query_in("SELECT id, tmdb_id FROM media_cache WHERE kind=? AND tmdb_id IN ({marks})",
-                                         numbers, before=[kind]):
-                media_ids[kind, int(row["tmdb_id"])] = row["id"]
+        media_ids = {**wanted, **{item: row["id"] for item, row in _known(remove).items()}}
         for action, items, port in (("add", add, "added"), ("remove", remove, "removed")):
             for start in range(0, len(items), mdblist.BATCH):
                 batch = items[start:start + mdblist.BATCH]

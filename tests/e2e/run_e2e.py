@@ -2065,6 +2065,40 @@ def run_browser(world, keep: bool, shots: Path | None) -> int:
         page.request.delete(BASE + f"/api/flows/{s_flow_id}", headers={"X-Programarr": "1"})
 
         # 43
+        trending = db.get().one("SELECT f.id, c.title, MAX(r.id) AS run FROM flows f JOIN collections c ON c.flow_id=f.id "
+                                "JOIN flow_runs r ON r.flow_id=f.id AND r.dry_run=0 WHERE f.name='Trending movies'")
+        chart, path = world.tmdb.charts, "/trending/movie/week"
+
+        def members() -> list[str]:
+            return sorted(world.plex.collection_titles(world.plex.find_collection(trending["title"])["ratingKey"]))
+
+        full, before = chart[path], members()
+        chart[path] = full[:1]  # the source answers, but with one title only
+        goto(page, f"/flows/runs/{trending['run']}")
+        page.click("[data-action=again]")
+        held = page.locator(f"[data-held='{trending['title']}']")
+        held.wait_for()
+        assert f"{trending['title']}: nothing taken out, 1 title instead of" in page.inner_text(".run-notes")
+        assert members() == before and len(before) > 1
+        page.set_viewport_size({"width": 390, "height": 844})
+        assert not page.evaluate("() => document.documentElement.scrollWidth > window.innerWidth + 1")
+        page.set_viewport_size({"width": 1360, "height": 900})
+        goto(page, "/")
+        tile = page.locator("[data-todo=flows-held]")
+        assert "flow with removals on hold" in tile.inner_text()
+        tile.click()
+        held.locator("summary").click()
+        assert sum(title in held.inner_text() for title in before) == len(before) - 1
+        page.click("[data-action=remove-held]")
+        page.get_by_role("dialog").get_by_role("button", name="Remove", exact=True).click()
+        page.locator("[data-action=remove-held]").wait_for(state="detached")
+        assert len(members()) == 1
+        chart[path] = full
+        page.click("[data-action=again]")
+        wait_for(lambda: members() == before, what="the full collection")
+        steps.ok("Mirror: a result with one title removes nothing until the user agrees", page)
+
+        # 44
         visited: set[str] = set()
         for path in MAIN_PAGES:
             goto(page, path)
@@ -2081,7 +2115,7 @@ def run_browser(world, keep: bool, shots: Path | None) -> int:
                 assert not broken, (target, broken)
         steps.ok(f"All links of the main pages work ({len(visited)} pages)", page)
 
-        # 44
+        # 45
         from app import config
 
         config.APP_AUTH = ""  # no password and sign-in not switched off: locked

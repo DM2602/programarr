@@ -139,7 +139,9 @@ async def test_plex_mirror_distinguishes_missing_ids_from_an_empty_library(lists
 
     lists.plex.remove_item(key)
     await library.sync()
-    result = await engine.run(flow)
+    held = await engine.run(flow)
+    assert [movie["id"] for movie in lists.mdblist.lists["20"]["movies"]] == [1001]
+    result = await engine.run(flow, released=store.release(flow, held["run"]))
     assert result["outcome"] == "ok" and result["mdblist"]["removed"] == 1
     assert not lists.mdblist.lists["20"]["movies"]
 

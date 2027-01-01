@@ -9,7 +9,7 @@ from .. import db, jobs
 from ..collections.sync import _stable
 from ..plex import Plex, PlexError
 from ..util import KeyedLocks
-from . import playlist_media
+from . import holds, playlist_media
 from .nodes import Title, Verdict
 
 _locks = KeyedLocks()
@@ -26,6 +26,7 @@ class Result:
     preview: dict = field(default_factory=lambda: {
         "items": [], "skipped": [], "removed": [], "frozen": None, "action": "No changes",
     })
+    held: holds.Hold | None = None  # a mirror that would have lost most of its titles
 
     def freeze(self, titles: list[Title], reason: str, *, failed: bool = False) -> Result:
         self.notes.append(f"Plex playlist: {reason}")
@@ -74,13 +75,18 @@ async def _entries(plex: Plex, key: str, playlist: dict | None = None) -> list[d
         title = str(row["title"])
         if kind == "episode" and row.get("grandparentTitle"):
             title = f"{row['grandparentTitle']} – {title}"
-        entries.append({"key": _id(row.get("ratingKey")), "entry": _id(row.get("playlistItemID")),
-                        "kind": kind, "title": title})
+        entries.append({"key": _id(row.get("ratingKey")), "entry": _id(row.get("playlistItemID")), "kind": kind,
+                        "title": title, "show": str(row.get("grandparentTitle") or "") if kind == "episode" else ""})
     return entries
 
 
 def _keys(items: list[dict]) -> list[str]:
     return [item["key"] for item in items]
+
+
+def _titles(entries: list[dict]) -> list[str]:
+    """The movies and shows behind playlist entries, each once."""
+    return list({(item["show"] or item["key"]): item["show"] or item["title"] for item in entries}.values())
 
 
 @dataclass
@@ -268,7 +274,7 @@ async def _partial(plex: Plex, output: tuple[int, str], name: str, plan: Plan, m
 
 
 async def send(flow_id: int, node_id: str, config: dict, titles: list[Title], dry: bool,
-               incomplete: str | None) -> Result:
+               incomplete: str | None, released: dict[str, int] | None = None) -> Result:
     result = Result()
     if incomplete:
         return result.freeze(titles, f"Incomplete input. {incomplete}")
@@ -290,6 +296,14 @@ async def send(flow_id: int, node_id: str, config: dict, titles: list[Title], dr
             target = await _target(plex, name, saved["playlist_id"] if saved else None, marker)
             current = await _entries(plex, _id(target["ratingKey"]), target) if target else []
             plan = _plan(current, media, config, result)
+            if config["mode"] == "mirror" and plan.remove:
+                # Titles, not entries: a show that leaves can take hundreds of episodes along.
+                held, wanted = _titles(current), set(_keys(media.items))
+                key, after = f"playlist:{node_id}", len({item["media_id"] for item in media.items})
+                if holds.too_few(key, len(held), after, released):
+                    stay = _titles([item for item in current if item["key"] in wanted])
+                    result.held = holds.hold(key, name, len(held), after, [title for title in held if title not in stay])
+                    return result.freeze(titles, f"Nothing removed, {result.held.reason}")
             if not target and not plan.desired:
                 return result
             if not target:

@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from dataclasses import dataclass, field, replace
+from dataclasses import asdict, dataclass, field, replace
 
 from .. import arr, db, jobs, notify, plex_values, plex_versions, services
 from ..arr import library as arr_library
@@ -24,6 +24,7 @@ from ..plex import MovieState, Plex, PlexError
 from ..util import event
 from . import graph as graphs
 from . import mdblist_output, outputs, playlist_output, store
+from .holds import Hold, reason
 from .nodes import (
     ArrOutput,
     ArrSource,
@@ -67,8 +68,10 @@ def busy(flow_id: int) -> bool:
     return False
 
 
-def start(flow_id: int, trigger: str = "manual", dry_run: bool | None = None) -> int:
-    """Queue a run in the flows lane; raises FlowError when it cannot start."""
+def start(flow_id: int, trigger: str = "manual", dry_run: bool | None = None,
+          released: dict[str, int] | None = None) -> int:
+    """Queue a run in the flows lane; raises FlowError when it cannot start. `released` are the mirrors that may lose
+    most of their titles in this run (store.release)."""
     flow = store.get(flow_id)
     if flow is None:
         raise FlowError("Flow not found")
@@ -80,7 +83,7 @@ def start(flow_id: int, trigger: str = "manual", dry_run: bool | None = None) ->
             raise FlowError(f"Fix the flow first: {checked.problems[0].message}")
     dry = bool(flow["dry_run"]) if dry_run is None else bool(dry_run)
     title = f"{'Dry run' if dry else 'Run'}: {flow['name']}"
-    job_id = jobs.runner.submit("flow", title, run, flow_id, trigger, dry, lane="flows")
+    job_id = jobs.runner.submit("flow", title, run, flow_id, trigger, dry, released, lane="flows")
     _jobs[flow_id] = job_id
     return job_id
 
@@ -102,7 +105,8 @@ def start_due(now: int) -> int:
 
 # -- running ---------------------------------------------------------------------------------------
 
-async def run(flow_id: int, trigger: str = "manual", dry_run: bool | None = None) -> dict:
+async def run(flow_id: int, trigger: str = "manual", dry_run: bool | None = None,
+              released: dict[str, int] | None = None) -> dict:
     database = db.get()
     flow = store.get(flow_id)
     if flow is None:
@@ -120,7 +124,7 @@ async def run(flow_id: int, trigger: str = "manual", dry_run: bool | None = None
         if not checked.ok:
             raise FlowError("Fix the flow first: " + "; ".join(problem.message for problem in checked.problems[:3]))
         with arr.flow_requests():
-            stats = await _execute(run_id, flow_id, checked, infos, dry, notes)
+            stats = await _execute(run_id, flow_id, checked, infos, dry, notes, released)
     except (FlowError, arr.FlowUnavailable) as exc:
         _finish(run_id, "error", None, notes, str(exc))
         await _notify(flow, run_id, dry, "error", {}, str(exc))
@@ -137,7 +141,7 @@ async def run(flow_id: int, trigger: str = "manual", dry_run: bool | None = None
     status = "partial" if notes or totals["failed"] or stats["collection_totals"].get("failed") else "ok"
     _finish(run_id, status, stats, notes, None)
     message = _message(dry, totals, stats["collection_totals"], bool(stats["collections"]),
-                       stats["mdblist"], stats["playlists"])
+                       stats["mdblist"], stats["playlists"], bool(stats["held"]))
     if status == "partial":
         event("warning", "flows", f"{flow['name']}: {message}; {'; '.join(notes[:2])}" if notes else message)
     await _notify(flow, run_id, dry, status, totals, None, stats)
@@ -580,7 +584,8 @@ def _incomplete(checked: graphs.Checked, nodes: dict, node_id: str) -> str | Non
 async def _collections(flow_id: int, checked: graphs.Checked, nodes: dict[str, dict], waiting: list[tuple[str, list[Title]]],
                        waiting_grouped: list[tuple[str, list[Title]]], listings: dict[str, Listing],
                        arr_titles: dict[int, str], dry: bool, notes: list[str],
-                       trace: dict[tuple[int, str], tuple[str | None, str]]) -> tuple[list[dict], dict]:
+                       trace: dict[tuple[int, str], tuple[str | None, str]], held: list[Hold],
+                       released: dict[str, int] | None) -> tuple[list[dict], dict]:
     """The collection outputs (ordinary and grouped), after Radarr and Sonarr."""
     summaries: list[dict] = []
     totals = {port: 0 for port in collection_sync.PORTS}
@@ -607,7 +612,8 @@ async def _collections(flow_id: int, checked: graphs.Checked, nodes: dict[str, d
         # A source that failed or answered only in part must not empty the collection.
         outcome = await collection_sync.run_output(
             collection["id"], titles, arr_titles, list_name, dry, values,
-            incomplete=_incomplete(checked, nodes, node_id), sort_title=config["sort_title"])
+            incomplete=_incomplete(checked, nodes, node_id), sort_title=config["sort_title"], released=released)
+        held += [outcome.held] if outcome.held else []
         for media_id, verdict in outcome.verdicts.items():
             trace[(media_id, node_id)] = (verdict.port, verdict.detail)
         notes.extend(outcome.notes)
@@ -665,8 +671,9 @@ async def _collections(flow_id: int, checked: graphs.Checked, nodes: dict[str, d
         jobs.progress(message=f"Grouped collections ({config['dimension']})")
         g_outcome = await grouped_collections.run_grouped_output(
             flow_id, node_id, {**config, "library": lib_key}, titles, listing, arr_titles,
-            list_name, dry, values, incomplete=node_incomplete,
+            list_name, dry, values, incomplete=node_incomplete, released=released,
         )
+        held += g_outcome.held
         for media_id, verdict in g_outcome.verdicts.items():
             trace[(media_id, node_id)] = (verdict.port, verdict.detail)
         notes.extend(g_outcome.notes)
@@ -689,7 +696,7 @@ async def _collections(flow_id: int, checked: graphs.Checked, nodes: dict[str, d
 
 
 async def _execute(run_id: int, flow_id: int, checked: graphs.Checked, infos: dict, dry: bool,
-                   notes: list[str]) -> dict:
+                   notes: list[str], released: dict[str, int] | None) -> dict:
     now = db.now()  # "within 30 days" counts back from here in every filter, however long the run takes
     # Exclusions first, so titles excluded in Radarr or Sonarr since the last run never get through.
     # A dry run only reads them: what waits to be written there stays for the next sync.
@@ -703,6 +710,7 @@ async def _execute(run_id: int, flow_id: int, checked: graphs.Checked, infos: di
     totals = {port: 0 for port in store.ARR_PORTS}
     list_totals: dict[str, int] = {}
     playlist_totals: dict[str, int] = {}
+    held: list[Hold] = []  # mirrors that would have lost most of their titles
     compared_lists: dict[str, dict] = {}
     waiting: list[tuple[str, list[Title]]] = []  # collection outputs, after Radarr and Sonarr
     waiting_grouped: list[tuple[str, list[Title]]] = []  # grouped collection outputs, after Radarr and Sonarr
@@ -775,7 +783,8 @@ async def _execute(run_id: int, flow_id: int, checked: graphs.Checked, infos: di
         if isinstance(node_type, PlaylistOutput):
             jobs.progress(message="Reading the Plex playlist")
             playlist = await playlist_output.send(flow_id, node_id, config, list(incoming.values()), dry,
-                                                  _incomplete(checked, nodes, node_id))
+                                                  _incomplete(checked, nodes, node_id), released)
+            held += [playlist.held] if playlist.held else []
             info["playlist"] = playlist.preview
             info["out"] = {port: count for port, count in playlist.counts.items() if count}
             notes.extend(playlist.notes)
@@ -786,7 +795,8 @@ async def _execute(run_id: int, flow_id: int, checked: graphs.Checked, infos: di
             continue
         if isinstance(node_type, MdblistOutput):
             result = await mdblist_output.send(flow_id, node_id, config, list(incoming.values()), dry,
-                                               _incomplete(checked, nodes, node_id))
+                                               _incomplete(checked, nodes, node_id), released)
+            held += [result.held] if result.held else []
             notes.extend(result.notes)
             if result.list_id:
                 info["facts"].append({"label": "List ID", "value": str(result.list_id)})
@@ -815,7 +825,7 @@ async def _execute(run_id: int, flow_id: int, checked: graphs.Checked, infos: di
             if failed:
                 notes.append(f"Compare with MDBList failed for {', '.join(failed)}")
     collections, collection_totals = await _collections(
-        flow_id, checked, nodes, waiting, waiting_grouped, listings, arr_titles, dry, notes, trace)
+        flow_id, checked, nodes, waiting, waiting_grouped, listings, arr_titles, dry, notes, trace, held, released)
     rows = [(run_id, media_id, node_id, port, detail[:500]) for (media_id, node_id), (port, detail) in trace.items()]
     database = db.get()
     with database.transaction() as conn:
@@ -829,6 +839,7 @@ async def _execute(run_id: int, flow_id: int, checked: graphs.Checked, infos: di
         "collection_totals": collection_totals,
         "mdblist": list_totals or None,
         "playlists": playlist_totals or None,
+        "held": [asdict(entry) for entry in held],
         "titles": len({media_id for media_id, _ in trace}),
     }
 
@@ -850,7 +861,7 @@ def _list_message(dry: bool, counts: dict) -> str:
 
 def _message(dry: bool, totals: dict, collection_totals: dict | None = None,
              has_collections: bool = False, list_totals: dict | None = None,
-             playlist_totals: dict | None = None) -> str:
+             playlist_totals: dict | None = None, held: bool = False) -> str:
     parts = []
     if totals["added"]:
         parts.append(f"{totals['added']} to add" if dry else f"{totals['added']} added")
@@ -872,17 +883,25 @@ def _message(dry: bool, totals: dict, collection_totals: dict | None = None,
         collected.append(f"{changes['queued']} queued")
     if collected:
         parts.append("collections: " + ", ".join(collected))
+    if held:
+        parts.append("removals on hold")
     text = ", ".join(parts) if parts else ("No changes" if has_collections else "Nothing to add")
     return f"Dry run: {text}" if dry else text[:1].upper() + text[1:]
 
 
 async def _notify(flow: dict, run_id: int, dry: bool, status: str, totals: dict, error: str | None,
                   stats: dict | None = None) -> None:
-    """Discord summary: what was added, and errors (once per error, not every schedule)."""
+    """Discord summary: what was added, and errors and held removals (once each, not every schedule)."""
     if not services.ready("discord"):
         return
     path = f"/flows/runs/{run_id}"
     title = f"{flow['name']}{' (dry run)' if dry else ''}"
+    if stats and stats["held"] and not dry:
+        known = {entry["key"] for entry in store.held(store.last_live(flow["id"], before=run_id))}
+        lines = [f"**{entry['title']}**: {reason(entry['before'], entry['after'])}" for entry in stats["held"]
+                 if entry["key"] not in known]
+        if lines:
+            await notify.send("error", f"Nothing removed: {title}", "\n".join(lines), path=path)
     if status == "error":
         previous = db.get().one("SELECT status, error FROM flow_runs WHERE flow_id=? AND id<? ORDER BY id DESC LIMIT 1",
                                 (flow["id"], run_id))
