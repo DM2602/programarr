@@ -11,12 +11,7 @@ from fastapi.exceptions import HTTPException
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from starlette.middleware.sessions import SessionMiddleware
 
-from . import config, db, jobs, settings
-from .flows import store as flow_store
-from .lists import runs
-from .posters import refsign
-from .posters import tasks as poster_tasks
-from .posters.sources import mediux, mediux_account
+from . import config, db, db_backup, lifecycle
 from .web import auth, collections, flows, franchises, home, hooks, images, lists, overlays, posters, system
 
 DIST_DIR = Path(__file__).resolve().parent / "web" / "dist"
@@ -126,24 +121,13 @@ def setup_logging() -> None:
 async def lifespan(app: FastAPI):
     config.ensure_dirs()
     setup_logging()
-    db.init(config.DATA_DIR / "programarr.db")
-    settings.reset_cache()
-    refsign.reset()
-    auth.reset_rate_limit()
-    hooks.reset_rate_limit()
-    mediux.reset()
-    mediux_account.reset()
-    runs.recover()
-    flow_store.recover()
-    jobs.runner.start(scheduler=config.SCHEDULER)
-    if config.SCHEDULER:
-        jobs.runner.later(20, poster_tasks.refresh_mediux)  # names renamed at MediUX' move, followed designers
+    db_backup.reset()
+    lifecycle.start()
     logging.getLogger("programarr").info("Programarr %s started, data in %s", config.VERSION, config.DATA_DIR)
     if config.password_missing():
         logging.getLogger("programarr").warning("No APP_PASSWORD: the web app stays locked. %s.", auth.MISSING)
     yield
-    mediux_account.reset()  # a sign-in waiting for approval ends with the app
-    await jobs.runner.stop()
+    await lifecycle.stop()
 
 
 def _dist_file(path: str) -> Path | None:

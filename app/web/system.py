@@ -1,12 +1,13 @@
-"""App-wide API: status, dashboard, jobs, logs, settings, setup and connection tests."""
+"""App-wide API: status, dashboard, jobs, logs, settings, database backups, setup and connection tests."""
 from __future__ import annotations
 
+import asyncio
 import math
 import secrets
 
 from fastapi import APIRouter, HTTPException, Request
 
-from .. import arr, config, db, http, jobs, notify, services, settings
+from .. import arr, config, db, db_backup, http, jobs, notify, services, settings
 from ..plex import Plex, PlexError
 from ..posters import backup, library, tasks, views
 from ..collections import franchises
@@ -21,8 +22,8 @@ from ..posters.sources import fanart, mediux, mediux_account, tmdb, tpdb
 from ..posters.sources.base import SourceError
 from ..util import event, safe_http_url, same_origin
 from .common import job_row, start_job
-from .schemas import (Follows, Job, JobStarted, Libraries, LogPage, MediuxAccount, Ok, Overview, PathCheck, Saved, SettingsView,
-                      Status, TestBody, TestResult, EnabledBody)
+from .schemas import (DatabaseBackups, DatabaseRestore, EnabledBody, Follows, Job, JobStarted, Libraries, LogPage,
+                      MediuxAccount, Ok, Overview, PathCheck, Saved, SettingsView, Status, TestBody, TestResult)
 
 router = APIRouter(prefix="/api", tags=["system"])
 
@@ -50,6 +51,8 @@ def _schedule(now: int) -> list[dict]:
         started = int(jobs.runner.last_maintenance)
         rows.append({"key": "exclusions", "label": "Exclusion sync", "interval": jobs.MAINTENANCE_SECONDS,
                      "last": last, "next": started + jobs.MAINTENANCE_SECONDS if started else None, "state": "on"})
+    rows.append({"key": "database", "label": "Database backup", "interval": 86400,
+                 "last": settings.get("last_database_backup") or None, "next": db_backup.next_at(now), "state": "on"})
     for row in db.get().query("SELECT h.*, l.title FROM hub_libraries h JOIN libraries l ON l.key=h.library_key "
                               "WHERE h.rotation IS NOT NULL ORDER BY l.title COLLATE NOCASE"):
         interval = schedules.INTERVAL.match(row["rotation"])
@@ -142,6 +145,33 @@ async def log(level: str = ""):
         if row["level"] not in ("info", "warning", "error"):
             row["level"] = "info"
     return {"rows": rows}
+
+
+# -- database backups ------------------------------------------------------------------------
+@router.get("/database/backups", response_model=DatabaseBackups)
+async def database_backups():
+    found = await asyncio.to_thread(db_backup.listing)
+    return {
+        "backups": [{"name": backup.path.name, "kind": backup.kind, "made_at": int(backup.made.timestamp()),
+                     "bytes": backup.size, "problem": backup.problem} for backup in found],
+        "folder": str(db_backup.root()),
+        "keep": db_backup.KEEP,
+        "next": db_backup.next_at(db.now()),
+    }
+
+
+@router.post("/database/backups", response_model=JobStarted)
+async def back_up_database():
+    return start_job(db_backup.JOB, "Back up database", db_backup.run, dedupe=True)
+
+
+@router.post("/database/restore", response_model=Ok)
+async def restore_database(body: DatabaseRestore):
+    try:
+        await db_backup.restore(body.name)
+    except db_backup.BackupError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return {"ok": True, "message": "Database restored"}
 
 
 # -- settings -----------------------------------------------------------------------------

@@ -56,6 +56,11 @@ class FlowError(Exception):
     """A flow cannot run; the message is meant for the UI."""
 
 
+def reset() -> None:
+    """No flow is queued or running (a new start; the ids belong to the database of before)."""
+    _jobs.clear()
+
+
 def busy(flow_id: int) -> bool:
     job_id = _jobs.get(flow_id)
     if job_id is None:

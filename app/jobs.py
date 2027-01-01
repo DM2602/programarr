@@ -59,6 +59,8 @@ class Runner:
             except (asyncio.CancelledError, Exception):  # noqa: BLE001
                 pass
         self.workers.clear()
+        self.cancel_requested.clear()
+        self.last_maintenance = 0.0
         self.scheduler_task = None
         self.started = False
 
@@ -164,6 +166,7 @@ class Runner:
 
     # -- scheduler -------------------------------------------------------------
     async def _scheduler(self) -> None:
+        from . import db_backup
         from .collections import home
         from .flows import engine as flows  # late imports: tasks and flows depend on most modules
         from .overlays import engine as overlays
@@ -171,6 +174,10 @@ class Runner:
 
         await asyncio.sleep(5)
         while True:
+            try:
+                db_backup.tick(time.time())
+            except Exception as exc:  # noqa: BLE001
+                log.warning("Scheduler (database backup): %s", exc)
             try:
                 flows.start_due(int(time.time()))
             except Exception as exc:  # noqa: BLE001

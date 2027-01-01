@@ -1352,6 +1352,29 @@ class ArrOptions(Model):
     error: str | None = None
 
 
+# -- database backups ---------------------------------------------------------------------------
+BackupKind = Literal["nightly", "manual", "before-restore"]
+
+
+class DatabaseBackup(Model):
+    name: str
+    kind: BackupKind
+    made_at: int
+    bytes: int
+    problem: str | None = None  # why this version cannot restore it
+
+
+class DatabaseBackups(Model):
+    backups: list[DatabaseBackup]  # the newest first
+    folder: str
+    keep: dict[BackupKind, int]  # how many of each
+    next: int  # the next nightly one
+
+
+class DatabaseRestore(Body):
+    name: str
+
+
 # -- dashboard ----------------------------------------------------------------------------------
 class ScheduleRow(Model):
     key: str

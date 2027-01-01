@@ -46,6 +46,12 @@ export function timeUntil(seconds: number | null | undefined): string {
   return `${dateFormat.format(then)} ${timeFormat.format(then)}`;
 }
 
+/** A point in time to tell apart from others: "28 Nov 2026 03:00". */
+export function dateTime(seconds: number): string {
+  const date = new Date(seconds * 1000);
+  return `${dateFormat.format(date)} ${timeFormat.format(date)}`;
+}
+
 export function dateOnly(seconds: number | null | undefined): string {
   return seconds ? dateFormat.format(new Date(seconds * 1000)) : "";
 }

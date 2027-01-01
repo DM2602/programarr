@@ -40,6 +40,13 @@ def reset_rate_limit() -> None:
     _failures_by_ip.clear()
 
 
+def reset() -> None:
+    """A new start: no invalid attempts counted, no sync waiting."""
+    global _pending_until
+    _pending_until = 0.0
+    reset_rate_limit()
+
+
 def _prune(timestamps: deque[float], cutoff: float) -> None:
     while timestamps and timestamps[0] <= cutoff:
         timestamps.popleft()
