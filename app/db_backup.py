@@ -278,6 +278,8 @@ def _swap(draft: Path, live: Path) -> Path:
             _beside(live, suffix).unlink(missing_ok=True)
         os.replace(draft, live)
     except OSError:
+        if _beside(kept, "-wal").exists() and not wal.exists():
+            _copy(_beside(kept, "-wal"), wal)  # the database stays where it is, so its log goes back beside it
         _discard(kept)
         raise
     return kept

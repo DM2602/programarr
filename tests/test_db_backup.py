@@ -392,6 +392,30 @@ def test_nothing_is_lost_while_another_program_reads(world, client):  # noqa: F8
     settled(client)
 
 
+def test_the_log_goes_back_when_the_swap_fails(world, client, monkeypatch):  # noqa: F811
+    """The same, and then the database from the backup cannot take its place."""
+    setup_library(world, client)
+    run(client, "POST", "/api/database/backups")
+    db.get().execute("PRAGMA busy_timeout=50")
+    live, replace = db.get().path, os.replace
+
+    def refuse(source, target):
+        if target == live:
+            raise OSError(errno.EIO, "Input/output error")
+        replace(source, target)
+
+    monkeypatch.setattr(os, "replace", refuse)
+    with closing(sqlite3.connect(live)) as reader:
+        reader.execute("BEGIN")
+        reader.execute("SELECT COUNT(*) FROM settings").fetchone()
+        settings.set("base_url", "https://in-the-log.example.ch")
+        answer = restore(client, backups(client)[0]["name"], status=400)
+    assert answer["detail"] == "Nothing restored: Input/output error"
+    assert settings.get("base_url") == "https://in-the-log.example.ch"
+    assert [row["kind"] for row in backups(client)] == ["manual"] and db.get().scalar("PRAGMA quick_check") == "ok"
+    assert run(client, "POST", "/api/database/backups")["status"] == "done"
+
+
 def test_a_waiting_sign_in_ends(world, client):  # noqa: F811
     setup_library(world, client)
     run(client, "POST", "/api/database/backups")
