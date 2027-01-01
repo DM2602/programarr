@@ -94,6 +94,8 @@ DEFAULTS: dict[str, Any] = {
     "sonarr_url": "",
     "sonarr_external_url": "",
     "sonarr_key": "",
+    "arr_min_free_gb": 200,  # flows add nothing to a root folder with less free space, 0 = no minimum
+    "arr_daily_limit": 40,  # new titles a day from all flows together, 0 = no limit
     # Tautulli and Tracearr (what was watched, list sources)
     "tautulli_enabled": None,
     "tautulli_url": "",
@@ -138,6 +140,8 @@ DEFAULTS: dict[str, Any] = {
     "franchise_libraries": {},  # library key -> when Programarr first listed its franchises
     "last_schedule_check": 0,  # collections' dates and weekdays
     "overlay_day": "",  # the day the status bands were last brought up to date
+    "arr_added": {},  # how many titles flows added to Radarr and Sonarr on a day: {"day", "count"}
+    "arr_no_room": [],  # root folders Discord heard of: too little free space for new titles
 }
 
 SECRETS = {
@@ -157,7 +161,7 @@ SECRETS = {
 
 INTERNAL = {"naming_detected", "mediux_follows", "mediux_account", "last_sync", "last_set_check", "last_folder_check", "tpdb_cookies",
             "discord_avatar_for", "franchise_libraries", "awards_url", "imdb_api", "imdb_hashes", "letterboxd_base",
-            "last_schedule_check", "overlay_day"}
+            "last_schedule_check", "overlay_day", "arr_added", "arr_no_room"}
 
 FIXED_URLS = frozenset({
     "mediux_api", "mediux_site", "tpdb_base", "tmdb_api", "tmdb_image",

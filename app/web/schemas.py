@@ -622,6 +622,8 @@ class SettingsValues(Model):
     sonarr_url: str
     sonarr_external_url: str
     sonarr_key: bool
+    arr_min_free_gb: int
+    arr_daily_limit: int
     tautulli_enabled: bool
     tautulli_url: str
     tautulli_key: bool

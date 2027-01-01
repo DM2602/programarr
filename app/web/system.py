@@ -171,7 +171,7 @@ RANGES: dict[str, tuple[float, float]] = {
     "archive_keep": (0, 1000), "tpdb_pages": (1, 20), "ratings_days": (1, 365), "runs_keep_days": (1, 3650),
     "queue_days": (0, 3650), "poll_minutes": (1, 1440), "folder_check_hours": (0, 720),
     "set_check_hours": (0, 720), "wait_max_days": (0, 3650), "tpdb_delay": (0, 60), "flixpatrol_delay": (0, 60),
-    "letterboxd_delay": (0, 60),
+    "letterboxd_delay": (0, 60), "arr_min_free_gb": (0, 100_000), "arr_daily_limit": (0, 10_000),
 }
 
 

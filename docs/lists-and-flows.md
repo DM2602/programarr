@@ -246,6 +246,14 @@ answer for movies whose languages matter, they go to no branch at all, and the r
 
 - Each output has its own quality profile, root folder, tags, and limit per run. Titles that are already there
   keep their settings and tags.
+- Two more limits hold for all flows together. You find them under **Settings › Services**, and 0 turns one off:
+  - **Minimum free space** (200 GB): a flow adds nothing to a root folder with less. Radarr and Sonarr report the
+    space. If they do not know it, the flow adds nothing either. Space that running downloads still need is not
+    taken into account.
+  - **Max new titles per day** (40): movies and shows count together, from midnight in the time zone of the container.
+    Titles over the limit wait for the next run on another day. What you add in Radarr or Sonarr yourself does not count.
+
+  The run ends with a warning when a limit holds titles back. Discord gets one message when a root folder is too full.
 - Sonarr needs a TVDB ID. Programarr gets it from TMDB, the list, MDBList, or Sonarr's own search.
 - If the service is unreachable, Programarr tries again after one minute, and once more after another two. Then
   the flow ends with an error. What the flow did before is not repeated. Other flows and previews wait until it

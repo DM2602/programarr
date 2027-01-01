@@ -287,6 +287,10 @@ export function ServicesSection({ view }: { view: View }) {
     <SettingsForm form={form}>
       <ArrSettings form={form} service="radarr" label="Radarr" port={7878} />
       <ArrSettings form={form} service="sonarr" label="Sonarr" port={8989} />
+      <SettingsSection title="New titles from flows">
+        <NumberField form={form} name="arr_min_free_gb" label="Minimum free space" hint="GB in the root folder, 0 = no minimum" min={0} max={100000} />
+        <NumberField form={form} name="arr_daily_limit" label="Max new titles per day" hint="All flows together, 0 = no limit" min={0} max={10000} />
+      </SettingsSection>
       <ServiceSection form={form} service="tautulli" title="Tautulli">
         <TextField form={form} name="tautulli_url" label="Address" hint="How this container reaches it, with port" placeholder="http://192.168.1.10:8181" type="url" />
         <SecretField form={form} name="tautulli_key" urlKey="tautulli_url" label="API key" hint="Tautulli › Settings › Web Interface" />

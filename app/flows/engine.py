@@ -11,6 +11,7 @@ from dataclasses import dataclass, field, replace
 
 from .. import arr, db, jobs, notify, plex_values, plex_versions, services
 from ..arr import library as arr_library
+from ..arr import limits as arr_limits
 from ..collections import grouped as grouped_collections
 from ..collections import store as collection_store
 from ..collections import sync as collection_sync
@@ -707,6 +708,7 @@ async def _execute(run_id: int, flow_id: int, checked: graphs.Checked, infos: di
     waiting: list[tuple[str, list[Title]]] = []  # collection outputs, after Radarr and Sonarr
     waiting_grouped: list[tuple[str, list[Title]]] = []  # grouped collection outputs, after Radarr and Sonarr
     arr_titles: dict[int, str] = {}  # titles a Radarr or Sonarr output (would have) added in this run
+    day = arr_limits.Day(dry)
     listings: dict[str, Listing] = {}  # by library, for the filters on a Plex library
     arr_catalogs: dict[str, list[dict]] = {}
     arr_tags: dict[str, dict[str, int]] = {}
@@ -798,7 +800,7 @@ async def _execute(run_id: int, flow_id: int, checked: graphs.Checked, infos: di
             continue
         assert isinstance(node_type, ArrOutput)
         titles = list(incoming.values())
-        result = await outputs.send(node_type, config, titles, dry)
+        result = await outputs.send(node_type, config, titles, dry, day)
         info["summary"], info["facts"] = node_type.summary(config), node_type.facts(config)  # profile name as read now
         for media_id, verdict in result.verdicts.items():
             trace[(media_id, node_id)] = (verdict.port, verdict.detail)

@@ -1041,6 +1041,26 @@ def run_browser(world, keep: bool, shots: Path | None) -> int:
         settings.set("letterboxd_delay", 0)
         steps.ok("Tautulli and Tracearr connected, delay between Letterboxd's pages saved", page)
 
+        # 39b
+        goto(page, "/settings/services")
+        assert (page.input_value("input[name=arr_min_free_gb]"), page.input_value("input[name=arr_daily_limit]")) == ("200", "40")
+        page.fill("input[name=arr_min_free_gb]", "5000")
+        page.click("[data-action=save]")
+        page.wait_for_selector("[data-result=save][data-ok=true]")
+        in_radarr = len(world.radarr.titles)
+        goto(page, f"/flows/{top10['id']}")
+        page.click("[data-action=run]")
+        page.wait_for_url(re.compile(r".*/flows/runs/\d+$"))
+        page.wait_for_selector(".run-notes")
+        full = "3725 GB free in /data/movies, minimum 5000 GB"
+        assert f"Radarr: nothing added, {full}" in page.inner_text(".run-notes")
+        radarr_card = page.locator(".output-card").filter(has=page.locator("[data-output=radarr1]"))
+        radarr_card.locator("[data-outcome=skipped]").click()
+        page.wait_for_selector(f"text={full} >> nth=1")
+        assert len(world.radarr.titles) == in_radarr
+        settings.set("arr_min_free_gb", 200)
+        steps.ok("Settings › Services: no new titles below the minimum of free space", page)
+
         # 40
         def preview(source: str) -> list[str]:
             """Starts the preview; the titles it read, in order."""

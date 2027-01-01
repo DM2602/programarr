@@ -6079,6 +6079,10 @@ export interface components {
             sonarr_external_url: string;
             /** Sonarr Key */
             sonarr_key: boolean;
+            /** Arr Min Free Gb */
+            arr_min_free_gb: number;
+            /** Arr Daily Limit */
+            arr_daily_limit: number;
             /** Tautulli Enabled */
             tautulli_enabled: boolean;
             /** Tautulli Url */
