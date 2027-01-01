@@ -179,6 +179,29 @@ async def test_append_takes_nothing_out_and_asks_nothing(world_, output, setting
     assert result["outcome"] == "ok" and titles(world_) == list(range(1, 11)) and not store.held_runs()
 
 
+async def test_a_move_to_another_library_asks_as_well(world_):
+    """It deletes the collection where it is now, so the new one counts against the titles of that."""
+    world_.plex.add_movie_library("3", "Filme 4K", "movies4k")
+    for number in (1, 2):
+        world_.plex.add_movie(f"Movie {number}", 2020, str(number), section="3")
+    await world_.enable_libraries()
+    await library.sync()
+    trending(world_, *range(1, 11))
+    flow_id = live("collection")
+    await engine.run(flow_id)
+    graph = store.get(flow_id)["graph"]
+    graph["nodes"][1]["config"]["library"] = "3"
+    store.update(flow_id, graph=graph)
+    for chart in ((), range(1, 11)):  # the source answers with nothing, or the library has only two of them
+        trending(world_, *chart)
+        held = await engine.run(flow_id)
+        assert notes(held) == [f"Trending: not moved to Filme 4K, {len(chart) and 2} titles instead of 10"]
+        assert world_.plex.find_collection("Trending")["section"] == "1" and collection(world_) == list(range(1, 11))
+    agreed = await engine.run(flow_id, released=store.release(flow_id, held["run"]))
+    assert agreed["outcome"] == "ok" and world_.plex.find_collection("Trending")["section"] == "3"
+    assert collection(world_) == [1, 2] and len(world_.plex.collections) == 1
+
+
 async def test_a_show_in_a_playlist_is_one_title(world_):
     """One of three titles leaves, although it brings along most of the entries."""
     world_.plex.add_show("Lupin", 2021, "96677", "383365", seasons=[1, 2, 3])
