@@ -73,10 +73,10 @@ async def _entries(plex: Plex, key: str, playlist: dict | None = None) -> list[d
         if kind not in ("movie", "episode", "clip") or not row.get("title"):
             raise PlexError("Unrecognized item in the Plex playlist")
         title = str(row["title"])
-        if kind == "episode" and row.get("grandparentTitle"):
-            title = f"{row['grandparentTitle']} – {title}"
+        show = str(row.get("grandparentTitle") or "") if kind == "episode" else ""
+        show_key = str(row.get("grandparentRatingKey") or show) if kind == "episode" else ""
         entries.append({"key": _id(row.get("ratingKey")), "entry": _id(row.get("playlistItemID")), "kind": kind,
-                        "title": title, "show": str(row.get("grandparentTitle") or "") if kind == "episode" else ""})
+                        "title": f"{show} – {title}" if show else title, "show": show, "show_key": show_key})
     return entries
 
 
@@ -84,9 +84,9 @@ def _keys(items: list[dict]) -> list[str]:
     return [item["key"] for item in items]
 
 
-def _titles(entries: list[dict]) -> list[str]:
-    """The movies and shows behind playlist entries, each once."""
-    return list({(item["show"] or item["key"]): item["show"] or item["title"] for item in entries}.values())
+def _titles(entries: list[dict]) -> dict[str, str]:
+    """The movies and shows behind playlist entries, each once: key in Plex -> name. Two of them can share a name."""
+    return {item["show_key"] or item["key"]: item["show"] or item["title"] for item in entries}
 
 
 @dataclass
@@ -302,7 +302,8 @@ async def send(flow_id: int, node_id: str, config: dict, titles: list[Title], dr
                 key, after = f"playlist:{node_id}", len({item["media_id"] for item in media.items})
                 if holds.too_few(key, len(held), after, released):
                     stay = _titles([item for item in current if item["key"] in wanted])
-                    result.held = holds.hold(key, name, len(held), after, [title for title in held if title not in stay])
+                    result.held = holds.hold(key, name, len(held), after,
+                                             [title for title_key, title in held.items() if title_key not in stay])
                     return result.freeze(titles, f"Nothing removed, {result.held.reason}")
             if not target and not plan.desired:
                 return result

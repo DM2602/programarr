@@ -204,6 +204,32 @@ async def test_a_show_in_a_playlist_is_one_title(world_):
     assert (await engine.run(flow_id))["outcome"] == "ok" and playlist(world_) == [1, 2]
 
 
+async def test_titles_with_the_same_name_count_one_by_one(world_):
+    """Two shows called Ghosts and two movies called Movie 1: three of four leave."""
+    for number, year in ((88236, 2019), (125988, 2021)):
+        world_.plex.add_show("Ghosts", year, str(number), seasons=[1])
+        world_.tmdb.add_title("tv", number, "Ghosts", f"{year}-01-01")
+    world_.plex.add_movie("Movie 1", 1984, "1984")
+    world_.tmdb.add_title("movie", 1984, "Movie 1", "1984-01-01")
+    await library.sync()
+    flow_id = live("playlist", library_keys=["1", "2"], show_mode="all")
+    graph = store.get(flow_id)["graph"]
+    graph["nodes"][0].update(type="plex_watchlist", config={})
+    store.update(flow_id, graph=graph)
+    world_.watchlist.titles.clear()
+    world_.watchlist.add("show", "Ghosts", 2019, "tmdb://88236")
+    world_.watchlist.add("show", "Ghosts", 2021, "tmdb://125988")
+    world_.watchlist.add("movie", "Movie 1", 1984, "tmdb://1984")
+    world_.watchlist.add("movie", "Movie 1", 2020, "tmdb://1")
+    await engine.run(flow_id)
+    key, = world_.plex.playlists.rows
+    before = world_.plex.playlists.keys(key)
+    del world_.watchlist.titles[:3]
+    held, = store.run_detail((await engine.run(flow_id))["run"])["held"]
+    assert (held["before"], held["after"]) == (4, 1) and world_.plex.playlists.keys(key) == before
+    assert sorted(held["leaving"]) == ["Ghosts", "Ghosts", "Movie 1"]
+
+
 async def test_a_list_of_the_user_survives_the_first_run(world_):
     """An existing list chosen as target holds titles nobody put there through the flow."""
     world_.mdblist.static[30] = {"id": 30, "name": "Mine", "dynamic": False, "private": True}
