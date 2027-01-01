@@ -61,9 +61,11 @@ async def handle_new_item(item_key: str) -> str:
         return "bound"
     # A title Plex added again (deleted and downloaded anew) gets its posters back from the backup.
     restored = await backup.restore(item_key)
-    if restored:
+    # Posters of a set that are in the folder already: the title is new only to the database (its backup was older).
+    in_folder = database.scalar("SELECT 1 FROM slots WHERE item_key=? AND file IS NOT NULL AND mode='set'", (item_key,))
+    if restored or in_folder:
         try:
-            await detect.relink(item_key)
+            restored = await detect.relink(item_key) or restored
         except SourceError:
             pass
     linked = await franchise_sets.new_movie(item)

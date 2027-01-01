@@ -90,13 +90,15 @@ async def _stamp_match(item: dict) -> tuple[PosterSet, dict[str, ImageRef], int]
     return (poster_set, matched, len(stamped["slots"])) if matched else None
 
 
-async def relink(item_key: str) -> bool:
-    """Files that carry a set's stamp (restored from the backup) link the title to that set again."""
+async def relink(item_key: str, replace: bool = False) -> bool:
+    """Files that carry a set's stamp (restored from the backup) link the title to that set again. A link the title has
+    stays, unless the files are known to be newer (replace)."""
     item = db.get().one("SELECT * FROM items WHERE key=?", (item_key,))
-    if not item or binding.get(item_key):
+    bound = binding.get(item_key)
+    if not item or bound and not replace:
         return False
     match = await _stamp_match(item)
-    if not match:
+    if not match or bound and (bound["source"], bound["set_key"]) == (match[0].source, match[0].set_key):
         return False
     binding.bind_existing(item_key, match[0], match[1], origin="backup")
     return True
