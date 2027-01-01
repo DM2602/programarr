@@ -230,6 +230,29 @@ async def test_titles_with_the_same_name_count_one_by_one(world_):
     assert sorted(held["leaving"]) == ["Ghosts", "Ghosts", "Movie 1"]
 
 
+async def test_two_copies_of_a_show_are_one_title(world_):
+    """The second copy fills the gaps of the first. When the movie leaves, one of two titles stays."""
+    for folder, seasons in (("Lupin", [1]), ("Lupin 4K", [1, 2])):
+        world_.plex.add_show("Lupin", 2021, "96677", "383365", seasons=seasons, folder=folder)
+    await library.sync()
+    flow_id = live("playlist", library_keys=["1", "2"], show_mode="all")
+    graph = store.get(flow_id)["graph"]
+    graph["nodes"][0].update(type="plex_watchlist", config={})
+    store.update(flow_id, graph=graph)
+    world_.watchlist.titles.clear()
+    world_.watchlist.add("movie", "Movie 1", 2020, "tmdb://1")
+    world_.watchlist.add("show", "Lupin", 2021, "tmdb://96677")
+    await engine.run(flow_id)
+    key, = world_.plex.playlists.rows
+    shows = {world_.plex.episodes[entry]["show"] for entry in world_.plex.playlists.keys(key)[1:]}
+    assert len(shows) == 2
+    del world_.watchlist.titles[0]
+    assert (await engine.run(flow_id))["outcome"] == "ok" and len(world_.plex.playlists.keys(key)) == 4
+    world_.watchlist.titles.clear()
+    held, = store.run_detail((await engine.run(flow_id))["run"])["held"]
+    assert (held["before"], held["after"], held["leaving"]) == (1, 0, ["Lupin"])
+
+
 async def test_a_list_of_the_user_survives_the_first_run(world_):
     """An existing list chosen as target holds titles nobody put there through the flow."""
     world_.mdblist.static[30] = {"id": 30, "name": "Mine", "dynamic": False, "private": True}

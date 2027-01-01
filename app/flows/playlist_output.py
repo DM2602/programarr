@@ -85,8 +85,12 @@ def _keys(items: list[dict]) -> list[str]:
 
 
 def _titles(entries: list[dict]) -> dict[str, str]:
-    """The movies and shows behind playlist entries, each once: key in Plex -> name. Two of them can share a name."""
-    return {item["show_key"] or item["key"]: item["show"] or item["title"] for item in entries}
+    """The movies and shows behind playlist entries, each once, with their names. Two shows can share a name, and two
+    copies of one show can share its episodes: the TMDB ID tells, or the key in Plex where the library has none."""
+    names = {item["show_key"] or item["key"]: item["show"] or item["title"] for item in entries}
+    rows = db.get().query_in("SELECT key, type, tmdb_id FROM items WHERE tmdb_id IS NOT NULL AND key IN ({marks})", names)
+    known = {row["key"]: f"{row['type']}:{row['tmdb_id']}" for row in rows}
+    return {known.get(key, key): name for key, name in names.items()}
 
 
 @dataclass
