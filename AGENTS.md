@@ -186,6 +186,9 @@ These are settled. They can look like gaps or bugs, so do not "fix" them on the 
 - MediUX is read through its public API at `api.mediux.io`. The old endpoints are gone.
 - **Continue Watching** stays at the top of Home. Rotation changes only the order of rows.
 - Sonarr 4 is required.
+- When the database cannot be used (from a newer version, an update that failed, damaged), the app starts without one
+  and offers only the sign-in and the backups (`db.problem`). `/health` still answers 200, so that a proxy leads there.
+- Each update of the tables makes its own backup before, and there is no update without it. The last five are kept.
 - The database is backed up every night, and the last seven of these backups are kept. Poster files can be newer than a
   restored database. Every file Programarr writes carries the time in its stamp (`t`, for overlays `d`), so that the
   folder scan recognises it instead of taking it for a file from someone else.

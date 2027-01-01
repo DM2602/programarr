@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import json
-import shutil
 import sqlite3
 import threading
 import time
@@ -523,24 +522,32 @@ CREATE TABLE playlist_outputs (
 """
 
 
+class Unusable(RuntimeError):
+    """The database does not fit this version of the app. The message is for the user."""
+
+
 class Database:
     def __init__(self, path: Path):
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.lock = threading.RLock()
         self.conn = sqlite3.connect(str(self.path), check_same_thread=False, isolation_level=None)
-        self.conn.row_factory = sqlite3.Row
-        self.conn.execute("PRAGMA journal_mode=WAL")
-        self.conn.execute("PRAGMA foreign_keys=ON")
-        self.conn.execute("PRAGMA busy_timeout=5000")
-        self._private()
-        self._migrate()
+        try:
+            self.conn.row_factory = sqlite3.Row
+            self.conn.execute("PRAGMA journal_mode=WAL")
+            self.conn.execute("PRAGMA foreign_keys=ON")
+            self.conn.execute("PRAGMA busy_timeout=5000")
+            self._private()
+            self._migrate()
+        except BaseException:
+            self.conn.close()
+            raise
 
     def _private(self) -> None:
         """The database holds the keys of Plex, Radarr, Sonarr and the sources: for its owner only,
         whatever UMASK the media files need (SQLite gives -wal and -shm the same rights)."""
         for path in (self.path, self.path.with_name(self.path.name + "-wal"),
-                     self.path.with_name(self.path.name + "-shm"), *self.path.parent.glob("programarr-pre-v*.db")):
+                     self.path.with_name(self.path.name + "-shm")):
             try:
                 if path.exists():
                     path.chmod(0o600)
@@ -549,20 +556,14 @@ class Database:
 
     # -- schema ---------------------------------------------------------
     def _migrate(self) -> None:
+        """Brings the tables up to this version, all at once or not at all. At the start of the app, db_backup keeps a
+        copy before."""
         current = self.conn.execute("PRAGMA user_version").fetchone()[0]
         if current == SCHEMA_VERSION:
             return
         if current > SCHEMA_VERSION:
-            raise RuntimeError(
-                f"The database comes from a newer Programarr version (schema {current}). "
-                "Please use that version."
-            )
-        if current > 0 and self.path.exists():
-            backup = self.path.with_name(f"programarr-pre-v{current}.db")
-            if not backup.exists():
-                self.conn.execute("PRAGMA wal_checkpoint(FULL)")
-                shutil.copy2(self.path, backup)
-                self._private()
+            raise Unusable("The database comes from a newer version of Programarr "
+                           f"(schema {current}, this version knows {SCHEMA_VERSION}).")
         with self.lock:
             script = ""
             if current < 1:
@@ -617,6 +618,8 @@ class Database:
                 self.conn.execute("PRAGMA foreign_keys=OFF")
             try:
                 self.conn.executescript(f"BEGIN;\n{script}\nPRAGMA user_version={SCHEMA_VERSION};\nCOMMIT;")
+            except sqlite3.Error as exc:
+                raise Unusable(f"The database could not be updated from schema {current} to {SCHEMA_VERSION}: {exc}.") from exc
             finally:
                 if toggle_fk:
                     self.conn.execute("PRAGMA foreign_keys=ON")
@@ -703,14 +706,22 @@ class Database:
 
 
 _db: Database | None = None
+problem: str | None = None  # why the app runs without a database, until a backup is restored
 
 
 def init(path: Path) -> Database:
     global _db
-    if _db is not None:
-        _db.close()
+    close()
     _db = Database(path)
     return _db
+
+
+def close() -> None:
+    """The one in use, if there is one."""
+    global _db
+    if _db is not None:
+        _db.close()
+    _db = None
 
 
 def get() -> Database:

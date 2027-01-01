@@ -2832,6 +2832,8 @@ export interface components {
             password_missing: boolean;
             /** Signed In */
             signed_in: boolean;
+            /** Recovery */
+            recovery: boolean;
             /** Version */
             version: string;
         };
@@ -3310,7 +3312,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "nightly" | "manual" | "before-restore";
+            kind: "nightly" | "manual" | "before-restore" | "before-update";
             /** Made At */
             made_at: number;
             /** Bytes */
@@ -3329,7 +3331,9 @@ export interface components {
                 [key: string]: number;
             };
             /** Next */
-            next: number;
+            next: number | null;
+            /** Problem */
+            problem: string | null;
         };
         /** DatabaseRestore */
         DatabaseRestore: {

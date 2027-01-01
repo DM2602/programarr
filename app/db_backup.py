@@ -1,4 +1,4 @@
-"""Backups of the database: one every night, and going back to one of them.
+"""Backups of the database: one every night, one before each update of its tables, and going back to one of them.
 
 They lie in /data/database-backups and hold what Programarr keeps in its database: settings and keys, linked sets,
 corrections, exclusions, flows and collections. Poster files are not part of it.
@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import filecmp
 import logging
 import os
 import re
@@ -30,14 +31,14 @@ from .util import event
 
 log = logging.getLogger("programarr.database")
 
-NIGHTLY, MANUAL, BEFORE_RESTORE = "nightly", "manual", "before-restore"
-KEEP = {NIGHTLY: 7, MANUAL: 3, BEFORE_RESTORE: 3}
+NIGHTLY, MANUAL, BEFORE_RESTORE, BEFORE_UPDATE = "nightly", "manual", "before-restore", "before-update"
+KEEP = {NIGHTLY: 7, MANUAL: 3, BEFORE_RESTORE: 3, BEFORE_UPDATE: 5}
 HOUR = 3  # the nightly backup is due from this hour on, in the container's time
 RETRY_SECONDS = 3600  # after one that failed
 WAIT_SECONDS = 30  # for the requests under way, before the database is swapped
 JOB = "database_backup"
 STAMP = "%Y-%m-%d-%H%M%S"
-NAME = re.compile(rf"programarr-(\d{{4}}-\d{{2}}-\d{{2}}-\d{{6}})-({NIGHTLY}|{MANUAL}|{BEFORE_RESTORE})\.db")
+NAME = re.compile(rf"programarr-(\d{{4}}-\d{{2}}-\d{{2}}-\d{{6}})-({'|'.join(KEEP)})\.db")
 # These stay as they are now: MediUX takes each refresh token only once, Radarr, Sonarr and Plex know today's webhook
 # address, and tonight's backup is there.
 CURRENT = ("mediux_account", "hook_token", "last_database_backup")
@@ -72,6 +73,10 @@ class Backup:
 
 def root() -> Path:
     return config.DATA_DIR / "database-backups"
+
+
+def _live() -> Path:
+    return config.DATA_DIR / "programarr.db"
 
 
 def reset() -> None:
@@ -119,6 +124,25 @@ def _copy(source: Path, target: Path) -> None:
         os.replace(draft, target)
     finally:
         _discard(draft)
+
+
+def _log_of(live: Path) -> Path | None:
+    """What SQLite has not written back into the database: it was cut off, is damaged, or another program uses it."""
+    wal = _beside(live, "-wal")
+    return wal if wal.exists() and wal.stat().st_size else None
+
+
+def _keep(live: Path, kind: str) -> Path:
+    """The database as it is, while nobody works in it: also a damaged one, or one from a newer version."""
+    kept = _new_path(kind)
+    try:
+        if wal := _log_of(live):
+            _copy(wal, _beside(kept, "-wal"))
+        _copy(live, kept)
+    except OSError:
+        _discard(kept)
+        raise
+    return kept
 
 
 def _new_path(kind: str) -> Path:
@@ -201,10 +225,43 @@ def _prune(kind: str) -> None:
         _discard(path)
 
 
+def before_update() -> None:
+    """Keeps the database before a new version changes its tables: the only way back from that. Without this backup
+    there is no update. One that failed can be tried many times, so a database that did not change is kept once."""
+    _adopt()
+    live = _live()
+    if not live.exists():
+        return
+    with contextlib.suppress(sqlite3.Error), contextlib.closing(sqlite3.connect(live)) as conn:
+        conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchall()  # the last start may have been cut off, its update too
+    schema = _schema(live)
+    if not schema or schema >= db.SCHEMA_VERSION:
+        return
+    try:
+        newest = next((path for _, _, path in _files(BEFORE_UPDATE)), None)
+        if newest is None or _log_of(live) or not filecmp.cmp(live, newest, shallow=False):
+            _keep(live, BEFORE_UPDATE)
+            _prune(BEFORE_UPDATE)
+    except OSError as exc:
+        raise db.Unusable(f"The database needs an update, and no backup could be made before: {_reason(exc)}.") from exc
+
+
+def _adopt() -> None:
+    """Up to 0.1.5 these backups lay beside the database, one per version, as programarr-pre-v21.db."""
+    for path in config.DATA_DIR.glob("programarr-pre-v*.db"):
+        with contextlib.suppress(OSError):
+            root().mkdir(parents=True, exist_ok=True, mode=0o700)
+            made = datetime.fromtimestamp(path.stat().st_mtime)
+            while (target := root() / f"programarr-{made:{STAMP}}-{BEFORE_UPDATE}.db").exists():
+                made += timedelta(seconds=1)
+            _copy(path, target)
+            path.unlink()
+
+
 async def create(kind: str = MANUAL) -> Path:
     """Backs up the database as it is now. Raises BackupError, and then no older backup is gone."""
     async with _lock:
-        return await _in_thread(_make, db.get().path, kind)
+        return await _in_thread(_make, _live(), kind)
 
 
 async def run(kind: str = MANUAL) -> dict:
@@ -262,18 +319,28 @@ def _prepare(source: Path, draft: Path) -> None:
         raise BackupError(f"This backup cannot be used: {_reason(exc)}") from exc
 
 
+def _stays() -> dict:
+    """The settings that stay as they are now, as far as the database can be read."""
+    if not db.problem:
+        return {key: settings.get(key) for key in CURRENT}
+    with contextlib.suppress(sqlite3.Error), \
+            contextlib.closing(sqlite3.connect(f"{_live().as_uri()}?mode=ro", uri=True)) as conn:
+        marks = ",".join("?" for _ in CURRENT)
+        found = {key: db.loads(value) for key, value in
+                 conn.execute(f"SELECT key, value FROM settings WHERE key IN ({marks})", CURRENT)}
+        return {key: value for key, value in found.items() if isinstance(value, type(settings.DEFAULTS[key]))}
+    return {}
+
+
 def _swap(draft: Path, live: Path) -> Path:
     """Closes the database and puts the prepared one in its place. Returns where the one from before is kept."""
-    database = db.get()
-    with contextlib.suppress(sqlite3.Error):  # damaged, which may be why the user goes back
-        database.conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchall()
-    database.close()
-    kept = _new_path(BEFORE_RESTORE)
+    if not db.problem:
+        with contextlib.suppress(sqlite3.Error):  # damaged, which may be why the user goes back
+            db.get().conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchall()
+    db.close()
+    kept = _keep(live, BEFORE_RESTORE)
     wal = _beside(live, "-wal")
     try:
-        if wal.exists() and wal.stat().st_size:  # not written back: damaged, or in use by another program
-            _copy(wal, _beside(kept, "-wal"))
-        _copy(live, kept)
         for suffix in ("-wal", "-shm"):  # beside the new file SQLite would take the old log for its own
             _beside(live, suffix).unlink(missing_ok=True)
         os.replace(draft, live)
@@ -287,7 +354,7 @@ def _swap(draft: Path, live: Path) -> Path:
 
 def _swap_back(kept: Path, draft: Path, live: Path) -> None:
     """The database from before takes its place again."""
-    db.get().close()
+    db.close()
     _copy(kept, draft)
     for suffix in ("-wal", "-shm"):
         _beside(live, suffix).unlink(missing_ok=True)
@@ -302,11 +369,19 @@ async def _replace(draft: Path, live: Path) -> tuple[Path, dict]:
     kept, and what stays as it was in it."""
     await lifecycle.stop()
     # No await until the app works again: nothing may ask for the database in between.
-    current = {key: settings.get(key) for key in CURRENT}
+    problem, current = db.problem, _stays()
+
+    def as_before() -> None:
+        if problem:  # the app goes on without a database
+            db.close()
+            db.problem = problem
+        else:
+            lifecycle.start()
+
     try:
         kept = _swap(draft, live)
     except OSError as exc:
-        lifecycle.start()
+        as_before()
         raise BackupError(f"Nothing restored: {_reason(exc)}") from exc
     try:
         lifecycle.start()
@@ -314,13 +389,13 @@ async def _replace(draft: Path, live: Path) -> tuple[Path, dict]:
         log.exception("The restored database does not work")
         await lifecycle.stop()
         _swap_back(kept, draft, live)
-        lifecycle.start()
+        as_before()
         raise BackupError(f"Nothing restored: {_reason(exc)}") from exc
     return kept, current
 
 
 async def _restore(backup: Backup) -> None:
-    live = db.get().path
+    live = _live()
     draft = live.with_name(f".{live.name}.restore")
     async with _lock:
         try:

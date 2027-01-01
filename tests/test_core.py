@@ -340,11 +340,11 @@ def test_scheduler_due(world):
     assert jobs.due(now) == []
 
 
-def test_fresh_database_and_backup_before_upgrade(tmp_path, monkeypatch):
+def test_fresh_database_and_upgrades(tmp_path, monkeypatch):
     database = db.Database(tmp_path / "programarr.db")
     assert database.scalar("PRAGMA user_version") == db.SCHEMA_VERSION == 22
     database.close()
-    # A file from version 1: copied before the migration, data kept, the list and flow tables added.
+    # A file from version 1: data kept, the list and flow tables added.
     path = tmp_path / "old.db"
     conn = sqlite3.connect(path)
     conn.executescript(db.SCHEMA_V1 + "\nPRAGMA user_version=1;")
@@ -354,7 +354,6 @@ def test_fresh_database_and_backup_before_upgrade(tmp_path, monkeypatch):
     database = db.Database(path)
     assert database.scalar("PRAGMA user_version") == db.SCHEMA_VERSION
     assert database.one("SELECT title, show_status FROM items WHERE key='1'") == {"title": "Old", "show_status": "ended"}
-    assert (tmp_path / "programarr-pre-v1.db").exists()
     tables = {row["name"] for row in database.query("SELECT name FROM sqlite_master WHERE type='table'")}
     assert {"media_cache", "parser_runs", "parser_entries", "parser_overrides", "exclusions",
             "flows", "flow_runs", "flow_trace", "arr_exclusions", "collections", "collection_items",
@@ -370,7 +369,6 @@ def test_fresh_database_and_backup_before_upgrade(tmp_path, monkeypatch):
     database = db.Database(path)
     assert database.scalar("PRAGMA user_version") == db.SCHEMA_VERSION
     assert database.scalar("SELECT COUNT(*) FROM parser_runs") == 1
-    assert (tmp_path / "programarr-pre-v2.db").exists()
     database.close()
     # A file from version 5 (collections in use): only the franchise table comes in.
     path = tmp_path / "v5.db"
@@ -384,7 +382,6 @@ def test_fresh_database_and_backup_before_upgrade(tmp_path, monkeypatch):
     assert database.scalar("PRAGMA user_version") == db.SCHEMA_VERSION
     assert database.scalar("SELECT name_template FROM collections") == "Trending"
     assert database.scalar("SELECT COUNT(*) FROM franchises") == 0
-    assert (tmp_path / "programarr-pre-v5.db").exists()
     database.close()
     # A file from version 6 (franchise posters in use): the rows stay and may be set by automation.
     path = tmp_path / "v6.db"
@@ -411,7 +408,6 @@ def test_fresh_database_and_backup_before_upgrade(tmp_path, monkeypatch):
     assert database.one("SELECT show_home, active, active_dates, active_days, sort_title FROM collections") == {
         "show_home": 1, "active": 1, "active_dates": None, "active_days": None, "sort_title": None}
     assert database.scalar("SELECT COUNT(*) FROM hub_order") == 0
-    assert (tmp_path / "programarr-pre-v7.db").exists()
     database.close()
     # A file from version 8 (Home screen in use): no overlays yet, ratings and video asked for again.
     path = tmp_path / "v8.db"
@@ -428,7 +424,6 @@ def test_fresh_database_and_backup_before_upgrade(tmp_path, monkeypatch):
     assert database.one("SELECT video, video_at, episodes FROM items") == {"video": None, "video_at": None,
                                                                           "episodes": None}
     assert database.scalar("SELECT COUNT(*) FROM overlay_libraries") == 0
-    assert (tmp_path / "programarr-pre-v8.db").exists()
     database.close()
     # A file from version 9 (overlays in use): the options stay, dates from Radarr and Sonarr come later.
     path = tmp_path / "v9.db"
@@ -443,7 +438,6 @@ def test_fresh_database_and_backup_before_upgrade(tmp_path, monkeypatch):
     assert database.scalar("PRAGMA user_version") == db.SCHEMA_VERSION
     assert database.scalar("SELECT mode FROM overlay_libraries") == "live"
     assert database.one("SELECT video, dates, dates_at FROM items") == {"video": "4k", "dates": None, "dates_at": None}
-    assert (tmp_path / "programarr-pre-v9.db").exists()
     database.close()
     # A file from version 10: titles and seasons found before wait for no automation.
     path = tmp_path / "v10.db"
@@ -460,7 +454,6 @@ def test_fresh_database_and_backup_before_upgrade(tmp_path, monkeypatch):
     assert database.scalar("SELECT auto_pending FROM items") == 0 and database.scalar("SELECT auto_pending FROM seasons") == 0
     assert database.one("SELECT membership_library, mirror_complete, push_pending FROM collections") == {
         "membership_library": "1", "mirror_complete": 0, "push_pending": 1}
-    assert (tmp_path / "programarr-pre-v10.db").exists()
     database.close()
     # A file from version 12: MediUX' token and its old addresses go, an address set by hand stays.
     path = tmp_path / "v12.db"
@@ -494,7 +487,6 @@ def test_fresh_database_and_backup_before_upgrade(tmp_path, monkeypatch):
     database = db.init(path)
     settings.reset_cache()
     assert database.scalar("PRAGMA user_version") == db.SCHEMA_VERSION == 22
-    assert (tmp_path / "programarr-pre-v15.db").exists()
     for key in settings.FIXED_URLS:
         assert settings.get(key) == settings.DEFAULTS[key]
     assert mediux._api() == "https://api.mediux.io"
@@ -515,7 +507,6 @@ def test_fresh_database_and_backup_before_upgrade(tmp_path, monkeypatch):
     conn.close()
     database = db.Database(path)
     assert database.scalar("PRAGMA user_version") == db.SCHEMA_VERSION
-    assert (tmp_path / "programarr-pre-v16.db").exists()
     row = database.one("SELECT id, title, plex_key, group_dimension, group_id, pending_create FROM collections WHERE id=5")
     assert row == {"id": 5, "title": "Top", "plex_key": "500", "group_dimension": None,
                    "group_id": None, "pending_create": None}
@@ -547,9 +538,8 @@ def test_fresh_database_and_backup_before_upgrade(tmp_path, monkeypatch):
     assert database.scalar("SELECT tmdb_id FROM franchises") == 726871
     assert database.scalar("SELECT set_key FROM bindings") == "collection:500"
     assert database.scalar("SELECT COUNT(*) FROM franchise_sets") == 0
-    assert (tmp_path / "programarr-pre-v17.db").exists()
     database.close()
-    # A file from version 18: copied before the migration, data kept, PERF-01 composite indexes added.
+    # A file from version 18: data kept, PERF-01 composite indexes added.
     path_v18 = tmp_path / "v18.db"
     conn = sqlite3.connect(path_v18)
     conn.executescript("".join(getattr(db, f"SCHEMA_V{n}") for n in range(1, 19)) + "\nPRAGMA user_version=18;")
@@ -563,11 +553,10 @@ def test_fresh_database_and_backup_before_upgrade(tmp_path, monkeypatch):
     assert database.scalar("SELECT title FROM items WHERE key='42'") == "Kept"
     assert database.scalar("SELECT action FROM history WHERE slot_id='m:42'") == "write"
     assert database.scalar("SELECT status FROM reviews WHERE item_key='42'") == "open"
-    assert (tmp_path / "programarr-pre-v18.db").exists()
     indexes = {row["name"] for row in database.query("SELECT name FROM sqlite_master WHERE type='index'")}
     assert {"history_slot_id", "reviews_item_status", "items_tmdb", "items_tvdb", "items_imdb"} <= indexes
     database.close()
-    # A file from version 19: copied before migration, existing collections kept with smart=0 defaults.
+    # A file from version 19: existing collections kept with smart=0 defaults.
     path_v19 = tmp_path / "v19.db"
     conn = sqlite3.connect(path_v19)
     conn.executescript("".join(getattr(db, f"SCHEMA_V{n}") for n in range(1, 20)) + "\nPRAGMA user_version=19;")
@@ -577,14 +566,13 @@ def test_fresh_database_and_backup_before_upgrade(tmp_path, monkeypatch):
     conn.close()
     database = db.Database(path_v19)
     assert database.scalar("PRAGMA user_version") == db.SCHEMA_VERSION == 22
-    assert (tmp_path / "programarr-pre-v19.db").exists()
     assert database.one("SELECT title, plex_key, show_home, smart, smart_rule, smart_query "
                         "FROM collections WHERE id=7") == {
         "title": "Favorites", "plex_key": "888", "show_home": 1,
         "smart": 0, "smart_rule": None, "smart_query": None,
     }
     database.close()
-    # A file from version 20: copied before migration, a saved smart collection goes on with the server account.
+    # A file from version 20: a saved smart collection goes on with the server account.
     path_v20 = tmp_path / "v20.db"
     conn = sqlite3.connect(path_v20)
     conn.executescript("".join(getattr(db, f"SCHEMA_V{n}") for n in range(1, 21)) + "\nPRAGMA user_version=20;")
@@ -594,7 +582,6 @@ def test_fresh_database_and_backup_before_upgrade(tmp_path, monkeypatch):
     conn.close()
     database = db.Database(path_v20)
     assert database.scalar("PRAGMA user_version") == db.SCHEMA_VERSION == 22
-    assert (tmp_path / "programarr-pre-v20.db").exists()
     assert database.one("SELECT title, plex_key, show_shared, smart, smart_query, play_state "
                         "FROM collections WHERE id=8") == {
         "title": "Unwatched", "plex_key": "889", "show_shared": 1, "smart": 1, "smart_query": "type=1&unwatched=1",
@@ -602,7 +589,7 @@ def test_fresh_database_and_backup_before_upgrade(tmp_path, monkeypatch):
     }
     database.close()
     monkeypatch.setattr(db, "SCHEMA_VERSION", 1)
-    with pytest.raises(RuntimeError, match="newer Programarr"):
+    with pytest.raises(db.Unusable, match="newer version of Programarr"):
         db.Database(path)
 
 

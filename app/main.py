@@ -22,6 +22,8 @@ PROTECTED = ("/api/", "/img/")
 OPEN_API = ("/api/auth/", "/api/hooks/")
 CHANGING = ("POST", "PUT", "PATCH", "DELETE")
 RESTORE = "/api/database/restore"
+# What works without a database, besides signing in: seeing the backups and restoring one.
+RECOVERY = (("GET", "/api/database/backups"), ("POST", RESTORE))
 
 NOT_BUILT = """<!doctype html><html lang="en"><meta charset="utf-8"><title>Programarr</title>
 <body style="font-family:system-ui;background:#111827;color:#e5e7eb;padding:40px">
@@ -139,7 +141,7 @@ async def lifespan(app: FastAPI):
     setup_logging()
     db_backup.reset()
     lifecycle.requests = lifecycle.Requests()
-    lifecycle.start()
+    await lifecycle.begin()
     logging.getLogger("programarr").info("Programarr %s started, data in %s", config.VERSION, config.DATA_DIR)
     if config.password_missing():
         logging.getLogger("programarr").warning("No APP_PASSWORD: the web app stays locked. %s.", auth.MISSING)
@@ -177,6 +179,11 @@ def create_app() -> FastAPI:
             response = JSONResponse({"detail": detail}, status_code=401)
             _add_security_headers(request, response)
             return response
+        if db.problem and path.startswith(PROTECTED) and not path.startswith("/api/auth/") \
+                and (request.method, path) not in RECOVERY:
+            response = JSONResponse({"detail": "Programarr has no database it can use. Restore a backup."}, status_code=503)
+            _add_security_headers(request, response)
+            return response
         response = await call_next(request)
         _add_security_headers(request, response)
         if path.startswith("/assets/"):
@@ -195,6 +202,8 @@ def create_app() -> FastAPI:
 
     @app.get("/health", include_in_schema=False)
     async def health():
+        if db.problem:  # still 200: a proxy may not lead to a container that is not healthy, and the backups wait there
+            return {"ok": False, "version": config.VERSION}
         db.get().scalar("SELECT 1")
         return {"ok": True, "version": config.VERSION}
 
