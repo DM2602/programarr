@@ -481,4 +481,4 @@ def test_dashboard_shows_the_nightly_backup(world, client):  # noqa: F811
     assert row["last"] and time.time() < row["next"] <= time.time() + DAY
     page = client.get("/api/database/backups").json()
     assert page["next"] == row["next"] and page["folder"] == str(db_backup.root()) and page["backups"][0]["kind"] == "nightly"
-    assert page["keep"] == {"nightly": 7, "manual": 3, "before-restore": 3}
+    assert page["keep"] == {"nightly": 7, "manual": 3, "before-restore": 3, "before-update": 5}
