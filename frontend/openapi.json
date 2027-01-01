@@ -18830,11 +18830,6 @@
             "title": "Match Open",
             "default": 0
           },
-          "flows_failed": {
-            "type": "integer",
-            "title": "Flows Failed",
-            "default": 0
-          },
           "flows_held": {
             "items": {
               "type": "integer"
@@ -18842,6 +18837,11 @@
             "type": "array",
             "title": "Flows Held",
             "default": []
+          },
+          "flows_failed": {
+            "type": "integer",
+            "title": "Flows Failed",
+            "default": 0
           },
           "franchises_review": {
             "type": "integer",
@@ -18857,8 +18857,8 @@
           "unlinked_with_files",
           "detect_open",
           "match_open",
-          "flows_failed",
           "flows_held",
+          "flows_failed",
           "franchises_review"
         ],
         "title": "Todo"

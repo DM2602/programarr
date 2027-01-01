@@ -138,8 +138,8 @@ class Todo(Model):
     unlinked_with_files: int
     detect_open: int
     match_open: int = 0
-    flows_failed: int = 0
     flows_held: list[int] = []  # runs with held removals
+    flows_failed: int = 0
     franchises_review: int = 0
 
 

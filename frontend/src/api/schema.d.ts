@@ -6568,15 +6568,15 @@ export interface components {
              */
             match_open: number;
             /**
-             * Flows Failed
-             * @default 0
-             */
-            flows_failed: number;
-            /**
              * Flows Held
              * @default []
              */
             flows_held: number[];
+            /**
+             * Flows Failed
+             * @default 0
+             */
+            flows_failed: number;
             /**
              * Franchises Review
              * @default 0

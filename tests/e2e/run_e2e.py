@@ -2064,7 +2064,7 @@ def run_browser(world, keep: bool, shots: Path | None) -> int:
         save_page.close()
         page.request.delete(BASE + f"/api/flows/{s_flow_id}", headers={"X-Programarr": "1"})
 
-        # 43
+        # 42o — Mirrors: removals on hold after the source shrank to one title, agreed on the page of the run
         trending = db.get().one("SELECT f.id, c.title, MAX(r.id) AS run FROM flows f JOIN collections c ON c.flow_id=f.id "
                                 "JOIN flow_runs r ON r.flow_id=f.id AND r.dry_run=0 WHERE f.name='Trending movies'")
         chart, path = world.tmdb.charts, "/trending/movie/week"
@@ -2098,7 +2098,7 @@ def run_browser(world, keep: bool, shots: Path | None) -> int:
         wait_for(lambda: members() == before, what="the full collection")
         steps.ok("Mirror: a result with one title removes nothing until the user agrees", page)
 
-        # 44
+        # 43
         visited: set[str] = set()
         for path in MAIN_PAGES:
             goto(page, path)
@@ -2115,7 +2115,7 @@ def run_browser(world, keep: bool, shots: Path | None) -> int:
                 assert not broken, (target, broken)
         steps.ok(f"All links of the main pages work ({len(visited)} pages)", page)
 
-        # 45
+        # 44
         from app import config
 
         config.APP_AUTH = ""  # no password and sign-in not switched off: locked
