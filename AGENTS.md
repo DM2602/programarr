@@ -113,7 +113,7 @@ change the baseline or use production accounts or data.
   No `await` inside `db.transaction()` (a test checks this), and no database access from worker threads. Slow file and
   image work goes to a thread.
 - Whatever the app keeps in memory from the database is forgotten in `app/lifecycle.py`. Restoring a backup swaps the
-  database while the app runs.
+  database while the app runs: requests to `/api/` end before, and new ones wait.
 - Use `db.query_in()` for long `IN (...)` lists and `util.KeyedLocks` for one change at a time per title or collection.
 - A schema change is a new `SCHEMA_V<n>` script in `app/db.py` plus the new `SCHEMA_VERSION`, with a migration test in
   `tests/test_core.py`. Never change a script that is already on `main`.

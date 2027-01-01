@@ -7,6 +7,7 @@ import shutil
 import sqlite3
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from datetime import datetime
 
@@ -17,7 +18,7 @@ from app.arr import library as arr_library
 from app.db_backup import BEFORE_RESTORE, MANUAL, NIGHTLY, BackupError
 from app.flows import engine as flow_engine
 from app.flows import store as flow_store
-from app.posters import binding
+from app.posters import binding, library
 from app.posters.sources import mediux_account
 from tests.test_web import client, run, setup_library, wait_job  # noqa: F401 - fixture and helpers
 
@@ -414,6 +415,52 @@ def test_the_log_goes_back_when_the_swap_fails(world, client, monkeypatch):  # n
     assert settings.get("base_url") == "https://in-the-log.example.ch"
     assert [row["kind"] for row in backups(client)] == ["manual"] and db.get().scalar("PRAGMA quick_check") == "ok"
     assert run(client, "POST", "/api/database/backups")["status"] == "done"
+
+
+def test_a_backup_that_is_gone_meanwhile(world, client, monkeypatch):  # noqa: F811
+    """Another backup can push it out while the restore waits for its turn."""
+    setup_library(world, client)
+    run(client, "POST", "/api/database/backups")
+    found = db_backup.listing()
+    monkeypatch.setattr(db_backup, "listing", lambda: found)
+    found[0].path.unlink()
+    answer = restore(client, found[0].path.name, status=400)
+    assert answer["detail"] == "This backup cannot be used: No such file or directory"
+    assert settings.get("plex_url") and not list(db.get().path.parent.glob(".programarr*"))
+
+
+def test_requests_under_way_end_with_the_database_they_began_with(world, client, monkeypatch):  # noqa: F811
+    """One that waits for Plex meanwhile would change the other database afterwards."""
+    setup_library(world, client)
+    run(client, "POST", "/api/database/backups")
+    backup = backups(client)[0]["name"]
+    waiting, goes_on = threading.Event(), threading.Event()
+
+    async def slow(*args, **kwargs):
+        waiting.set()
+        while not goes_on.is_set():
+            await asyncio.sleep(0.01)
+        settings.set("base_url", "https://late.example.ch")
+
+    monkeypatch.setattr(library, "refresh_libraries", slow)
+    with ThreadPoolExecutor() as browser:
+        try:
+            slow_one = browser.submit(client.post, "/api/libraries/refresh")
+            assert waiting.wait(5)
+            monkeypatch.setattr(db_backup, "WAIT_SECONDS", 0.05)
+            assert restore(client, backup, status=400)["detail"] == "Nothing restored: another change is still running"
+            monkeypatch.setattr(db_backup, "WAIT_SECONDS", 5)
+            restored = browser.submit(restore, client, backup)
+            time.sleep(0.3)
+            late = browser.submit(client.post, "/api/settings", json={"runs_keep_days": 77})
+            time.sleep(0.1)
+            assert not restored.done() and not late.done()  # for the slow one, and for the restore
+        finally:
+            goes_on.set()
+        assert slow_one.result(5).status_code == late.result(5).status_code == 200 and restored.result(5)["ok"]
+    assert settings.get("base_url") == "" and settings.get("runs_keep_days") == 77
+    settled(client)
+    assert content(db_backup.root() / kept_before(client)) == '"https://late.example.ch"'
 
 
 def test_a_waiting_sign_in_ends(world, client):  # noqa: F811

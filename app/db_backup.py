@@ -34,6 +34,7 @@ NIGHTLY, MANUAL, BEFORE_RESTORE = "nightly", "manual", "before-restore"
 KEEP = {NIGHTLY: 7, MANUAL: 3, BEFORE_RESTORE: 3}
 HOUR = 3  # the nightly backup is due from this hour on, in the container's time
 RETRY_SECONDS = 3600  # after one that failed
+WAIT_SECONDS = 30  # for the requests under way, before the database is swapped
 JOB = "database_backup"
 STAMP = "%Y-%m-%d-%H%M%S"
 NAME = re.compile(rf"programarr-(\d{{4}}-\d{{2}}-\d{{2}}-\d{{6}})-({NIGHTLY}|{MANUAL}|{BEFORE_RESTORE})\.db")
@@ -248,10 +249,9 @@ def _prepare(source: Path, draft: Path) -> None:
     """The backup beside the database, checked and brought up to this version, ready to take its place."""
     _discard(draft)
     try:
-        for suffix in ("", "-wal"):
-            if _beside(source, suffix).exists():
-                _blank(_beside(draft, suffix))
-                shutil.copyfile(_beside(source, suffix), _beside(draft, suffix))
+        for suffix in ("", "-wal") if _beside(source, "-wal").exists() else ("",):
+            _blank(_beside(draft, suffix))
+            shutil.copyfile(_beside(source, suffix), _beside(draft, suffix))
         with contextlib.closing(sqlite3.connect(draft)) as conn:
             _examine(conn)
         with contextlib.closing(db.Database(draft)) as database:
@@ -297,28 +297,38 @@ def _swap_back(kept: Path, draft: Path, live: Path) -> None:
     _discard(kept)
 
 
+async def _replace(draft: Path, live: Path) -> tuple[Path, dict]:
+    """The app ends with one database and starts again with the prepared one. Returns where the one from before is
+    kept, and what stays as it was in it."""
+    await lifecycle.stop()
+    # No await until the app works again: nothing may ask for the database in between.
+    current = {key: settings.get(key) for key in CURRENT}
+    try:
+        kept = _swap(draft, live)
+    except OSError as exc:
+        lifecycle.start()
+        raise BackupError(f"Nothing restored: {_reason(exc)}") from exc
+    try:
+        lifecycle.start()
+    except Exception as exc:
+        log.exception("The restored database does not work")
+        await lifecycle.stop()
+        _swap_back(kept, draft, live)
+        lifecycle.start()
+        raise BackupError(f"Nothing restored: {_reason(exc)}") from exc
+    return kept, current
+
+
 async def _restore(backup: Backup) -> None:
     live = db.get().path
     draft = live.with_name(f".{live.name}.restore")
     async with _lock:
         try:
             await _in_thread(_prepare, backup.path, draft)
-            await lifecycle.stop()
-            # No await until the app works again: nothing may ask for the database in between.
-            current = {key: settings.get(key) for key in CURRENT}
-            try:
-                kept = _swap(draft, live)
-            except OSError as exc:
-                lifecycle.start()
-                raise BackupError(f"Nothing restored: {_reason(exc)}") from exc
-            try:
-                lifecycle.start()
-            except Exception as exc:
-                log.exception("The restored database does not work")
-                await lifecycle.stop()
-                _swap_back(kept, draft, live)
-                lifecycle.start()
-                raise BackupError(f"Nothing restored: {_reason(exc)}") from exc
+            async with lifecycle.requests.paused(WAIT_SECONDS):
+                kept, current = await _replace(draft, live)
+        except lifecycle.Busy as exc:
+            raise BackupError("Nothing restored: another change is still running") from exc
         finally:
             _discard(draft)
         settings.update(current)
