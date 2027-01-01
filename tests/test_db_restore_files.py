@@ -28,10 +28,11 @@ class Past:
         real = time.time
         monkeypatch.setattr(db, "now", lambda: int(real()) + self.offset)
 
-    def keep(self) -> None:
+    def keep(self, hour: bool = True) -> None:
         with closing(sqlite3.connect(self.copy)) as copy:
             db.get().conn.backup(copy)
-        self.hour()
+        if hour:
+            self.hour()
 
     def hour(self) -> None:
         self.offset += 3600
@@ -134,6 +135,43 @@ async def test_overlays_switched_on_since(titles, past, originals):  # noqa: F81
     assert (await engine.go_live("1"))["written"] == 3
     assert (await engine.remove("1"))["restored"] == 3
     assert titles.dune_file.read_bytes() == before and clean(slot(arrival)["file"]) == saved
+
+
+@pytest.mark.parametrize("poster", ["applied", "found"])
+async def test_overlays_drawn_in_the_second_of_the_backup(titles, past, monkeypatch, poster):  # noqa: F811
+    dune = f"m:{titles.dune}"
+    if poster == "found":
+        titles.dune_file.write_bytes(poster_for("dune-hand", "HAND"))
+        library.scan_files()
+    monkeypatch.setattr(db, "now", lambda: slot(dune)["applied_at"] or 1_800_000_000)
+    before, known = titles.dune_file.read_bytes(), outside_changes()
+    past.keep(hour=False)
+    await engine.go_live("1")
+    past.back()
+
+    await tasks.check_folders()
+    assert store.in_place(dune) and outside_changes() == known
+    assert (await engine.go_live("1"))["written"] and (await engine.remove("1"))["lost"] == 0
+    assert titles.dune_file.read_bytes() == before
+
+
+async def test_a_backup_while_a_poster_is_written(titles, past, monkeypatch):  # noqa: F811
+    """It falls between the new poster and what comes after it: the overlays on it are known all the same."""
+    dune, hashes = f"m:{titles.dune}", imaging.hashes
+    await engine.go_live("1")
+
+    def meanwhile(data: bytes) -> dict:
+        past.keep()
+        return hashes(data)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(imaging, "hashes", meanwhile)
+        await apply.apply(titles.dune, [Assignment(dune, upload_ref("movie", name="dune-new"))], "manual", "manual")
+    past.back()
+    await tasks.check_folders()
+    assert store.in_place(dune)
+    assert (await engine.remove("1"))["lost"] == 0
+    assert clean(titles.dune_file) == poster_for("dune-new", "UP")
 
 
 async def test_overlays_on_a_poster_found_in_the_folder(titles, past):  # noqa: F811
@@ -257,6 +295,29 @@ async def test_linked_to_a_set_since(world, past, before):
     rows = db.get().query("SELECT * FROM slots")
     assert {row["id"]: row["file_sha1"] for row in rows} == wanted
     assert {(row["mode"], row["designer"], row["written_sha1"] == row["file_sha1"]) for row in rows} == {("set", "second", True)}
+
+
+async def test_an_unlinked_set_stays_unlinked_when_only_overlays_are_newer(titles, past):  # noqa: F811
+    """The stamp of the poster still names the set. Overlays drawn since do not make the link newer."""
+    for designer in ("first", "second"):
+        titles.mediux.add_show_set("95396", "Severance", 2022, designer, [1, 2])
+    await link(titles.show, "first")
+    await engine.go_live("2")
+    binding.unbind(titles.show)
+    past.keep()
+    titles.mdblist.ratings["show:95396"]["score"] = 41
+    db.get().execute("UPDATE media_cache SET ratings_at=0")
+    assert (await engine.run("2"))["written"] == 1
+    past.back()
+
+    await tasks.check_folders(relink=True)
+    assert binding.get(titles.show) is None and slot(f"s:{titles.show}")["mode"] == "manual"
+    assert store.in_place(f"s:{titles.show}") and not outside_changes()
+    past.back()  # with a poster from another set it is linked to that
+    await link(titles.show, "second")
+    past.back()
+    await tasks.check_folders(relink=True)
+    assert binding.get(titles.show)["designer"] == "second"
 
 
 async def test_title_added_since_keeps_its_set(world, past):

@@ -715,17 +715,20 @@ def _apply_slot_probe(probe: _SlotProbe, notes: dict | None = None) -> None:
     stamp = probe.stamp or {}
     changed = bool(current["written_sha1"]) and sha1 != current["written_sha1"]
     state = (overlays.state(current["id"]) if changed or stamp.get("ov") else None) or {}
+    known = current["file_sha1"] or current["written_sha1"] or ""
+    if state.get("drawn_sha1") == known:
+        known = state["original_sha1"]
+    on_known = bool(stamp.get("ov")) and known.startswith(str(stamp.get("o")))
     # After a restore the database can be older than the files. A file Programarr wrote since then says so in its stamp:
-    # "t" is when the poster was written, "d" when overlays were drawn on it.
-    at = stamp.get("d") if stamp.get("ov") else stamp.get("t")
-    since = isinstance(at, int) and at > max(current["applied_at"] or 0, state.get("drawn_at") or 0)
-    if since and stamp.get("mode") == "set" and notes is not None:
+    # "t" is when the poster was written, "d" when overlays were drawn on it. Overlays on the poster it knows, when it
+    # knows of none, were drawn since as well, even in the same second.
+    last = max(current["applied_at"] or 0, state.get("drawn_at") or 0)
+    written, drawn = (isinstance(at, int) and at > last for at in (stamp.get("t"), stamp.get("d")))
+    since = drawn or on_known and not state if stamp.get("ov") else written
+    if written and stamp.get("mode") == "set" and notes is not None:
         notes.setdefault("from_set", []).append(current["item_key"])
     if changed:
-        known = current["file_sha1"] or current["written_sha1"]
-        if state.get("drawn_sha1") == known:
-            known = state["original_sha1"]
-        if sha1 == known or since and stamp.get("ov") and known.startswith(str(stamp.get("o"))):
+        if sha1 == known or since and on_known:
             updates["written_sha1"] = sha1  # the same poster: its overlays are gone, or were drawn since
         elif since and stamp.get("src"):
             updates.update({"source": stamp["src"], "set_key": stamp.get("set"), "image_id": stamp.get("img"),
