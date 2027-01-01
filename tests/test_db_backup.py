@@ -164,7 +164,7 @@ async def test_once_a_night(monkeypatch):
 
 async def test_a_failed_night_is_reported_once_and_tried_again(world, monkeypatch):
     jobs.runner.start(scheduler=False)
-    now = [time.time()]
+    now = [time.mktime((*time.localtime()[:3], 12, 0, 0, 0, 0, -1))]  # noon: the next night is not within these hours
     monkeypatch.setattr(db_backup.time, "time", lambda: now[0])
 
     def denied(source, target):

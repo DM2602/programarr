@@ -104,7 +104,8 @@ async def test_new_poster_with_overlays_since(titles, past):  # noqa: F811
 
     await tasks.check_folders()
     now = slot(dune)
-    assert (now["source"], now["mode"], now["applied_at"]) == ("upload", "manual", written["applied_at"])
+    assert (now["source"], now["mode"]) == ("upload", "manual")
+    assert 0 <= written["applied_at"] - now["applied_at"] <= 1  # the stamp is made just before the file is written
     assert now["written_sha1"] == written["written_sha1"] and store.in_place(dune) and not outside_changes()
     await backup.run()
     assert clean(backup_copy(titles.dune)) == poster_for("dune-new", "UP")
