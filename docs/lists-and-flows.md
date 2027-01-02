@@ -279,7 +279,6 @@ TV libraries on the connected server. The output creates a static video playlist
 - **Max items** counts individual movies and episodes. A limit of two in that example stops after B S01E01.
   Zero means unlimited.
 - **Mirror** matches the planned order and removes extra entries, including manual additions and duplicates.
-  Entries whose movie or show Plex did not list in its library at the last sync stay, at the end.
   A complete, empty result clears the managed playlist. Programarr never deletes the playlist or creates an
   empty one. **Append** keeps existing entries in place, including duplicates, and adds missing items only
   while there is room under the limit.
@@ -290,7 +289,8 @@ and its total. This display limit does not affect playback or sync.
 
 Incomplete source or episode reads stop the update. If Plex reports every matched file inaccessible, the update
 also stops as incomplete so existing playlist entries stay in place, while individual unavailable files,
-deliberate exclusions, and genuine zero matches behave normally. After a write failure, Programarr reads the
+deliberate exclusions, and genuine zero matches behave normally. Entries of a movie or show that Plex did not list
+in its library at the last sync stay, at the end of the playlist. After a write failure, Programarr reads the
 playlist again to report confirmed changes. If it cannot verify the result, check Plex and run again to reconcile.
 During creation a temporary name beginning with `Programarr pending` lets Programarr recover an interrupted
 request. Leave that name in place until the next run.

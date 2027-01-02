@@ -255,7 +255,7 @@ async def refresh_ratings(media_ids: list[int], max_age_days: int | None = None)
     days = max_age_days if max_age_days is not None else int(settings.get("ratings_days") or 7)
     limit = db.now() - days * 86400
     rows = db.get().query_in(
-        "SELECT id, kind, tmdb_id, tvdb_id FROM media_cache WHERE id IN ({marks}) AND tmdb_id IS NOT NULL "
+        "SELECT id, kind, tmdb_id, tvdb_id, scores FROM media_cache WHERE id IN ({marks}) AND tmdb_id IS NOT NULL "
         "AND (ratings_at IS NULL OR ratings_at < ?)",
         media_ids, after=[limit],
     )
@@ -282,6 +282,8 @@ async def refresh_ratings(media_ids: list[int], max_age_days: int | None = None)
                     item = by_tmdb.get(row["tmdb_id"]) or {}
                     # A rating that the answer leaves out stays as it was.
                     values = {name: value for name, value in parse_ratings(item).items() if value is not None}
+                    if "scores" in values:
+                        values["scores"] = db.dumps({**db.loads(row["scores"], {}), **db.loads(values["scores"], {})})
                     values["ratings_at"] = db.now()
                     if kind == "show" and not row["tvdb_id"] and (tvdb := _tvdb_id(item)):
                         values["tvdb_id"] = tvdb  # TMDB has no TVDB link for it, MDBList does

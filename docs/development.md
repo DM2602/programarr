@@ -21,6 +21,10 @@ python -m pip install -r requirements-dev.txt
 python -m pytest
 ```
 
+`python -m tests.integration.simulated` runs Programarr against services that answer wrongly: with nothing, too little,
+half an answer, or something else. `tests/integration/failure.py` does the same with real services. It deletes
+exclusions and moves media folders, so it only starts on a test stack. The head of the file lists what it needs.
+
 The browser test starts its own demo. It needs Chrome or Playwright's Chromium, and a built web app:
 
 ```sh

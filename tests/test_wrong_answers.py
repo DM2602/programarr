@@ -72,7 +72,7 @@ LISTINGS = {
 @pytest.mark.parametrize("change", [
     lambda data: {"MediaContainer": {"size": 0}},
     lambda data: {"MediaContainer": {"size": 0, "Directory": []}},
-    lambda data: {"MediaContainer": {**data["MediaContainer"], "size": 2, "Directory": data["MediaContainer"]["Directory"][:1]}},
+    lambda data: {"MediaContainer": {"size": 2, "Directory": data["MediaContainer"]["Directory"][:1]}},
     lambda data: {"MediaContainer": {"size": 1, "Metadata": [{"ratingKey": "1", "title": "Dune"}]}},
 ], ids=["nothing", "no library", "ends early", "another list"])
 async def test_libraries_stay_selected(world, change):
@@ -126,7 +126,7 @@ async def test_mirrors_keep_titles_that_plex_did_not_list(plex_world, wrong):  #
 
 @pytest.mark.parametrize("listed", [0, 1])
 async def test_a_title_leaves_its_mirror_once_plex_lists_it_again(plex_world, listed):  # noqa: F811
-    """It left the list while Plex did not list its library: then it cannot be told from one that only was not listed."""
+    """It left the list while Plex did not list its library: then it looks like one that only was not listed."""
     world = plex_world
     flow_id = store.create("Trending", trending())
     store.update(flow_id, dry_run=False)
@@ -251,7 +251,8 @@ def files(root: Path) -> dict[str, str]:
 
 
 def posters() -> list[list[dict]]:
-    slots = db.get().query("SELECT id, file, file_sha1, source, set_key, image_id, mode, written_sha1, waiting FROM slots ORDER BY id")
+    slots = db.get().query("SELECT id, file, file_sha1, source, set_key, image_id, mode, written_sha1, waiting "
+                           "FROM slots ORDER BY id")
     links = db.get().query("SELECT item_key, source, set_key, state FROM bindings ORDER BY item_key")
     return [slots, links, rows_of("overlay_state", "slot_id")]
 
@@ -321,7 +322,8 @@ async def test_posters_stay_when_their_set_answers_wrongly(decorated, change):
     sets = world.mediux.shows["95396"]["show_sets"]
     real = sets.pop()
     if change != "gone":
-        sets.append({**real, "show_poster": [], "season_posters": real["season_posters"][:1] if change == "one poster" else []})
+        left = real["season_posters"][:1] if change == "one poster" else []
+        sets.append({**real, "show_poster": [], "season_posters": left})
     await everything()
     assert files(world.media) == media
     sets[:] = [real]
@@ -331,9 +333,13 @@ async def test_posters_stay_when_their_set_answers_wrongly(decorated, change):
 
 # -- ratings ----------------------------------------------------------------------------------------------
 
+def fewer_ratings(left: int) -> Change:
+    return lambda data: [{**row, "ratings": row["ratings"][:left], "score": None} for row in data]
+
+
 @pytest.mark.parametrize("change", [
-    lambda data: [], lambda data: {}, lambda data: data[:1], lambda data: [{**row, "ratings": [], "score": None} for row in data],
-], ids=["empty", "another answer", "one title", "without ratings"])
+    lambda data: [], lambda data: {}, lambda data: data[:1], fewer_ratings(0), fewer_ratings(1),
+], ids=["empty", "another answer", "one title", "without ratings", "one rating"])
 async def test_ratings_stay(titles, change):  # noqa: F811
     world = titles
     await overlays.go_live("1")
@@ -350,11 +356,14 @@ async def test_a_new_rating_replaces_the_one_before(titles):  # noqa: F811
     world = titles
     await overlays.go_live("1")
     world.mdblist.ratings["movie:438631"]["imdb"] = (8.1, 950000)
+    world.mdblist.ratings["movie:438631"]["trakt"] = 82
     db.get().execute("UPDATE media_cache SET ratings_at=1")
     ids = [row["id"] for row in rows_of("media_cache")]
     assert await mdblist.refresh_ratings(ids) == 3
-    assert db.get().one("SELECT imdb_rating, imdb_votes FROM media_cache WHERE tmdb_id=438631") == {
-        "imdb_rating": 8.1, "imdb_votes": 950000}
+    row = db.get().one("SELECT imdb_rating, imdb_votes, scores FROM media_cache WHERE tmdb_id=438631")
+    assert (row["imdb_rating"], row["imdb_votes"]) == (8.1, 950000)
+    scores = db.loads(row["scores"], {})
+    assert (scores["imdb"], scores["trakt"], scores["tomatoes"]) == (81, 82, 83)
 
 
 # -- Radarr and Sonarr --------------------------------------------------------------------------------------
@@ -441,7 +450,8 @@ def titles_gone_from_imdb(page: dict) -> dict:
 
 
 SHORT = {  # source, what is wrong, the titles that are left
-    "FlixPatrol, a row without its title": ("FlixPatrol", lambda html: html.replace('href="/title/guarding-stars/"', 'href="#"'), 19),
+    "FlixPatrol, a row without its title": (
+        "FlixPatrol", lambda html: html.replace('href="/title/guarding-stars/"', 'href="#"'), 19),
     "MDBList, a broken entry": ("MDBList", without_title, 2),
     "Trakt, a broken entry": ("Trakt", without_title, 2),
     "Trakt, an entry without a title": ("Trakt", lambda rows: [{"watchers": 50}, *rows[1:]], 2),
@@ -495,8 +505,10 @@ async def test_a_list_that_ends_early_is_incomplete(lists, name, answers):
 async def test_an_mdblist_list_that_ends_early_is_incomplete(lists, later):
     lists.mdblist.page = 1  # one title per page
     lists.mdblist.lists["moviefan/netflix-ch"] = {"items": [
-        {"id": 360920, "title": "The Grinch", "mediatype": "movie"}, {"id": 1001, "title": "Guarding Stars", "mediatype": "movie"}]}
-    lists.router.wrong[SOURCES["MDBList"][2]] = Pages(lambda rows: rows, lambda rows: [] if later == "empty" else {"status": "ok"})
+        {"id": 360920, "title": "The Grinch", "mediatype": "movie"},
+        {"id": 1001, "title": "Guarding Stars", "mediatype": "movie"}]}
+    second = [] if later == "empty" else {"status": "ok"}
+    lists.router.wrong[SOURCES["MDBList"][2]] = Pages(lambda rows: rows, lambda rows: second)
     fetched = await fetch("mdblist", {"list": "moviefan/netflix-ch"})
     assert [entry.title for entry in fetched.entries] == ["The Grinch"] and not fetched.complete
 
