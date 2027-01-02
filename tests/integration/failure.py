@@ -482,7 +482,9 @@ def set_up_again(name: str) -> Callable[[Suite, Relay], None]:
         suite.compare(suite.kept(), "after the next sync")
         if arr.get(EXCLUSIONS[name]):
             raise Failed(f"Programarr wrote to {arr.name} without being asked")
-        suite.app.must(f"/api/exclusions/missing/{name}", {"action": "restore"})
+        missing = [row["external_id"] for row in suite.app.get("/api/exclusions")["rows"]
+                   if row["service"] == name and row.get("missing")]
+        suite.app.must(f"/api/exclusions/missing/{name}", {"action": "restore", "external_ids": missing})
         if len(arr.get(EXCLUSIONS[name])) != EXCLUDED:
             raise Failed(f"{arr.name} did not get its exclusions back")
         suite.check_afterwards()
