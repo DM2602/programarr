@@ -69,19 +69,18 @@ def list_ref(value: str) -> tuple[str, str]:
 
 
 def entry_of(row: dict, position: int, wanted: str | None) -> RawEntry | None:
-    """Chart or list row -> raw entry; rows are either bare titles or wrap one under "movie"/"show"."""
+    """Chart or list row -> raw entry; rows are either bare titles or wrap one under "movie"/"show". None for what was
+    not asked for: the other kind, seasons, episodes and people."""
     if row.get("type") in ("season", "episode", "person"):
         return None
-    kind, data = None, row
-    for name, mapped in (("movie", "movie"), ("show", "show")):
+    kind, data = wanted, row
+    for name in ("movie", "show"):
         if isinstance(row.get(name), dict):
-            kind, data = mapped, row[name]
+            kind, data = name, row[name]
             break
-    if kind is None:
-        kind = wanted
-    if kind is None or (wanted and kind != wanted) or not isinstance(data, dict):
+    if wanted and kind != wanted:
         return None
-    ids = data.get("ids") or {}
+    ids = data.get("ids") if isinstance(data.get("ids"), dict) else {}
     return RawEntry(
         position=position,
         title=data.get("title") or "",
@@ -151,7 +150,7 @@ class Trakt(Adapter):
         unreadable = 0
         for row in rows:
             entry = entry_of(row, len(entries) + 1, wanted) if isinstance(row, dict) else None
-            if not isinstance(row, dict) or entry and not (entry.title or entry.ids):
+            if not isinstance(row, dict) or entry and not (entry.kind and (entry.title or entry.ids)):
                 unreadable += 1
             elif entry is not None:
                 entries.append(entry)

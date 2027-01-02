@@ -364,8 +364,8 @@ async def _push(collection_id: int) -> dict:
         if plex_key and mirror:
             members = [str(item.get("ratingKey")) for item in await plex.collection_items(plex_key)]
             leaving = _leaving(members, [])
-            if len(leaving) == len(members):
-                await plex.delete_collection(plex_key)  # Plex keeps no empty collections
+            if members and len(leaving) == len(members):  # Plex keeps no empty collections, so none is a wrong answer
+                await plex.delete_collection(plex_key)
                 plex_key = None
             else:
                 for key in leaving:

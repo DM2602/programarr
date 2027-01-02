@@ -242,7 +242,9 @@ async def _batch(kind: str, tmdb_ids: list[int]) -> list[dict]:
     rows = []
     for tmdb_id in tmdb_ids:
         data = await request("GET", f"/tmdb/{mediatype}/{tmdb_id}")
-        if isinstance(data, dict):
+        if data is None:  # not on MDBList
+            rows.append({"ids": {"tmdb": tmdb_id}})
+        elif isinstance(data, dict) and (data.get("title") or data.get("ratings")):
             ids = data.get("ids") if isinstance(data.get("ids"), dict) else {}
             rows.append({**data, "ids": {**ids, "tmdb": ids.get("tmdb") or tmdb_id}})
     return rows
@@ -252,8 +254,8 @@ async def refresh_ratings(media_ids: list[int], max_age_days: int | None = None)
     """Ratings for these titles where missing or older than the setting; returns how many were asked for."""
     if not media_ids or not configured():
         return 0
-    days = max_age_days if max_age_days is not None else int(settings.get("ratings_days") or 7)
-    limit = db.now() - days * 86400
+    keep = int(settings.get("ratings_days") or 7)
+    limit = db.now() - (keep if max_age_days is None else max_age_days) * 86400
     rows = db.get().query_in(
         "SELECT id, kind, tmdb_id, tvdb_id, scores FROM media_cache WHERE id IN ({marks}) AND tmdb_id IS NOT NULL "
         "AND (ratings_at IS NULL OR ratings_at < ?)",
@@ -279,7 +281,12 @@ async def refresh_ratings(media_ids: list[int], max_age_days: int | None = None)
             database = db.get()
             with database.transaction():
                 for row in chunk:
-                    item = by_tmdb.get(row["tmdb_id"]) or {}
+                    item = by_tmdb.get(row["tmdb_id"])
+                    if item is None:
+                        # Maybe MDBList does not know it, which a batch does not say. Due again after a day: asked for
+                        # each time, such titles would use up the requests of the others.
+                        database.update("media_cache", "id", row["id"], {"ratings_at": db.now() - (keep - 1) * 86400})
+                        continue
                     # A rating that the answer leaves out stays as it was.
                     values = {name: value for name, value in parse_ratings(item).items() if value is not None}
                     if "scores" in values:

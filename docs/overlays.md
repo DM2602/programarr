@@ -17,7 +17,7 @@ Each layer is off until you turn it on.
 | **Status band** | What is new, and what comes next. | Sonarr for shows, Radarr for movies |
 
 Ratings are read again after the number of days set under **Settings › Lists**. A rating that MDBList leaves out of
-its answer stays as it was.
+its answer stays as it was, and a title that it leaves out is asked for again after a day.
 
 ## Status band
 

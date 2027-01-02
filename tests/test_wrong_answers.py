@@ -7,6 +7,7 @@ Radarr's and Sonarr's exclusions and the mirrors that lose most of their titles 
 import hashlib
 import shutil
 from collections.abc import Callable
+from contextlib import nullcontext
 from pathlib import Path
 
 import pytest
@@ -19,7 +20,7 @@ from app.lists import runs, scrape, tmdb
 from app.lists.base import Fetched, SourceError
 from app.media import mdblist
 from app.overlays import engine as overlays
-from app.plex import PlexError
+from app.plex import Plex, PlexError
 from app.posters import binding, catalog, library, tasks
 from tests.test_collections import month, plex_world, states, trending  # noqa: F401 - fixture
 from tests.test_franchises import franchise, series  # noqa: F401 - fixture
@@ -90,6 +91,70 @@ async def test_libraries_stay_selected(world, change):
 async def test_a_plex_without_libraries_at_the_start(world):
     world.plex.sections.clear()
     assert await library.refresh_libraries() == []
+
+
+CUT = {  # of a list that comes in one answer, and that had at least two entries
+    "nothing": lambda data: {"MediaContainer": {}},
+    "only its size": lambda data: {"MediaContainer": {"size": 2}},
+    "ends early": lambda data: {"MediaContainer": {
+        name: value[:1] if isinstance(value, list) else value for name, value in data["MediaContainer"].items()}},
+    "another list": lambda data: {"MediaContainer": {"size": 2, "Hub": [{}, {}]}},
+    "no entries": lambda data: {"MediaContainer": {"size": 2, "Metadata": ["1", "2"], "Directory": ["1", "2"]}},
+}
+
+
+@pytest.mark.parametrize("wrong", CUT)
+async def test_a_list_that_plex_sends_in_part_is_an_error(plex_world, wrong):  # noqa: F811
+    world = plex_world
+    keys = [(await live_collection(title))["plex_key"] for title in ("Trending", "Popular")]
+    world.plex.set_tags(next(iter(world.plex.items)), director=["Ada Quill", "Ben Frost"])
+    plex = Plex.from_settings()
+    for ask, request in ((lambda: plex.collections("1"), "library/sections/1/collections"),
+                         (lambda: plex.collection_items(keys[0]), f"library/collections/{keys[0]}/children"),
+                         (lambda: plex.filter_values("1", "director"), "library/sections/1/director")):
+        assert len(await ask()) == 2, request
+        world.router.wrong[rf"GET plex\.test/{request}"] = CUT[wrong]
+        with pytest.raises(PlexError, match="Unexpected response from Plex"):
+            await ask()
+        world.router.wrong[rf"GET plex\.test/{request}"] = lambda data: {"MediaContainer": {"size": 0}}
+        assert await ask() == []  # as Plex sends a list without entries
+
+
+@pytest.mark.parametrize("change", [*CUT.values(), lambda data: {"MediaContainer": {"size": 0}}],
+                         ids=[*CUT, "empty"])
+async def test_a_collection_stays_when_plex_does_not_say_what_is_in_it(plex_world, change):  # noqa: F811
+    """Its titles left the list for others that are not in Plex, so with the right answer it goes."""
+    world = plex_world
+    flow_id = store.create("Trending", trending())
+    store.update(flow_id, dry_run=False)
+    await engine.run(flow_id)
+    key = collections.for_node(flow_id, "col")["plex_key"]
+    world.tmdb.charts["/trending/movie/week"] = ["movie:1002", "movie:1003"]
+    world.router.wrong[rf"GET plex\.test/library/collections/{key}/children"] = change
+    await engine.run(flow_id)
+    assert world.plex.collection_titles(key) == ["Guarding Stars", "The Grinch"]
+    assert collections.for_node(flow_id, "col")["plex_key"] == key
+    world.router.wrong.clear()
+    await engine.run(flow_id)
+    assert not world.plex.collections and collections.for_node(flow_id, "col")["plex_key"] is None
+
+
+@pytest.mark.parametrize("change", [*CUT.values(), lambda data: {"MediaContainer": {"size": 0}}], ids=[*CUT, "empty"])
+async def test_a_collection_is_not_made_twice(plex_world, change):  # noqa: F811
+    """Only a 404 says that Plex no longer has it."""
+    world = plex_world
+    flow_id = store.create("Trending", trending())
+    store.update(flow_id, dry_run=False)
+    await engine.run(flow_id)
+    key = collections.for_node(flow_id, "col")["plex_key"]
+    world.router.wrong[rf"GET plex\.test/library/metadata/{key}"] = change
+    await engine.run(flow_id)
+    assert list(world.plex.collections) == [key] and collections.for_node(flow_id, "col")["plex_key"] == key
+    world.router.wrong.clear()
+    assert (await engine.run(flow_id))["outcome"] == "ok" and list(world.plex.collections) == [key]
+    await Plex.from_settings().delete_collection(key)
+    await engine.run(flow_id)
+    assert len(world.plex.collections) == 1 and collections.for_node(flow_id, "col")["plex_key"] != key
 
 
 @pytest.mark.parametrize("wrong", LISTINGS)
@@ -226,15 +291,17 @@ async def test_a_row_that_plex_lists_again_is_back_in_its_place(plex_world):  # 
     assert world.plex.hubs("1") == before
 
 
-@pytest.mark.parametrize("change", [container(lambda rows: []), other_list], ids=["empty", "another list"])
-async def test_franchises_keep_their_posters(series, change):  # noqa: F811
+@pytest.mark.parametrize("change, error", [(container(lambda rows: []), nullcontext()),
+                                           (other_list, pytest.raises(PlexError))], ids=["empty", "another list"])
+async def test_franchises_keep_their_posters(series, change, error):  # noqa: F811
     world = series
     await franchises.sync()
     await franchises.apply(franchise("Mission: Impossible Filmreihe")["id"])
     before, poster = franchise("Mission: Impossible Filmreihe"), world.plex.collections[world.mission]["poster"]
     world.plex.collection_calls.clear()
     world.router.wrong[r"GET plex\.test/library/sections/1/collections"] = change
-    await franchises.sync()
+    with error:  # a sync with Plex reports it and goes on
+        await franchises.sync()
     assert franchises.poster_path(before["id"]).exists()
     world.router.wrong.clear()
     await franchises.sync()
@@ -352,6 +419,30 @@ async def test_ratings_stay(titles, change):  # noqa: F811
     assert files(world.media) == media  # no overlay drawn again without its rating
 
 
+@pytest.mark.parametrize("batch", [True, False], ids=["batch", "one by one"])
+async def test_a_title_the_answer_lacks_is_due_the_next_day(titles, monkeypatch, batch):  # noqa: F811
+    world, now = titles, db.now()
+    dune, arrival, unknown = [db.get().execute(
+        "INSERT INTO media_cache (kind, tmdb_id, title) VALUES ('movie', ?, 'x')", (number,)).lastrowid
+        for number in (438631, 329865, 77)]
+
+    async def asked(hours: int) -> list[int]:
+        """The titles that are due by then, one request for each."""
+        monkeypatch.setattr(db, "now", lambda: now + hours * 3600)
+        return [key for key in (dune, arrival, unknown) if await mdblist.refresh_ratings([key])]
+
+    world.mdblist.batch = batch
+    world.router.wrong = {r"POST mdblist\.test/tmdb/movie": lambda data: data[:1]} if batch else {
+        r"GET mdblist\.test/tmdb/movie/329865": lambda data: {"status": "busy"}}
+    assert await mdblist.refresh_ratings([dune, arrival, unknown]) == 3
+    world.router.wrong.clear()
+    assert await asked(0) == await asked(23) == []
+    # Asked for one title, MDBList says when it does not know it. A batch only lacks it.
+    assert await asked(25) == ([arrival, unknown] if batch else [arrival])
+    assert await asked(26) == []
+    assert await asked(7 * 24 + 1) == [dune, unknown]
+
+
 async def test_a_new_rating_replaces_the_one_before(titles):  # noqa: F811
     world = titles
     await overlays.go_live("1")
@@ -433,6 +524,11 @@ def without_title(rows: list) -> list:
     return [None, *rows[1:]]
 
 
+def with_first(data: dict, name: str, **values: object) -> dict:
+    """TMDB's answer with other values in its first entry."""
+    return {**data, name: [{**data[name][0], **values}, *data[name][1:]]}
+
+
 def pages(value: object, change: Change) -> object:
     """IMDb's answer with another list on its page, wherever the query puts it."""
     if isinstance(value, dict):
@@ -455,8 +551,14 @@ SHORT = {  # source, what is wrong, the titles that are left
     "MDBList, a broken entry": ("MDBList", without_title, 2),
     "Trakt, a broken entry": ("Trakt", without_title, 2),
     "Trakt, an entry without a title": ("Trakt", lambda rows: [{"watchers": 50}, *rows[1:]], 2),
+    "Trakt list, something else": ("Trakt list", lambda rows: [{"foo": "bar"}, *rows[1:]], 1),
+    "Trakt list, a title of no kind": ("Trakt list", lambda rows: [{"title": "Dune"}, *rows[1:]], 1),
+    "Trakt list, IDs of another form": ("Trakt list", lambda rows: [{"movie": {"ids": ["tmdb"]}}, *rows[1:]], 1),
     "TMDB, a broken entry": ("TMDB", lambda data: {**data, "results": without_title(data["results"])}, 2),
+    "TMDB, an ID that is no number": ("TMDB", lambda data: with_first(data, "results", id="abc"), 2),
+    "TMDB, an ID that is no ID": ("TMDB", lambda data: with_first(data, "results", id=True), 2),
     "TMDB list, a broken entry": ("TMDB list", lambda data: {**data, "items": without_title(data["items"])}, 1),
+    "TMDB list, a title of no kind": ("TMDB list", lambda data: with_first(data, "items", media_type=None), 1),
     "IMDb, a broken entry": ("IMDb", lambda data: pages(data, titles_gone_from_imdb), 3),
     "IMDb list, a broken entry": ("IMDb list", lambda data: pages(data, titles_gone_from_imdb), 2),
     "IMDb list, no next page": ("IMDb list", lambda data: pages(data, more_without_an_end), 3),
@@ -477,6 +579,20 @@ async def test_what_a_list_lacks_makes_it_incomplete(lists, case):
     short = await fetch(source, params)
     assert len(short.entries) == left < len(right.entries) + (case.endswith("no next page")) and not short.complete
     assert any("without a title" in note or "ended early" in note for note in short.notes)
+
+
+@pytest.mark.parametrize("name, change", [
+    ("Trakt list", lambda rows: [{"type": "person", "person": {"name": "Ada Quill"}},
+                                 {"type": "season", "season": {"number": 1}, "show": {"title": "Dark"}}, *rows]),
+    ("TMDB list", lambda data: {**data, "items": [{"id": 7, "media_type": "person"}, *data["items"]]}),
+])
+async def test_what_is_no_movie_or_show_is_not_missing(lists, name, change):
+    source, params, request = SOURCES[name]
+    right = await fetch(source, params)
+    db.get().execute("DELETE FROM cache")
+    lists.router.wrong[request] = change
+    fetched = await fetch(source, params)
+    assert fetched.complete and [entry.ids for entry in fetched.entries] == [entry.ids for entry in right.entries]
 
 
 class Pages:
