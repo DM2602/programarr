@@ -134,9 +134,10 @@ removes none of them. They stay excluded, and **Exclusions** asks what to do:
 - **Remove here** takes them off in Programarr as well. Flows can then add these titles.
 
 "Many" means at least five and more than a fifth of the exclusions Programarr had in common with that service.
-Fewer are removed here right away. While some are missing, others that go missing wait with them. Those that are
-back on the list at the next sync count as before. A list that Radarr or Sonarr sends only in part is an error
-and changes nothing.
+Fewer are removed here right away. While some are missing, others that go missing wait with them. Your choice only
+counts for those the page showed. When more went missing since then, **Exclusions** asks again. Those that are back
+on the list at the next sync count as before. A list that Radarr or Sonarr sends only in part is an error and
+changes nothing.
 
 ## Flows
 

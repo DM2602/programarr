@@ -173,14 +173,30 @@ async def test_remove_needs_an_answer_from_radarr(lists):
     assert exclusions.missing() == [{"service": "radarr", "missing": 6, "total": 6}]
 
 
-async def test_the_decision_does_not_cover_titles_that_go_missing_later(lists):
+@pytest.mark.parametrize("more", [1, 20])
+@pytest.mark.parametrize("restore", [False, True], ids=["remove", "restore"])
+async def test_the_decision_does_not_cover_titles_that_go_missing_later(lists, restore, more):
+    """Between the look at the page and the click. Without a hold, one title alone would be removed right away."""
     ids = fill(lists, 30)
     await exclusions.sync()
     lists.radarr.exclusions = lists.radarr.exclusions[10:]
     await exclusions.sync()
-    lists.radarr.exclusions = []  # emptied between the look at the page and the click
-    assert await exclusions.resolve_missing("radarr", restore=False) == "Radarr: 10 exclusions removed"
-    assert mirrored() == {external_id: ("synced", True) for external_id in ids[10:]}
+    sent = len(lists.discord.messages)
+    lists.radarr.exclusions = lists.radarr.exclusions[more:]
+    done = "restored" if restore else "removed"
+    assert await exclusions.resolve_missing("radarr", restore) == f"Radarr: 10 exclusions {done}"
+    left = ids if restore else ids[10:]
+    later = ids[10:10 + more]
+    assert mirrored() == {external_id: ("synced", external_id in later) for external_id in left}
+    text = f"Radarr: {more} of {len(left)} exclusions missing, none removed here"
+    assert [message["embeds"][0]["description"] for message in lists.discord.messages[sent:]] == [text]
+    events = db.get().query("SELECT message FROM events WHERE level='warning' ORDER BY id")
+    assert [row["message"] for row in events] == ["Radarr: 10 of 30 exclusions missing, none removed here", text]
+    # They wait for a decision of their own.
+    assert (await exclusions.sync())["radarr"]["missing"] == more
+    assert await exclusions.resolve_missing("radarr", restore=False) == \
+        f"Radarr: {more} {'exclusion' if more == 1 else 'exclusions'} removed"
+    assert mirrored() == {external_id: ("synced", False) for external_id in left if external_id not in later}
 
 
 async def test_one_missing_title_can_be_changed_on_its_own(lists):

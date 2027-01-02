@@ -218,24 +218,25 @@ def _own(service: str) -> dict[int, dict]:
     return {int(row[column]): row for row in rows}
 
 
-def _vanished(mirror: dict[int, dict], remote: dict[int, dict], remove_missing: bool) -> tuple[set[int], bool]:
+def _vanished(mirror: dict[int, dict], remote: dict[int, dict], decided: bool) -> tuple[set[int], bool]:
     """Titles to hold because they are gone from the list there, and whether that starts now.
 
-    While some are held, others that go missing join them. remove_missing: the user decided about those held so far.
+    While some are held, others that go missing join them. decided: the user has just chosen what happens to those held
+    so far. What else is gone was not part of that choice, so it waits for the next one, even a single title.
     """
     synced = [external_id for external_id, row in mirror.items() if row["state"] == "synced"]
     gone = {external_id for external_id in synced if external_id not in remote}
-    if remove_missing:
-        gone = {external_id for external_id in gone if not mirror[external_id]["missing_at"]}
-    if any(mirror[external_id]["missing_at"] for external_id in gone):
+    held = {external_id for external_id in gone if mirror[external_id]["missing_at"]}
+    if decided:
+        return gone - held, gone != held
+    if held:
         return gone, False
     if len(gone) >= HOLD_MIN and len(gone) > len(synced) * HOLD_SHARE:
         return gone, True
     return set(), False
 
 
-async def _sync(service: str, write: bool = True, remove_missing: bool = False,
-                started: list[str] | None = None) -> dict:
+async def _sync(service: str, started: list[str], write: bool = True, decided: bool = False) -> dict:
     remote = await library.exclusion_list(service)
     database = db.get()
     own = _own(service)
@@ -249,15 +250,13 @@ async def _sync(service: str, write: bool = True, remove_missing: bool = False,
                 "INSERT OR IGNORE INTO arr_exclusions (service, external_id, title, year, state, added_at) "
                 "VALUES (?,?,?,?, 'add', ?)", (service, external_id, media["title"], media.get("year"), db.now()))
             mirror[external_id] = _mirror(service, external_id)
-    held, starts = _vanished(mirror, remote, remove_missing)
+    held, starts = _vanished(mirror, remote, decided)
     if held:  # recorded before anything is written there, which can fail
         for external_id in held:  # its entry's number may belong to another title there by now
             database.update_where("arr_exclusions", {"service": service, "external_id": external_id},
                                   {"arr_id": None, "missing_at": mirror[external_id]["missing_at"] or db.now()})
         if starts:
-            event("warning", "lists", missing_text(service))
-            if started is not None:
-                started.append(service)
+            started.append(service)
     added = removed = 0
     for external_id, row in list(mirror.items()):
         there = remote.get(external_id)
@@ -315,7 +314,7 @@ async def sync(write: bool = True) -> dict[str, dict]:
                 if not arr.configured(service):
                     continue
                 try:
-                    results[service] = await _sync(service, write, started=started)
+                    results[service] = await _sync(service, started, write)
                 except arr.ArrError as exc:
                     results[service] = {"error": str(exc)}
                     log.warning("Exclusions with %s: %s", service, exc)
@@ -346,6 +345,7 @@ def missing_text(service: str) -> str:
 async def _announce(names: list[str]) -> None:
     for service in names:
         if text := missing_text(service):
+            event("warning", "lists", text)
             await notify.send("error", f"Exclusions missing in {arr.label(service)}", text, path="/lists/exclusions")
 
 
@@ -365,7 +365,7 @@ async def resolve_missing(service: str, restore: bool) -> str:
             if restore:  # they stay pending if the service cannot be reached now
                 db.get().execute("UPDATE arr_exclusions SET state='add', missing_at=NULL "
                                  "WHERE service=? AND state='synced' AND missing_at IS NOT NULL", (service,))
-            result = await _sync(service, remove_missing=not restore, started=started)
+            result = await _sync(service, started, decided=True)
     finally:
         await _announce(started)
     if not restore:
