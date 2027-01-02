@@ -18,6 +18,9 @@ It needs nothing but Python. Addresses and keys come from the environment; leave
 Programarr talks to the services through a relay in this script. It passes everything on as it is, and changes one kind
 of answer for each case. "Set up again" needs no relay: there the exclusions are deleted in the service itself.
 
+A case that had nothing to lose in this stack counts as skipped. For the mirrored collection and playlist, TMDB has to
+be set up and to know at least two of the movies.
+
 Exit status: 0 when every case that could run has passed, 1 when one failed, 2 when the suite did not start.
 """
 from __future__ import annotations
@@ -34,6 +37,7 @@ import urllib.error
 import urllib.request
 import uuid
 import zlib
+from collections import Counter
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from http.cookiejar import CookieJar
@@ -310,7 +314,7 @@ class Suite:
         self.posters.append(card["key"])
 
     def _mirrors(self) -> None:
-        """A flow from a movie library into a collection and a playlist. Without TMDB it finds no titles."""
+        """A flow from a movie library into a collection and a playlist. Without TMDB there is neither."""
         lib = next((lib for lib in self.libraries if lib["type"] == "movie"), None)
         if lib is None:
             return
@@ -322,9 +326,11 @@ class Suite:
         ]
         edges = [{"source": "in", "port": "out", "target": target} for target in ("collection", "playlist")]
         graph = {"nodes": nodes, "edges": edges}
-        self.flow = self.app.call("POST", "/api/flows", {"name": NAME, "graph": graph})["id"]
-        self.app.call("PUT", f"/api/flows/{self.flow}", {"dry_run": False})
-        self.app.job(f"/api/flows/{self.flow}/run")
+        flow = self.app.call("POST", "/api/flows", {"name": NAME, "graph": graph})["id"]
+        with contextlib.suppress(Failed):  # TMDB is not set up
+            self.app.call("PUT", f"/api/flows/{flow}", {"dry_run": False})
+            self.app.job(f"/api/flows/{flow}/run")
+            self.flow = flow
 
     # -- looking ------------------------------------------------------------------------------------------
 
@@ -390,6 +396,13 @@ class Suite:
         self.sync()
         self.compare(self.state(), "afterwards")
 
+    def need_mirrors(self) -> None:
+        """At the end of a case about them: one that was not there, or had one title only, could lose nothing."""
+        mirrors = self.before["mirrors in Plex"]
+        if missing := [kind for kind in ("collection", "playlist") if len(mirrors.get(kind, [])) < 2]:
+            raise Skipped(f"no mirrored {' or '.join(missing)} with two titles to lose (is TMDB set up?), "
+                          "the rest was kept")
+
     def go_on(self) -> None:
         """After a failed case: what can come back does, and what is left is the start for the next case."""
         enabled = {"enabled": [lib["key"] for lib in self.libraries]}
@@ -423,6 +436,7 @@ def plex_listing(change: Change | None) -> Callable[[Suite, Relay], None]:
             suite.sync()
             suite.compare(suite.kept(), "while the answer was wrong")
         suite.check_afterwards()
+        suite.need_mirrors()
     return run
 
 
@@ -436,6 +450,8 @@ def plex_libraries(change: Change | None) -> Callable[[Suite, Relay], None]:
 
 
 def plex_rows(suite: Suite, relay: Relay) -> None:
+    if all(len(rows) < 2 for rows in suite.before["Home order"].values()):
+        raise Skipped("Plex has no library with two rows for Home")
     with relay.wrong("plex", r"/hubs/sections/\d+/manage", ONE):
         for lib in suite.libraries:
             with contextlib.suppress(Failed):
@@ -475,8 +491,8 @@ def set_up_again(name: str) -> Callable[[Suite, Relay], None]:
 
 def media_away(suite: Suite, _: Relay) -> None:
     """The share is not mounted: the folders are there, but empty."""
-    if suite.media is None:
-        raise Skipped("MEDIA_DIR is not set")
+    if not suite.before["poster files"]:
+        raise Skipped("MEDIA_DIR is not set, or there is no poster below it")
     folders = [path for path in suite.media.iterdir() if path.is_dir() and not path.name.startswith(".")]
     away = [(path, path.with_name(f".{path.name}-away")) for path in folders]
     for path, hidden in away:
@@ -494,6 +510,7 @@ def media_away(suite: Suite, _: Relay) -> None:
     if written:
         raise Failed(f"written into the empty folders: {', '.join(written[:5])}")
     suite.check_afterwards()
+    suite.need_mirrors()
 
 
 CASES: dict[str, Callable[[Suite, Relay], None]] = {
@@ -537,9 +554,6 @@ def main() -> int:
     except (Refused, Failed, OSError) as exc:
         print(f"did not start: {re.sub(r'https?://[^ /)]+', '<address>', str(exc))}")
         return 2
-    for kind in ("collection", "playlist"):
-        if len(suite.before["mirrors in Plex"].get(kind, [])) < 2:
-            print(f"note: no mirrored {kind}, the flow found too few titles (is TMDB set up?)")
     for name, run in CASES.items():
         if any(text.lower() in name.lower() for text in args.skip):
             outcome, detail = "skipped", "left out with --skip"
@@ -559,7 +573,9 @@ def main() -> int:
     passed = all(row["outcome"] != "FAILED" for row in results)
     if args.report:
         args.report.write_text(json.dumps({"passed": passed, "cases": results}, indent=2), encoding="utf-8")
-    print(f"{sum(row['outcome'] == 'passed' for row in results)} of {len(results)} cases passed")
+    count = Counter(row["outcome"] for row in results)
+    skipped = f", {count['skipped']} skipped" if count["skipped"] else ""
+    print(f"{count['passed']} of {len(results)} cases passed{skipped}")
     return 0 if passed else 1
 
 
