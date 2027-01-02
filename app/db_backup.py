@@ -164,7 +164,9 @@ def _files(kind: str | None = None) -> list[tuple[datetime, str, Path]]:
 
 
 def _schema(path: Path) -> int | None:
-    """PRAGMA user_version, read from the header without opening the database."""
+    """PRAGMA user_version, read from the header without opening the database. A log beside it can have another one."""
+    if _log_of(path):
+        return db.version(path)
     with open(path, "rb") as file:
         header = file.read(100)
     if len(header) < 100 or not header.startswith(b"SQLite format 3\0"):
@@ -230,13 +232,11 @@ def before_update() -> None:
     there is no update. One that failed can be tried many times, so a database that did not change is kept once."""
     _adopt()
     live = _live()
-    if not live.exists():
-        return
+    schema = db.version(live)
+    if not schema or schema >= db.SCHEMA_VERSION:
+        return  # no update, or a database this version cannot use, which then stays exactly as it is
     with contextlib.suppress(sqlite3.Error), contextlib.closing(sqlite3.connect(live)) as conn:
         conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchall()  # the last start may have been cut off, its update too
-    schema = _schema(live)
-    if not schema or schema >= db.SCHEMA_VERSION:
-        return
     try:
         newest = next((path for _, _, path in _files(BEFORE_UPDATE)), None)
         if newest is None or _log_of(live) or not filecmp.cmp(live, newest, shallow=False):

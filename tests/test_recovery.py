@@ -44,6 +44,15 @@ def change(*statements: str) -> None:
         conn.commit()
 
 
+def cut_off(statement: str) -> None:
+    """The app was killed right after this, so it is only in the log beside the database."""
+    db.close()
+    with closing(sqlite3.connect(db_backup._live())) as conn:
+        conn.setconfig(sqlite3.SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, True)
+        conn.execute(statement)
+        conn.commit()
+
+
 def of_kind(kind: str) -> list[db_backup.Backup]:
     return [backup for backup in db_backup.listing() if backup.kind == kind]
 
@@ -114,6 +123,28 @@ def test_a_damaged_database():
         assert [backup.problem for backup in of_kind(BEFORE_RESTORE)] == ["Not readable"]
 
 
+@pytest.mark.parametrize(("statement", "damaged", "problem", "kept"), [
+    (f"PRAGMA user_version={NEWER}", False, "comes from a newer version", "Made by a newer version of Programarr"),
+    ("UPDATE settings SET value='1' WHERE key='base_url'", True, "file is not a database", "Not readable"),
+], ids=["newer", "damaged"])
+def test_a_database_it_cannot_use_stays_as_it_is(statement, damaged, problem, kept):
+    """The newer version goes on with it, or somebody repairs it. So this one changes neither the file nor its log."""
+    live = db_backup._live()
+    log = live.with_name(f"{live.name}-wal")
+    cut_off(statement)
+    if damaged:
+        live.write_bytes(b"not a database" * 100)
+    before = live.read_bytes(), log.read_bytes()
+    assert before[1]
+    with app() as client:
+        assert problem in page(client)["problem"]
+    assert (live.read_bytes(), log.read_bytes()) == before
+    with app() as client:
+        restore(client, of_kind(MANUAL)[0])
+        assert [backup.problem for backup in of_kind(BEFORE_RESTORE)] == [kept]
+        assert of_kind(BEFORE_RESTORE)[0].path.read_bytes() == before[0]
+
+
 def test_a_restore_that_fails_leaves_everything_as_it_was(monkeypatch):
     change(f"PRAGMA user_version={NEWER}")
     backup = of_kind(MANUAL)[0]
@@ -168,18 +199,9 @@ def test_each_update_keeps_the_database_of_before(update):
 
 
 def test_what_is_only_in_the_log_is_kept_too(update):
-    """Programarr was killed before the update: SQLite had not written everything back into the database."""
     old()
-    live = db_backup._live()
-    with closing(sqlite3.connect(live)) as conn:
-        conn.execute("PRAGMA wal_autocheckpoint=0")
-        conn.execute("UPDATE settings SET value='\"in the log\"' WHERE key='base_url'")
-        conn.commit()
-        for suffix in ("", "-wal"):
-            shutil.copyfile(f"{live}{suffix}", f"{live}.cut{suffix}")
-    for suffix in ("", "-wal"):
-        os.replace(f"{live}.cut{suffix}", f"{live}{suffix}")
-    assert content(live) == '"https://now.example.ch"'
+    cut_off("UPDATE settings SET value='\"in the log\"' WHERE key='base_url'")
+    assert content(db_backup._live()) == '"https://now.example.ch"'
     assert update() is None and settings.get("base_url") == "in the log"
     assert content(of_kind(BEFORE_UPDATE)[0].path) == '"in the log"'
 

@@ -5,7 +5,7 @@ import json
 import sqlite3
 import threading
 import time
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from pathlib import Path
 from typing import Any, Iterable
 
@@ -526,10 +526,27 @@ class Unusable(RuntimeError):
     """The database does not fit this version of the app. The message is for the user."""
 
 
+def version(path: Path) -> int | None:
+    """The schema of a database, also when it is only in the log beside it. This changes neither of them. None when the
+    database is missing or damaged."""
+    try:
+        with closing(sqlite3.connect(f"{path.absolute().as_uri()}?mode=ro", uri=True)) as conn:
+            return conn.execute("PRAGMA user_version").fetchone()[0]
+    except sqlite3.Error:
+        return None
+
+
+def _usable(schema: int) -> None:
+    if schema > SCHEMA_VERSION:
+        raise Unusable("The database comes from a newer version of Programarr "
+                       f"(schema {schema}, this version knows {SCHEMA_VERSION}).")
+
+
 class Database:
     def __init__(self, path: Path):
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
+        _usable(version(self.path) or 0)  # before it is opened for writing, which already changes its files
         self.lock = threading.RLock()
         self.conn = sqlite3.connect(str(self.path), check_same_thread=False, isolation_level=None)
         try:
@@ -561,9 +578,7 @@ class Database:
         current = self.conn.execute("PRAGMA user_version").fetchone()[0]
         if current == SCHEMA_VERSION:
             return
-        if current > SCHEMA_VERSION:
-            raise Unusable("The database comes from a newer version of Programarr "
-                           f"(schema {current}, this version knows {SCHEMA_VERSION}).")
+        _usable(current)
         with self.lock:
             script = ""
             if current < 1:

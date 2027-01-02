@@ -589,8 +589,10 @@ def test_fresh_database_and_upgrades(tmp_path, monkeypatch):
     }
     database.close()
     monkeypatch.setattr(db, "SCHEMA_VERSION", 1)
-    with pytest.raises(db.Unusable, match="newer version of Programarr"):
-        db.Database(path)
+    for _ in range(2):  # the second time its version cannot be read before it is opened
+        with pytest.raises(db.Unusable, match="newer version of Programarr"):
+            db.Database(path)
+        monkeypatch.setattr(db, "version", lambda path: None)
 
 
 def test_v21_upgrade_leaves_existing_flows_unbound(tmp_path):
