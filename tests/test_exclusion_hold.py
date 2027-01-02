@@ -200,17 +200,31 @@ async def test_one_missing_title_can_be_changed_on_its_own(lists):
     assert 360920 in lists.radarr.excluded and exclusions.missing()[0]["missing"] == 6
 
 
-@pytest.mark.parametrize("answer, message", [
-    ({"error": "starting"}, "Radarr sent no list of exclusions"),
-    ([], "Radarr sent no list of exclusions"),
-    ({"records": None, "totalRecords": 6}, "Radarr sent no list of exclusions"),
+@pytest.mark.parametrize("answer", [
+    {"error": "starting"},
+    [],
+    {"records": None, "totalRecords": 6},
+    {"records": []},  # without Radarr's own count nobody knows whether the list is empty or cut
+    {"records": [], "totalRecords": None},
+    {"records": [], "totalRecords": "many"},
+    {"records": [], "totalRecords": -1},
+    {"records": [{"id": 1, "tmdbId": 9001, "movieTitle": "Excluded 1"}], "totalRecords": 0},
+    {"records": [{"id": 1, "movieTitle": "Excluded 1"}, None], "totalRecords": 2},  # titles, but not which ones
 ])
-async def test_an_answer_that_is_no_list_is_an_error(lists, answer, message):
+async def test_an_answer_that_is_no_list_is_an_error(lists, answer):
     fill(lists, 6)
     await exclusions.sync()
     lists.radarr.exclusions_answer = answer
-    assert (await exclusions.sync())["radarr"] == {"error": message}
+    assert (await exclusions.sync())["radarr"] == {"error": "Radarr sent no list of exclusions"}
     assert set(mirrored().values()) == {("synced", False)}
+
+
+async def test_an_empty_list_with_its_count_is_an_answer(lists):
+    fill(lists, 2)
+    await exclusions.sync()
+    lists.radarr.exclusions_answer = {"page": 1, "pageSize": 1000, "totalRecords": 0, "records": []}
+    assert (await exclusions.sync())["radarr"]["count"] == 0  # two at once: tidied up there, not held
+    assert mirrored() == {}
 
 
 async def test_an_older_radarr_has_to_send_a_list_too(lists):

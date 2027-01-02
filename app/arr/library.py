@@ -244,11 +244,11 @@ async def exclusion_list(service: str) -> dict[int, dict]:
         page = 1
         while True:
             data = await get(service, f"{path}/paged", {"page": page, "pageSize": PAGE_SIZE})
-            records = data.get("records") if isinstance(data, dict) else None
-            if not isinstance(records, list):
+            data = data if isinstance(data, dict) else {}
+            records, total = data.get("records"), _int_or_none(data.get("totalRecords"))
+            if not isinstance(records, list) or total is None or total < len(records):
                 raise ArrError(unreadable)
             rows += records
-            total = _int_or_none(data.get("totalRecords")) or 0
             if len(rows) >= total:
                 break
             if not records or page >= 100:
@@ -264,6 +264,8 @@ async def exclusion_list(service: str) -> dict[int, dict]:
     for row in rows:
         if isinstance(row, dict) and (found := _exclusion(service, row)):
             result[found[0]] = found[1]
+    if rows and not result:
+        raise ArrError(unreadable)
     return result
 
 
