@@ -1,14 +1,14 @@
 """The Radarr and Sonarr outputs: add new titles with their tags, compare with MDBList.
 
-Titles in Plex, Radarr or Sonarr stay as they are: no tags afterwards. A dry run reads Radarr and
-Sonarr but writes nothing.
+Titles in Plex, Radarr or Sonarr stay as they are: no tags afterwards. New ones need room in the root folder and stay
+within a limit per run and per day. A dry run reads Radarr and Sonarr but writes nothing.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass, field
 
 from .. import arr, db, jobs
-from ..arr import library
+from ..arr import library, limits
 from ..media import mdblist
 from ..media import store as media_store
 from ..lists import runs
@@ -22,14 +22,14 @@ class Sent:
     counts: dict[str, int] = field(default_factory=lambda: {key: 0 for key in
                                                              ("added", "tagged", "present", "skipped", "failed")})
     notes: list[str] = field(default_factory=list)
-    limited: bool = False
 
     def put(self, title: Title, port: str, detail: str) -> None:
         self.verdicts[title.media_id] = Verdict(port, detail)
         self.counts[port] += 1
 
 
-async def send(node: ArrOutput, config: dict, titles: list[Title], dry_run: bool) -> Sent:
+async def send(node: ArrOutput, config: dict, titles: list[Title], dry_run: bool, day: limits.Day) -> Sent:
+    """day: what the outputs of this run, and all flows before it, leave of the titles for today."""
     service = node.service
     name = arr.label(service)
     kind = "movie" if service == "radarr" else "show"
@@ -46,7 +46,7 @@ async def send(node: ArrOutput, config: dict, titles: list[Title], dry_run: bool
         return sent
     profile = next((row["name"] for row in options["profiles"] if row["id"] == config["quality_profile"]),
                    f"profile {config['quality_profile']}")
-    if not any(row["path"].rstrip("/") == config["root_folder"].rstrip("/") for row in options["root_folders"]):
+    if not library.root_folder(options, config["root_folder"]):
         message = f"{name} has no root folder {config['root_folder']}"
         for title in titles:
             sent.put(title, "failed", message)
@@ -55,8 +55,10 @@ async def send(node: ArrOutput, config: dict, titles: list[Title], dry_run: bool
     in_plex = media_store.in_plex([title.media_id for title in titles])
     known: set[int] | None = None  # what Radarr or Sonarr has, loaded once at the first eligible title
     index_error: str | None = None
+    no_room: str | None = None  # why the root folder takes nothing, looked up at the first new title
     tag_ids: list[int] | None = None  # looked up (and created) with the first title added
     added = 0
+    limits_reached: list[str] = []
     ordered = by_rank(titles)
     for index, title in enumerate(ordered):
         jobs.progress(index, len(ordered), f"{name}: {title.media.get('title')}")
@@ -90,14 +92,28 @@ async def send(node: ArrOutput, config: dict, titles: list[Title], dry_run: bool
         if external_id in known:  # tags only go on with a new title
             sent.put(title, "present", "")
             continue
+        if no_room is None:
+            no_room = await limits.no_room(service, config["root_folder"])
+            if no_room:
+                sent.notes.append(f"{name}: nothing added, {no_room[0].lower()}{no_room[1:]}")
+            if not dry_run:
+                await limits.report(service, config["root_folder"], no_room)
+        if no_room:
+            sent.put(title, "skipped", no_room)
+            continue
         if added >= config["limit"]:
             sent.put(title, "skipped", f"Over the limit of {config['limit']} new titles per run")
-            sent.limited = True
+            limits_reached.append(f"{name}: limit of {config['limit']} new titles reached")
+            continue
+        if full := day.full():
+            sent.put(title, "skipped", f"Over the limit of {full} new titles per day (all flows)")
+            limits_reached.append(f"{name}: limit of {full} new titles per day reached (all flows)")
             continue
         detail = f"{profile}, {config['root_folder']}"
         if dry_run:
             known.add(external_id)
             added += 1
+            day.add()
             sent.put(title, "added", detail)
             continue
         try:
@@ -112,9 +128,9 @@ async def send(node: ArrOutput, config: dict, titles: list[Title], dry_run: bool
             continue
         known.add(external_id)
         added += 1
+        day.add()
         sent.put(title, "added", detail)
-    if sent.limited:
-        sent.notes.append(f"{name}: limit of {config['limit']} new titles reached")
+    sent.notes.extend(dict.fromkeys(limits_reached))
     return sent
 
 

@@ -17310,6 +17310,14 @@
             "type": "boolean",
             "title": "Sonarr Key"
           },
+          "arr_min_free_gb": {
+            "type": "integer",
+            "title": "Arr Min Free Gb"
+          },
+          "arr_daily_limit": {
+            "type": "integer",
+            "title": "Arr Daily Limit"
+          },
           "tautulli_enabled": {
             "type": "boolean",
             "title": "Tautulli Enabled"
@@ -17498,6 +17506,8 @@
           "sonarr_url",
           "sonarr_external_url",
           "sonarr_key",
+          "arr_min_free_gb",
+          "arr_daily_limit",
           "tautulli_enabled",
           "tautulli_url",
           "tautulli_key",

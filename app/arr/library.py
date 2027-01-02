@@ -183,7 +183,7 @@ async def options(service: str, fresh: bool = False) -> dict:
     result = {
         "profiles": [{"id": int(row["id"]), "name": str(row.get("name") or row["id"])}
                      for row in profiles or [] if isinstance(row, dict) and row.get("id") is not None],
-        "root_folders": [{"path": str(row["path"]), "free_space": row.get("freeSpace")}
+        "root_folders": [{"path": str(row["path"]), "free_space": _int_or_none(row.get("freeSpace"))}
                          for row in folders or [] if isinstance(row, dict) and row.get("path")],
         "tags": [{"id": int(row["id"]), "label": str(row.get("label") or "")}
                  for row in tags or [] if isinstance(row, dict) and row.get("id") is not None],
@@ -192,6 +192,24 @@ async def options(service: str, fresh: bool = False) -> dict:
     cache.put(f"arr:profiles:{service}", {str(row["id"]): row["name"] for row in result["profiles"]},
               PROFILE_NAMES_SECONDS)
     return result
+
+
+def root_folder(known: dict, path: str) -> dict | None:
+    """A root folder among the options, with or without a slash at its end."""
+    return next((row for row in known["root_folders"] if row["path"].rstrip("/") == path.rstrip("/")), None)
+
+
+async def free_space(service: str, path: str) -> int | None:
+    """Free bytes in a root folder now, None when Radarr or Sonarr does not say. They look for five seconds only, which
+    a disk that has to spin up can take, so they are asked once more."""
+    for _ in range(2):
+        try:
+            folder = root_folder(await options(service, fresh=True), path)
+        except ArrError:
+            return None
+        if folder and folder["free_space"] is not None:
+            return folder["free_space"]
+    return None
 
 
 def profile_name(service: str, profile_id) -> str | None:

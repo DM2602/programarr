@@ -170,6 +170,8 @@ These are settled. They can look like gaps or bugs, so do not "fix" them on the 
 - The main automation switch is off by default. Overlays have their own **Go live** per library.
 - Programarr never removes a title or file from Radarr or Sonarr, only entries of their exclusion lists. Titles that
   are already there keep their profile and tags.
+- Flows add nothing to a root folder with less free space than the minimum, or whose free space is not known. A limit
+  per day counts over all flows, on top of the limit per run. Both are on for everyone, with 200 GB and 40 titles.
 - Existing poster files are archived before they are replaced. Automation leaves manual posters alone.
 - Franchises that already exist when a library is first read wait for **Apply**, even with automation on.
 - Only the user links a franchise to a poster set. The set is for its movies. The franchise's own poster in Plex stays
