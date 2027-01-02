@@ -200,11 +200,11 @@ def root_folder(known: dict, path: str) -> dict | None:
 
 
 async def free_space(service: str, path: str) -> int | None:
-    """Free bytes in a root folder, None when Radarr or Sonarr does not say. They look for five seconds only, which a
-    disk that has to spin up can take, so they are asked once more."""
-    for fresh in (False, True):
+    """Free bytes in a root folder now, None when Radarr or Sonarr does not say. They look for five seconds only, which
+    a disk that has to spin up can take, so they are asked once more."""
+    for _ in range(2):
         try:
-            folder = root_folder(await options(service, fresh=fresh), path)
+            folder = root_folder(await options(service, fresh=True), path)
         except ArrError:
             return None
         if folder and folder["free_space"] is not None:

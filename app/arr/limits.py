@@ -53,4 +53,4 @@ class Day:
     @staticmethod
     def _added() -> int:
         stored = settings.get("arr_added")
-        return stored["count"] if stored.get("day") == date.today().isoformat() else 0
+        return int(stored.get("count") or 0) if stored.get("day") == date.today().isoformat() else 0

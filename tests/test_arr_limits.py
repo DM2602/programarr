@@ -50,7 +50,6 @@ def trending(world, movies=(), shows=()) -> None:
 
 async def run_with(world, movies=(), shows=(), dry_run: bool = False, **config) -> tuple[dict, list[str]]:
     trending(world, movies, shows)
-    library.reset()  # the options are kept for a minute
     result = await engine.run(flow(movies, shows, dry_run, **config))
     return result, store.run_detail(result["run"])["notes"]
 
@@ -74,6 +73,14 @@ async def test_nothing_is_added_below_the_minimum(charts):
     charts.radarr.root_folders[0]["freeSpace"] = 200 * GB
     result, notes = await run_with(charts, movies=(1, 2, 3))
     assert result["outcome"] == "ok" and notes == [] and added(charts)[0] == [2, 3]
+
+
+async def test_the_space_counts_as_it_is_now(charts):
+    """Radarr's options are kept for a minute while a flow is edited. Downloads can fill the disk in that time."""
+    await library.options("radarr")
+    charts.radarr.root_folders[0]["freeSpace"] = 20 * GB
+    _, notes = await run_with(charts, movies=(1,))
+    assert notes == ["Radarr: nothing added, 20 GB free in /data/movies, minimum 200 GB"] and added(charts)[0] == []
 
 
 async def test_each_root_folder_counts_for_itself(charts):
@@ -100,9 +107,9 @@ async def test_a_disk_that_wakes_up_is_asked_twice(charts, monkeypatch):
     options = library.options
 
     async def waking(service, fresh=False):
-        if fresh:
-            charts.radarr.root_folders[0]["freeSpace"] = 900 * GB
-        return await options(service, fresh)
+        known = await options(service, fresh)
+        charts.radarr.root_folders[0]["freeSpace"] = 900 * GB  # the next time it is awake
+        return known
 
     monkeypatch.setattr(library, "options", waking)
     result, notes = await run_with(charts, movies=(1,))
@@ -152,6 +159,9 @@ async def test_the_next_day_starts_at_zero(charts, monkeypatch):
     Day.current = datetime(2027, 1, 3)
     await run_with(charts, movies=(1, 2, 3))
     assert added(charts)[0] == [1, 2, 3] and settings.get("arr_added") == {"day": "2027-01-03", "count": 1}
+    settings.set("arr_added", {"day": "2027-01-03"})  # edited by hand
+    await run_with(charts, movies=(1, 2, 3, 4))
+    assert added(charts)[0] == [1, 2, 3, 4] and settings.get("arr_added") == {"day": "2027-01-03", "count": 1}
 
 
 async def test_a_dry_run_shows_the_limit_and_uses_nothing(charts):
