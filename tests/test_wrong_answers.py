@@ -559,6 +559,7 @@ SHORT = {  # source, what is wrong, the titles that are left
     "TMDB, an ID that is no ID": ("TMDB", lambda data: with_first(data, "results", id=True), 2),
     "TMDB list, a broken entry": ("TMDB list", lambda data: {**data, "items": without_title(data["items"])}, 1),
     "TMDB list, a title of no kind": ("TMDB list", lambda data: with_first(data, "items", media_type=None), 1),
+    "TMDB list, a kind of another form": ("TMDB list", lambda data: with_first(data, "items", media_type=["tv"]), 1),
     "IMDb, a broken entry": ("IMDb", lambda data: pages(data, titles_gone_from_imdb), 3),
     "IMDb list, a broken entry": ("IMDb list", lambda data: pages(data, titles_gone_from_imdb), 2),
     "IMDb list, no next page": ("IMDb list", lambda data: pages(data, more_without_an_end), 3),

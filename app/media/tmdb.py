@@ -210,7 +210,9 @@ async def page(path: str, kind: str, page_number: int = 1, params: dict | None =
         media_type = row.get("media_type") if isinstance(row, dict) else None
         if kind == "any" and media_type == "person":
             continue
-        row_kind = {"tv": "show", "movie": "movie"}.get(media_type) if kind == "any" else kind
+        row_kind = kind
+        if kind == "any":
+            row_kind = "show" if media_type == "tv" else "movie" if media_type == "movie" else ""
         if row_kind and (title := _readable(row_kind, row)):
             rows.append(title)
         else:
