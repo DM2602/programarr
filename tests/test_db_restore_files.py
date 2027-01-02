@@ -62,6 +62,13 @@ def clean(path: Path | str) -> bytes:
     return imaging.strip_stamp(data)
 
 
+def as_by_0_1_5(path: Path) -> None:
+    """Up to then the stamp did not say when the overlays were drawn."""
+    data = path.read_bytes()
+    info = {key: value for key, value in imaging.read_stamp(data).items() if key != "d"}
+    path.write_bytes(imaging.stamp(data, path.suffix, info))
+
+
 def backup_copy(key: str) -> Path | None:
     return backup.find(item(key), "movie", None)
 
@@ -93,7 +100,8 @@ async def test_overlays_drawn_again_since(titles, past):  # noqa: F811
     assert titles.dune_file.read_bytes() == before
 
 
-async def test_new_poster_with_overlays_since(titles, past):  # noqa: F811
+@pytest.mark.parametrize("version", ["0.1.5", "this"])
+async def test_new_poster_with_overlays_since(titles, past, version):  # noqa: F811
     dune = f"m:{titles.dune}"
     await engine.go_live("1")
     first = Path(store.state(dune)["original"])
@@ -101,13 +109,15 @@ async def test_new_poster_with_overlays_since(titles, past):  # noqa: F811
     await apply.apply(titles.dune, [Assignment(dune, upload_ref("movie", name="dune-new"))], "manual", "manual")
     written = slot(dune)
     assert not first.exists()
+    if version == "0.1.5":
+        as_by_0_1_5(titles.dune_file)
     past.back()
 
     await tasks.check_folders()
     now = slot(dune)
     assert (now["source"], now["mode"]) == ("upload", "manual")
     assert 0 <= written["applied_at"] - now["applied_at"] <= 1  # the stamp is made just before the file is written
-    assert now["written_sha1"] == written["written_sha1"] and store.in_place(dune) and not outside_changes()
+    assert now["written_sha1"] == now["file_sha1"] and store.in_place(dune) and not outside_changes()
     await backup.run()
     assert clean(backup_copy(titles.dune)) == poster_for("dune-new", "UP")
     assert (await engine.remove("1"))["lost"] == 0

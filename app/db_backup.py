@@ -314,6 +314,7 @@ def _prepare(source: Path, draft: Path) -> None:
         with contextlib.closing(db.Database(draft)) as database:
             # The job that made this backup was still running in it.
             database.execute("DELETE FROM jobs WHERE kind=? AND status IN ('queued','running')", (JOB,))
+            database.conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchall()  # only the file itself takes the place
         _flush(draft)
     except (BackupError, sqlite3.Error, OSError, RuntimeError) as exc:
         raise BackupError(f"This backup cannot be used: {_reason(exc)}") from exc

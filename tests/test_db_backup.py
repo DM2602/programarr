@@ -10,6 +10,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from datetime import datetime
+from pathlib import Path
 
 import pytest
 
@@ -333,16 +334,34 @@ def test_an_unusable_backup_changes_nothing(world, client, damage, message):  # 
         assert message == backups(client)[0]["problem"]
 
 
-def test_an_older_version_is_brought_up_to_date(world, client):  # noqa: F811
-    path = db_backup.root() / "programarr-2026-11-20-030000-nightly.db"
-    path.parent.mkdir(parents=True)
+def version_17(path: Path) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
     with closing(sqlite3.connect(path)) as conn:
         conn.executescript("".join(getattr(db, f"SCHEMA_V{n}") for n in range(1, 18)) + "\nPRAGMA user_version=17;")
         conn.execute("INSERT INTO settings VALUES ('base_url', '\"https://v17.example.ch\"')")
         conn.commit()
+    return path
+
+
+def test_an_older_version_is_brought_up_to_date(world, client):  # noqa: F811
+    path = version_17(db_backup.root() / "programarr-2026-11-20-030000-nightly.db")
     restore(client, path.name)
     assert db.get().scalar("PRAGMA user_version") == db.SCHEMA_VERSION and settings.get("base_url") == "https://v17.example.ch"
     assert content(path, "PRAGMA user_version") == 17  # the backup itself stays as it was
+
+
+def test_what_takes_the_place_is_one_file(tmp_path, monkeypatch):
+    """When SQLite cannot write the log back on closing it says nothing, and the log does not come along."""
+    backup, draft, connect = version_17(tmp_path / "backup.db"), tmp_path / "draft.db", sqlite3.connect
+
+    def leaves_its_log(*args, **kwargs) -> sqlite3.Connection:
+        conn = connect(*args, **kwargs)
+        conn.setconfig(sqlite3.SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, True)
+        return conn
+
+    monkeypatch.setattr(sqlite3, "connect", leaves_its_log)
+    db_backup._prepare(backup, draft)
+    assert content(draft, "PRAGMA user_version") == db.SCHEMA_VERSION
 
 
 def test_back_out_when_the_restored_database_does_not_work(world, client, monkeypatch):  # noqa: F811
