@@ -14,10 +14,12 @@ import json
 import logging
 import os
 import re
+import sqlite3
 import sys
 import tempfile
 import threading
 import time
+from contextlib import closing
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
@@ -71,6 +73,11 @@ def start_server(data_root: Path):
     world.configure()
     asyncio.run(build(world))
 
+    return world, *serve()
+
+
+def serve():
+    """Runs the app in a thread, until it is told to exit."""
     import uvicorn
 
     from app.main import app
@@ -82,7 +89,12 @@ def start_server(data_root: Path):
         if server.started:
             break
         time.sleep(0.1)
-    return world, server, thread
+    return server, thread
+
+
+def stop(server, thread) -> None:
+    server.should_exit = True
+    thread.join(timeout=10)
 
 
 class Steps:
@@ -124,7 +136,8 @@ def drag(page, source, target) -> None:
     page.mouse.up()
 
 
-def run_browser(world, keep: bool, shots: Path | None) -> int:
+def run_browser(world, running: list, keep: bool, shots: Path | None) -> int:
+    """running: the server and its thread, replaced when a step starts the app again."""
     from PIL import Image
     from playwright.sync_api import sync_playwright
 
@@ -2127,6 +2140,36 @@ def run_browser(world, keep: bool, shots: Path | None) -> int:
         config.APP_AUTH = "off"
         steps.ok("Without APP_PASSWORD the app stays locked and names the setting", page)
 
+        # 46
+        stop(*running)
+        db.close()
+        with closing(sqlite3.connect(config.DATA_DIR / "programarr.db")) as conn:
+            conn.execute(f"PRAGMA user_version={db.SCHEMA_VERSION + 1}")
+        config.APP_PASSWORD = "e2e"  # pragma: allowlist secret
+        running[:] = serve()
+        goto(page, "/flows")
+        page.fill("input[type=password]", "e2e")
+        page.click("button[type=submit]")
+        recovery = page.locator("[data-recovery]")
+        recovery.wait_for()
+        assert "The database comes from a newer version of Programarr" in recovery.inner_text()
+        assert page.locator("nav").count() == 0 and page.request.get(BASE + "/api/status").status == 503
+        page.set_viewport_size({"width": 390, "height": 844})
+        assert not page.evaluate("() => document.documentElement.scrollWidth > window.innerWidth + 1")
+        page.set_viewport_size({"width": 1360, "height": 900})
+        steps.ok("A database from a newer version: sign-in, then only the backups", page)
+        recovery.locator("[data-backup=manual]").get_by_role("button", name="Restore").click()
+        page.get_by_role("dialog").get_by_role("button", name="Restore", exact=True).click()
+        page.wait_for_selector("[data-recovery]", state="detached")
+        page.wait_for_selector(".flow-row")
+        assert page.request.get(BASE + "/api/status").ok
+        goto(page, "/settings/database")
+        newer = page.locator("[data-backup=before-restore]").first
+        assert "Made by a newer version of Programarr" in newer.inner_text()
+        assert newer.get_by_role("button", name="Restore").is_disabled()
+        config.APP_PASSWORD = ""
+        steps.ok("A backup restored there: the app goes on with it, the newer database is kept", page)
+
         assert not errors, errors
         browser.close()
     print(f"\n{steps.done} steps passed.")
@@ -2143,12 +2186,11 @@ def main() -> int:
     parser.add_argument("--shots", type=Path, default=None, help="save a screenshot after each step")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="programarr-e2e-") as tmp:
-        world, server, thread = start_server(Path(tmp))
+        world, *running = start_server(Path(tmp))
         try:
-            return run_browser(world, args.keep, args.shots)
+            return run_browser(world, running, args.keep, args.shots)
         finally:
-            server.should_exit = True
-            thread.join(timeout=10)
+            stop(*running)
             from app import db
 
             db.get().close()

@@ -156,7 +156,8 @@ async def database_backups():
                      "bytes": backup.size, "problem": backup.problem} for backup in found],
         "folder": str(db_backup.root()),
         "keep": db_backup.KEEP,
-        "next": db_backup.next_at(db.now()),
+        "next": None if db.problem else db_backup.next_at(db.now()),
+        "problem": db.problem,
     }
 
 

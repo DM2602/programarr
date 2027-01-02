@@ -226,7 +226,7 @@ def test_password_protects_data_but_not_the_shell_or_hooks(world, client):
     config.APP_PASSWORD = "secret"  # pragma: allowlist secret
     state = client.get("/api/auth/state").json()
     assert state == {"password_required": True, "password_missing": False, "signed_in": False,
-                     "version": config.VERSION}
+                     "recovery": False, "version": config.VERSION}
     assert client.get("/api/status").status_code == 401
     assert client.get("/api/status").json()["detail"] == "Sign in required"
     assert client.get("/img/slot/m:1").status_code == 401

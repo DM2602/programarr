@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
@@ -15,6 +16,8 @@ from .posters import refsign
 from .posters import tasks as poster_tasks
 from .posters.sources import mediux, mediux_account
 from .web import auth, hooks
+
+log = logging.getLogger("programarr")
 
 
 class Busy(Exception):
@@ -61,8 +64,23 @@ class Requests:
 requests = Requests()
 
 
+async def begin() -> None:
+    """The start of the process. With a database that cannot be used, the app runs without one: then it only offers
+    the backups, and starts for real with the one the user restores."""
+    try:
+        start()
+    except Exception as exc:
+        log.exception("The database cannot be used")
+        await stop()
+        db.close()
+        db.problem = str(exc) if isinstance(exc, db.Unusable) else f"The database cannot be opened: {exc or type(exc).__name__}."
+
+
 def start() -> None:
     """Open the database and forget everything that was read from another one."""
+    from . import db_backup  # it starts the app again itself
+
+    db_backup.before_update()
     db.init(config.DATA_DIR / "programarr.db")
     settings.reset_cache()
     refsign.reset()
@@ -78,6 +96,7 @@ def start() -> None:
     jobs.runner.start(scheduler=config.SCHEDULER)
     if config.SCHEDULER:
         jobs.runner.later(20, poster_tasks.refresh_mediux)  # names renamed at MediUX' move, followed designers
+    db.problem = None
 
 
 async def stop() -> None:

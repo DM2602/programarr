@@ -5,7 +5,7 @@
 Programarr keeps what you set up in one database. It backs this database up every night and can go back to any
 of these backups.
 
-[What is in a backup](#what-is-in-a-backup) · [Restore](#restore) · [After a restore](#after-a-restore) · [A copy on another disk](#a-copy-on-another-disk) · [When Programarr does not start](#when-programarr-does-not-start)
+[What is in a backup](#what-is-in-a-backup) · [Restore](#restore) · [After a restore](#after-a-restore) · [A copy on another disk](#a-copy-on-another-disk) · [When the database cannot be used](#when-the-database-cannot-be-used) · [Go back to an older version](#go-back-to-an-older-version)
 
 ## What is in a backup
 
@@ -20,9 +20,10 @@ overlays are in the `data` folder.
 | Nightly | At 03:00 in the time zone of the container (`TZ`). When Programarr was off, at the next start. | 7 |
 | Manual | **Back up now** under **Settings › Database** | 3 |
 | Before restore | Right before you restore another backup | 3 |
+| Before update | Right before a new version of Programarr changes the database. Without this backup there is no update. | 5 |
 
-Each backup is checked before an older one is deleted. When a nightly backup fails, Discord gets a message and
-Programarr tries again every hour.
+Nightly and manual backups are checked before an older one is deleted. When a nightly backup fails, Discord gets a
+message and Programarr tries again every hour.
 
 ## Restore
 
@@ -59,15 +60,36 @@ your server, or mount a folder from another disk in `docker-compose.yml`:
 The user from `PUID` and `PGID` needs write access to it. A backup from elsewhere appears in the list when you put it
 into this folder under a name like `programarr-2027-01-01-030000-manual.db`.
 
-## When Programarr does not start
+## When the database cannot be used
 
-Put the backup in place by hand:
+Programarr then starts with a page that lists the backups and says what is wrong:
+
+- The database comes from a newer version, because you went back to an older one.
+- An update of the database failed. Nothing in it was changed then.
+- The database is damaged.
+
+Sign in as usual and choose **Restore** next to a backup. Programarr goes on with it without a restart, and keeps the
+database from before as **Before restore**. Until then, flows, webhooks, and all other pages are off.
+
+The container stays healthy meanwhile, so that a reverse proxy still leads to the page. `/health` answers with
+`"ok": false`.
+
+## Go back to an older version
+
+1. Set the older version in `docker-compose.yml` and run `docker compose up -d programarr`.
+2. Open Programarr. If the newer version changed the database, you see the list of backups. Choose the latest one
+   marked **Before update**.
+
+What you changed after that backup is gone. If you update again later, you can restore the one marked
+**Before restore** in the newer version.
+
+Version 0.1.5 and earlier do not have this page. For them, put the backup in place by hand:
 
 ```sh
 docker compose stop programarr
 mkdir data/broken && mv data/programarr.db* data/broken/
-cp data/database-backups/programarr-2027-01-01-030000-nightly.db data/programarr.db
+cp data/database-backups/programarr-2027-01-01-030000-before-update.db data/programarr.db
 docker compose up -d programarr
 ```
 
-Then choose **Rescan all folders** under **Settings › About**.
+Then choose **Rescan all folders** under **Settings › About**. This also works when Programarr does not start at all.

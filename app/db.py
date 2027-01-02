@@ -2,11 +2,10 @@
 from __future__ import annotations
 
 import json
-import shutil
 import sqlite3
 import threading
 import time
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from pathlib import Path
 from typing import Any, Iterable
 
@@ -523,24 +522,49 @@ CREATE TABLE playlist_outputs (
 """
 
 
+class Unusable(RuntimeError):
+    """The database does not fit this version of the app. The message is for the user."""
+
+
+def version(path: Path) -> int | None:
+    """The schema of a database, also when it is only in the log beside it. This changes neither of them. None when the
+    database is missing or damaged."""
+    try:
+        with closing(sqlite3.connect(f"{path.absolute().as_uri()}?mode=ro", uri=True)) as conn:
+            return conn.execute("PRAGMA user_version").fetchone()[0]
+    except sqlite3.Error:
+        return None
+
+
+def _usable(schema: int) -> None:
+    if schema > SCHEMA_VERSION:
+        raise Unusable("The database comes from a newer version of Programarr "
+                       f"(schema {schema}, this version knows {SCHEMA_VERSION}).")
+
+
 class Database:
     def __init__(self, path: Path):
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
+        _usable(version(self.path) or 0)  # before it is opened for writing, which already changes its files
         self.lock = threading.RLock()
         self.conn = sqlite3.connect(str(self.path), check_same_thread=False, isolation_level=None)
-        self.conn.row_factory = sqlite3.Row
-        self.conn.execute("PRAGMA journal_mode=WAL")
-        self.conn.execute("PRAGMA foreign_keys=ON")
-        self.conn.execute("PRAGMA busy_timeout=5000")
-        self._private()
-        self._migrate()
+        try:
+            self.conn.row_factory = sqlite3.Row
+            self.conn.execute("PRAGMA journal_mode=WAL")
+            self.conn.execute("PRAGMA foreign_keys=ON")
+            self.conn.execute("PRAGMA busy_timeout=5000")
+            self._private()
+            self._migrate()
+        except BaseException:
+            self.conn.close()
+            raise
 
     def _private(self) -> None:
         """The database holds the keys of Plex, Radarr, Sonarr and the sources: for its owner only,
         whatever UMASK the media files need (SQLite gives -wal and -shm the same rights)."""
         for path in (self.path, self.path.with_name(self.path.name + "-wal"),
-                     self.path.with_name(self.path.name + "-shm"), *self.path.parent.glob("programarr-pre-v*.db")):
+                     self.path.with_name(self.path.name + "-shm")):
             try:
                 if path.exists():
                     path.chmod(0o600)
@@ -549,20 +573,12 @@ class Database:
 
     # -- schema ---------------------------------------------------------
     def _migrate(self) -> None:
+        """Brings the tables up to this version, all at once or not at all. At the start of the app, db_backup keeps a
+        copy before."""
         current = self.conn.execute("PRAGMA user_version").fetchone()[0]
         if current == SCHEMA_VERSION:
             return
-        if current > SCHEMA_VERSION:
-            raise RuntimeError(
-                f"The database comes from a newer Programarr version (schema {current}). "
-                "Please use that version."
-            )
-        if current > 0 and self.path.exists():
-            backup = self.path.with_name(f"programarr-pre-v{current}.db")
-            if not backup.exists():
-                self.conn.execute("PRAGMA wal_checkpoint(FULL)")
-                shutil.copy2(self.path, backup)
-                self._private()
+        _usable(current)
         with self.lock:
             script = ""
             if current < 1:
@@ -617,6 +633,8 @@ class Database:
                 self.conn.execute("PRAGMA foreign_keys=OFF")
             try:
                 self.conn.executescript(f"BEGIN;\n{script}\nPRAGMA user_version={SCHEMA_VERSION};\nCOMMIT;")
+            except sqlite3.Error as exc:
+                raise Unusable(f"The database could not be updated from schema {current} to {SCHEMA_VERSION}: {exc}.") from exc
             finally:
                 if toggle_fk:
                     self.conn.execute("PRAGMA foreign_keys=ON")
@@ -703,14 +721,22 @@ class Database:
 
 
 _db: Database | None = None
+problem: str | None = None  # why the app runs without a database, until a backup is restored
 
 
 def init(path: Path) -> Database:
     global _db
-    if _db is not None:
-        _db.close()
+    close()
     _db = Database(path)
     return _db
+
+
+def close() -> None:
+    """The one in use, if there is one."""
+    global _db
+    if _db is not None:
+        _db.close()
+    _db = None
 
 
 def get() -> Database:

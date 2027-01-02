@@ -13,7 +13,7 @@ from collections import deque
 
 from fastapi import APIRouter, HTTPException, Request, Response
 
-from .. import config
+from .. import config, db
 from .schemas import AuthState, LoginBody
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
@@ -133,7 +133,7 @@ def signed_in(request: Request) -> bool:
 def _state(request: Request) -> AuthState:
     return AuthState(password_required=not config.auth_off() or bool(config.APP_PASSWORD),
                      password_missing=config.password_missing(), signed_in=signed_in(request),
-                     version=config.VERSION)
+                     recovery=db.problem is not None, version=config.VERSION)
 
 
 @router.get("/state", response_model=AuthState)

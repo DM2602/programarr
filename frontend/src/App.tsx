@@ -30,6 +30,7 @@ import { Pending } from "./features/posters/Pending";
 import { Settings } from "./features/settings/Settings";
 import { Logs } from "./features/system/Logs";
 import { NotFound } from "./features/system/NotFound";
+import { Recovery } from "./features/system/Recovery";
 
 // The editor brings React Flow along; it loads when a flow is opened.
 const FlowEditor = lazy(() => import("./features/flows/FlowEditor").then((module) => ({ default: module.FlowEditor })));
@@ -53,6 +54,7 @@ function RequireAuth({ children }: { children: ReactNode }) {
     const next = location.pathname + location.search;
     return <Navigate to={`/login${next !== "/" ? `?next=${encodeURIComponent(next)}` : ""}`} replace />;
   }
+  if (data.recovery) return <Recovery />;
   return <>{children}</>;
 }
 

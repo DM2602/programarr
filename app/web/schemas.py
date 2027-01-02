@@ -116,6 +116,7 @@ class AuthState(Model):
     password_required: bool
     password_missing: bool  # sign-in is on, but APP_PASSWORD is not set
     signed_in: bool
+    recovery: bool  # the database cannot be used, only a backup can be restored
     version: str
 
 
@@ -1353,7 +1354,7 @@ class ArrOptions(Model):
 
 
 # -- database backups ---------------------------------------------------------------------------
-BackupKind = Literal["nightly", "manual", "before-restore"]
+BackupKind = Literal["nightly", "manual", "before-restore", "before-update"]
 
 
 class DatabaseBackup(Model):
@@ -1368,7 +1369,8 @@ class DatabaseBackups(Model):
     backups: list[DatabaseBackup]  # the newest first
     folder: str
     keep: dict[BackupKind, int]  # how many of each
-    next: int  # the next nightly one
+    next: int | None  # the next nightly one
+    problem: str | None  # why the database in use cannot be used
 
 
 class DatabaseRestore(Body):

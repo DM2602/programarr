@@ -7056,6 +7056,10 @@
             "type": "boolean",
             "title": "Signed In"
           },
+          "recovery": {
+            "type": "boolean",
+            "title": "Recovery"
+          },
           "version": {
             "type": "string",
             "title": "Version"
@@ -7066,6 +7070,7 @@
           "password_required",
           "password_missing",
           "signed_in",
+          "recovery",
           "version"
         ],
         "title": "AuthState"
@@ -8617,7 +8622,8 @@
             "enum": [
               "nightly",
               "manual",
-              "before-restore"
+              "before-restore",
+              "before-update"
             ],
             "title": "Kind"
           },
@@ -8672,15 +8678,34 @@
               "enum": [
                 "nightly",
                 "manual",
-                "before-restore"
+                "before-restore",
+                "before-update"
               ]
             },
             "type": "object",
             "title": "Keep"
           },
           "next": {
-            "type": "integer",
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Next"
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Problem"
           }
         },
         "type": "object",
@@ -8688,7 +8713,8 @@
           "backups",
           "folder",
           "keep",
-          "next"
+          "next",
+          "problem"
         ],
         "title": "DatabaseBackups"
       },
