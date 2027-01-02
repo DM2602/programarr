@@ -58,11 +58,14 @@ export function Exclusions() {
     return run(() => unwrap(api.DELETE("/api/exclusions/arr/{service}/{external_id}", { params: { path } })), "Removing…");
   };
   const sync = () => run(() => unwrap(api.POST("/api/exclusions/sync")), "Syncing…");
-  const resolve = (service: Service, action: "restore" | "remove") =>
-    run(
-      () => unwrap(api.POST("/api/exclusions/missing/{service}", { params: { path: { service } }, body: { action } })),
+  // Covers what the page shows, also while the confirmation is open: more can go missing until then.
+  const resolve = (service: Service, action: "restore" | "remove") => {
+    const external_ids = (data?.rows ?? []).flatMap((row) => (row.service === service && row.missing ? (row.external_id ?? []) : []));
+    return run(
+      () => unwrap(api.POST("/api/exclusions/missing/{service}", { params: { path: { service } }, body: { action, external_ids } })),
       action === "restore" ? "Restoring…" : "Removing…",
     );
+  };
   const removeMissing = async ({ service, missing }: Missing) => {
     const ok = await dialogs.confirm({
       title: `Remove ${plural(missing, "exclusion", "exclusions")}?`,

@@ -4992,6 +4992,8 @@ export interface components {
              * @enum {string}
              */
             action: "restore" | "remove";
+            /** External Ids */
+            external_ids: number[];
         };
         /** MissingExclusions */
         MissingExclusions: {

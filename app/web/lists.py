@@ -206,12 +206,12 @@ async def _sync_job() -> dict:
 async def resolve_missing(service: Literal["radarr", "sonarr"], body: MissingBody):
     verb = "Restore" if body.action == "restore" else "Remove"
     return start_job("exclusions", f"{verb} exclusions missing in {arr.label(service)}", _missing_job, service,
-                     body.action == "restore")
+                     body.action == "restore", body.external_ids)
 
 
-async def _missing_job(service: str, restore: bool) -> dict:
+async def _missing_job(service: str, restore: bool, external_ids: list[int]) -> dict:
     try:
-        return {"outcome": "ok", "message": await exclusion_sync.resolve_missing(service, restore)}
+        return {"outcome": "ok", "message": await exclusion_sync.resolve_missing(service, restore, external_ids)}
     except (SourceError, arr.ArrError) as exc:
         return {"outcome": "error", "message": str(exc)}
 

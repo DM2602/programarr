@@ -14143,11 +14143,19 @@
               "remove"
             ],
             "title": "Action"
+          },
+          "external_ids": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "External Ids"
           }
         },
         "type": "object",
         "required": [
-          "action"
+          "action",
+          "external_ids"
         ],
         "title": "MissingBody"
       },

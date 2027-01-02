@@ -218,25 +218,25 @@ def _own(service: str) -> dict[int, dict]:
     return {int(row[column]): row for row in rows}
 
 
-def _vanished(mirror: dict[int, dict], remote: dict[int, dict], decided: bool) -> tuple[set[int], bool]:
+def _vanished(mirror: dict[int, dict], remote: dict[int, dict], decided: set[int] | None) -> tuple[set[int], bool]:
     """Titles to hold because they are gone from the list there, and whether that starts now.
 
-    While some are held, others that go missing join them. decided: the user has just chosen what happens to those held
-    so far. What else is gone was not part of that choice, so it waits for the next one, even a single title.
+    While some are held, others that go missing join them. decided: held titles the user has just chosen for. What else
+    is gone was not part of that choice, so it waits for the next one, even a single title.
     """
     synced = [external_id for external_id, row in mirror.items() if row["state"] == "synced"]
     gone = {external_id for external_id in synced if external_id not in remote}
-    held = {external_id for external_id in gone if mirror[external_id]["missing_at"]}
-    if decided:
-        return gone - held, gone != held
-    if held:
+    if decided is not None:
+        held = gone - decided
+        return held, bool(held)
+    if any(mirror[external_id]["missing_at"] for external_id in gone):
         return gone, False
     if len(gone) >= HOLD_MIN and len(gone) > len(synced) * HOLD_SHARE:
         return gone, True
     return set(), False
 
 
-async def _sync(service: str, started: list[str], write: bool = True, decided: bool = False) -> dict:
+async def _sync(service: str, started: list[str], write: bool = True, decided: set[int] | None = None) -> dict:
     remote = await library.exclusion_list(service)
     database = db.get()
     own = _own(service)
@@ -349,23 +349,29 @@ async def _announce(names: list[str]) -> None:
             await notify.send("error", f"Exclusions missing in {arr.label(service)}", text, path="/lists/exclusions")
 
 
-async def resolve_missing(service: str, restore: bool) -> str:
-    """The user's decision about the held exclusions of a service: back on the list there, or off here too.
+async def resolve_missing(service: str, restore: bool, shown: list[int]) -> str:
+    """The user's decision about the held exclusions that the page showed: back on the list there, or off here too.
 
-    Titles that are on the list again by now simply stay. Returns what happened, for the user.
+    What else is missing by now stays held. Titles that are on the list again simply stay. Returns what happened, for
+    the user.
     """
     if not arr.configured(service):
         raise SourceError(services.missing(service))
     started: list[str] = []
     try:
         async with _lock:
-            count = next((row["missing"] for row in missing() if row["service"] == service), 0)
-            if not count:
-                raise SourceError(f"No exclusions are missing in {arr.label(service)}")
+            database = db.get()
+            decided = {row["external_id"] for row in database.query(
+                "SELECT external_id FROM arr_exclusions WHERE service=? AND state='synced' AND missing_at IS NOT NULL",
+                (service,))} & set(shown)
+            if not decided:
+                raise SourceError(f"These exclusions are no longer missing in {arr.label(service)}")
             if restore:  # they stay pending if the service cannot be reached now
-                db.get().execute("UPDATE arr_exclusions SET state='add', missing_at=NULL "
-                                 "WHERE service=? AND state='synced' AND missing_at IS NOT NULL", (service,))
-            result = await _sync(service, started, decided=True)
+                with database.transaction():
+                    for external_id in decided:
+                        database.update_where("arr_exclusions", {"service": service, "external_id": external_id},
+                                              {"state": "add", "missing_at": None})
+            result = await _sync(service, started, decided=decided)
     finally:
         await _announce(started)
     if not restore:
@@ -373,7 +379,7 @@ async def resolve_missing(service: str, restore: bool) -> str:
     elif result["pending"]:
         text = f"{arr.label(service)}: {plural(result['pending'], 'exclusion', 'exclusions')} still pending"
     else:
-        text = f"{arr.label(service)}: {plural(count, 'exclusion', 'exclusions')} restored"
+        text = f"{arr.label(service)}: {plural(len(decided), 'exclusion', 'exclusions')} restored"
     event("info", "lists", text)
     return text
 

@@ -512,9 +512,18 @@ def run_browser(world, keep: bool, shots: Path | None) -> int:
         missing.locator("[data-action=restore-missing]").click()
         missing.wait_for(state="detached")
         assert sorted(world.radarr.excluded) == everything
-        world.radarr.exclusions = []
+        del world.radarr.exclusions[1:]
         page.click("[data-action=sync-exclusions]")
         missing.wait_for()
+        missing.locator("[data-action=remove-missing]").click()
+        page.wait_for_selector(f"[role=dialog]:has-text('Remove {len(everything) - 1} exclusions?')")
+        world.radarr.exclusions = []  # the last one goes missing while the question is open
+        page.request.post(BASE + "/api/exclusions/sync", headers={"X-Programarr": "1"})
+        wait_for(lambda: db.get().scalar("SELECT COUNT(*) FROM arr_exclusions WHERE missing_at IS NOT NULL")
+                 == len(everything), what="another exclusion missing")
+        page.click("[role=dialog] button[type=submit]")
+        wait_for(lambda: page.locator(".exclusion").count() == rows - len(everything) + 1, what="the shown ones removed")
+        assert "Radarr: 1 of 1 exclusion missing" in missing.inner_text()
         missing.locator("[data-action=remove-missing]").click()
         page.click("[role=dialog] button[type=submit]")
         missing.wait_for(state="detached")

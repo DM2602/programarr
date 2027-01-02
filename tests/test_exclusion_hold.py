@@ -27,6 +27,15 @@ def mirrored(service: str = "radarr") -> dict[int, tuple[str, bool]]:
         "SELECT * FROM arr_exclusions WHERE service=?", (service,))}
 
 
+def shown(service: str = "radarr") -> list[int]:
+    """The titles that the page marks as missing."""
+    return [row["external_id"] for row in exclusions.exclusions() if row["service"] == service and row["missing"]]
+
+
+async def decide(restore: bool) -> str:
+    return await exclusions.resolve_missing("radarr", restore, shown())
+
+
 def own() -> list[str]:
     return [row["reason"] for row in db.get().query("SELECT reason FROM exclusions ORDER BY id")]
 
@@ -125,14 +134,14 @@ async def test_restore_puts_them_back(lists):
     lists.radarr.exclusions = []
     await exclusions.sync()
     lists.radarr.exclude(ids[0])  # back there by now, it is not added twice
-    assert await exclusions.resolve_missing("radarr", restore=True) == "Radarr: 7 exclusions restored"
+    assert await decide(restore=True) == "Radarr: 7 exclusions restored"
     assert sorted(lists.radarr.excluded) == sorted([*ids, GUARDING_STARS])
     assert set(mirrored().values()) == {("synced", False)}
     numbers = {row["external_id"]: row["arr_id"] for row in db.get().query("SELECT * FROM arr_exclusions")}
     assert numbers == {row["external"]: row["id"] for row in lists.radarr.exclusions}
     assert own() == ["Not for us"] and normalize.excluded(media_id)
-    with pytest.raises(SourceError, match="No exclusions are missing in Radarr"):
-        await exclusions.resolve_missing("radarr", restore=True)
+    with pytest.raises(SourceError, match="no longer missing in Radarr"):
+        await decide(restore=True)
 
 
 async def test_restore_stays_pending_while_radarr_is_down(lists):
@@ -142,7 +151,7 @@ async def test_restore_stays_pending_while_radarr_is_down(lists):
     await exclusions.sync()
     lists.radarr.down = True
     with pytest.raises(arr.ArrError):
-        await exclusions.resolve_missing("radarr", restore=True)
+        await decide(restore=True)
     assert set(mirrored().values()) == {("add", False)}
     lists.radarr.down = False
     await exclusions.sync()
@@ -156,7 +165,7 @@ async def test_remove_takes_only_the_missing_ones_off(lists):
     lists.radarr.exclusions = []
     await exclusions.sync()
     lists.radarr.exclude(ids[0])  # back there by now: it stays
-    assert await exclusions.resolve_missing("radarr", restore=False) == "Radarr: 6 exclusions removed"
+    assert await decide(restore=False) == "Radarr: 6 exclusions removed"
     assert mirrored() == {ids[0]: ("synced", False)}
     assert own() == [] and not normalize.excluded(media_id)
     assert lists.radarr.excluded == [ids[0]]
@@ -169,22 +178,25 @@ async def test_remove_needs_an_answer_from_radarr(lists):
     await exclusions.sync()
     lists.radarr.down = True
     with pytest.raises(arr.ArrError):
-        await exclusions.resolve_missing("radarr", restore=False)
+        await decide(restore=False)
     assert exclusions.missing() == [{"service": "radarr", "missing": 6, "total": 6}]
 
 
+@pytest.mark.parametrize("synced", [False, True], ids=["at once", "after another sync"])
 @pytest.mark.parametrize("more", [1, 20])
 @pytest.mark.parametrize("restore", [False, True], ids=["remove", "restore"])
-async def test_the_decision_does_not_cover_titles_that_go_missing_later(lists, restore, more):
+async def test_the_decision_does_not_cover_titles_that_go_missing_later(lists, restore, more, synced):
     """Between the look at the page and the click. Without a hold, one title alone would be removed right away."""
     ids = fill(lists, 30)
     await exclusions.sync()
     lists.radarr.exclusions = lists.radarr.exclusions[10:]
     await exclusions.sync()
-    sent = len(lists.discord.messages)
+    sent, page = len(lists.discord.messages), shown()
     lists.radarr.exclusions = lists.radarr.exclusions[more:]
+    if synced:
+        assert (await exclusions.sync())["radarr"]["missing"] == 10 + more
     done = "restored" if restore else "removed"
-    assert await exclusions.resolve_missing("radarr", restore) == f"Radarr: 10 exclusions {done}"
+    assert await exclusions.resolve_missing("radarr", restore, page) == f"Radarr: 10 exclusions {done}"
     left = ids if restore else ids[10:]
     later = ids[10:10 + more]
     assert mirrored() == {external_id: ("synced", external_id in later) for external_id in left}
@@ -194,7 +206,7 @@ async def test_the_decision_does_not_cover_titles_that_go_missing_later(lists, r
     assert [row["message"] for row in events] == ["Radarr: 10 of 30 exclusions missing, none removed here", text]
     # They wait for a decision of their own.
     assert (await exclusions.sync())["radarr"]["missing"] == more
-    assert await exclusions.resolve_missing("radarr", restore=False) == \
+    assert await decide(restore=False) == \
         f"Radarr: {more} {'exclusion' if more == 1 else 'exclusions'} removed"
     assert mirrored() == {external_id: ("synced", False) for external_id in left if external_id not in later}
 
@@ -298,7 +310,7 @@ async def test_switched_off_radarr_asks_nothing(lists):
     settings.set("radarr_enabled", False)
     assert exclusions.missing() == [] and "radarr" not in await exclusions.sync()
     with pytest.raises(SourceError, match="Turn on Radarr"):
-        await exclusions.resolve_missing("radarr", restore=False)
+        await decide(restore=False)
     assert len(mirrored()) == 6
 
 
@@ -315,12 +327,19 @@ def test_api(lists, client):  # noqa: F811
     assert len(page["rows"]) == 6 and all(row["missing"] and not row["pending"] for row in page["rows"])
     assert client.get("/api/overview").json()["todo"]["exclusions_missing"] == 6
 
-    assert client.post("/api/exclusions/missing/radarr", json={"action": "drop"}).status_code == 422
-    assert client.post("/api/exclusions/missing/plex", json={"action": "remove"}).status_code == 422
-    job = wait_job(client, client.post("/api/exclusions/missing/radarr", json={"action": "restore"}).json()["job"])
+    ids = [row["external_id"] for row in page["rows"]]
+
+    def decision(action: str, external_ids: list[int] = ids, service: str = "radarr"):
+        return client.post(f"/api/exclusions/missing/{service}", json={"action": action, "external_ids": external_ids})
+
+    assert decision("drop").status_code == decision("remove", service="plex").status_code == 422
+    assert client.post("/api/exclusions/missing/radarr", json={"action": "remove"}).status_code == 422
+    job = wait_job(client, decision("restore").json()["job"])
     assert job["result"] | {"outcome": "ok", "message": "Radarr: 6 exclusions restored"} == job["result"]
     assert len(lists.radarr.exclusions) == 6
     assert client.get("/api/overview").json()["todo"]["exclusions_missing"] == 0
-    job = wait_job(client, client.post("/api/exclusions/missing/radarr", json={"action": "remove"}).json()["job"])
-    assert job["result"]["outcome"] == "error"
-    assert job["result"]["message"] == "No exclusions are missing in Radarr"
+    for external_ids in (ids, []):
+        job = wait_job(client, decision("remove", external_ids).json()["job"])
+        assert job["result"]["outcome"] == "error"
+        assert job["result"]["message"] == "These exclusions are no longer missing in Radarr"
+    assert len(client.get("/api/exclusions").json()["rows"]) == 6

@@ -956,6 +956,7 @@ class ExclusionsPage(Model):
 
 class MissingBody(Body):
     action: Literal["restore", "remove"]  # back on the list there, or off here too
+    external_ids: list[int]  # the titles the page showed; more can go missing until the choice arrives
 
 
 class ExclusionBody(Body):
