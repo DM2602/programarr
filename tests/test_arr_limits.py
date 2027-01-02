@@ -131,6 +131,28 @@ async def test_discord_hears_once_that_there_is_no_room(charts):
     assert await messages(20, 2) == 2
 
 
+@pytest.mark.parametrize("silent", ["not set up", "errors are off", "does not answer"])
+async def test_discord_hears_of_it_as_soon_as_it_can(charts, silent):
+    """What did not arrive is no message. Otherwise flows could add nothing for weeks, and nobody hears of it."""
+    webhook, hosts = settings.get("discord_webhook"), charts.router.transports
+    discord = hosts["discord.test"]
+    if silent == "not set up":
+        settings.set("discord_webhook", "")
+    elif silent == "errors are off":
+        settings.set("discord_events", {"error": False})
+    else:
+        del hosts["discord.test"]
+    charts.radarr.root_folders[0]["freeSpace"] = 20 * GB
+    await run_with(charts, movies=(1,))
+    assert "Radarr: no new titles" not in charts.discord.titles()
+
+    settings.update({"discord_webhook": webhook, "discord_events": {"error": True}})
+    hosts["discord.test"] = discord
+    for _ in range(2):
+        await run_with(charts, movies=(1,))
+    assert charts.discord.titles().count("Radarr: no new titles") == 1
+
+
 # -- a day ------------------------------------------------------------------------------------------------
 async def test_the_daily_limit_counts_over_all_flows_and_both_services(charts):
     assert settings.get("arr_daily_limit") == 40

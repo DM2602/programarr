@@ -22,11 +22,12 @@ async def no_room(service: str, folder: str) -> str:
 
 
 async def report(service: str, folder: str, problem: str) -> None:
-    """Discord hears once that a root folder takes nothing, and again only after there was room."""
+    """Discord hears once that a root folder takes nothing, and again only after there was room. Until a message has
+    arrived there, each run tries again."""
     key, known = f"{service}:{folder}", settings.get("arr_no_room")
     if problem and key not in known:
-        settings.set("arr_no_room", [*known, key])
-        await notify.send("error", f"{label(service)}: no new titles", problem, path="/settings/services")
+        if await notify.send("error", f"{label(service)}: no new titles", problem, path="/settings/services"):
+            settings.set("arr_no_room", [*known, key])
     elif not problem and key in known:
         settings.set("arr_no_room", [entry for entry in known if entry != key])
 
