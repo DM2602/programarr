@@ -720,11 +720,11 @@ def _apply_slot_probe(probe: _SlotProbe, notes: dict | None = None) -> None:
         known = state["original_sha1"]
     on_known = bool(stamp.get("ov")) and known.startswith(str(stamp.get("o")))
     # After a restore the database can be older than the files. A file Programarr wrote since then says so in its stamp:
-    # "t" is when the poster was written, "d" when overlays were drawn on it. Overlays on the poster it knows, when it
-    # knows of none, were drawn since as well, even in the same second.
+    # "t" is when the poster was written, "d" when overlays were drawn on it (not in files of 0.1.5 and before).
+    # Overlays on the poster it knows, when it knows of none, were drawn since as well, even in the same second.
     last = max(current["applied_at"] or 0, state.get("drawn_at") or 0)
     written, drawn = (isinstance(at, int) and at > last for at in (stamp.get("t"), stamp.get("d")))
-    since = drawn or on_known and not state if stamp.get("ov") else written
+    since = written or drawn or on_known and not state
     if written and stamp.get("mode") == "set" and notes is not None:
         notes.setdefault("from_set", []).append(current["item_key"])
     if changed:
