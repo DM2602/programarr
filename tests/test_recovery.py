@@ -13,7 +13,6 @@ from fastapi.testclient import TestClient
 from app import config, db, db_backup, settings
 from app.db_backup import BEFORE_RESTORE, BEFORE_UPDATE, KEEP, MANUAL
 from app.flows import store as flow_store
-from app.main import create_app
 
 NEWER = db.SCHEMA_VERSION + 1
 NO_DATABASE = "Programarr has no database it can use. Restore a backup."
@@ -31,6 +30,8 @@ def then_and_now(world):
 
 
 def app() -> TestClient:
+    from app.main import create_app  # here, as it reads the data folder that the fixture sets
+
     return TestClient(create_app(), headers={"X-Programarr": "1"})
 
 
@@ -97,7 +98,7 @@ def test_only_who_signs_in_gets_to_the_backups():
         assert client.get("/api/database/backups").status_code == 401
         assert client.post("/api/database/restore", json={"name": name}).status_code == 401
         assert client.get("/api/auth/state").json()["signed_in"] is False
-        assert client.post("/api/auth/login", json={"password": "secret"}).json()["recovery"] is True
+        assert client.post("/api/auth/login", json={"password": config.APP_PASSWORD}).json()["recovery"] is True
         restore(client, of_kind(MANUAL)[0])
         state = client.get("/api/auth/state").json()
         assert state["signed_in"] is True and state["recovery"] is False  # the same session goes on
