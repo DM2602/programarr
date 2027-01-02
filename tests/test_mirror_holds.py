@@ -154,6 +154,23 @@ async def test_titles_that_are_not_in_plex_yet_count(world_):
     assert (await engine.run(flow_id))["outcome"] == "ok" and collection(world_) == [1]
 
 
+async def test_no_question_while_half_of_the_titles_in_plex_stay(world_):
+    """Titles that are not in Plex count, but losing them is no loss in Plex."""
+    for number in range(20, 35):
+        world_.tmdb.add_title("movie", number, f"Movie {number}", "2020-01-01")
+    flow_id = live("collection")
+    for before, after in (((1, 2, 3, 4, 5), (2, 3, 4, 5, 6, 7)), ((1, 2, 3, 4), (3, 4))):
+        trending(world_, *before, *range(20, 35))
+        assert (await engine.run(flow_id))["outcome"] == "ok" and collection(world_) == list(before)
+        trending(world_, *after)
+        assert (await engine.run(flow_id))["outcome"] == "ok" and collection(world_) == list(after)
+    trending(world_, 1, 2, 3, *range(20, 35))
+    await engine.run(flow_id)
+    trending(world_, 1)
+    assert notes(await engine.run(flow_id)) == ["Trending: nothing taken out, 1 title instead of 18"]
+    assert collection(world_) == [1, 2, 3]
+
+
 async def test_held_titles_stay_through_a_sync(world_):
     """Queued titles that arrive bring the collection up to date between runs; that must not take out the others."""
     trending(world_, *range(1, 11))

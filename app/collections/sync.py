@@ -100,11 +100,13 @@ async def run_output(collection_id: int, titles: list[Title], arr_titles: dict[i
 
 def hold(collection: dict, members: dict[int, dict], target: list[Title], title: str,
          released: dict[str, int] | None = None) -> holds.Hold | None:
-    """A mirror that would lose most of its titles, among them at least one that is in Plex."""
+    """A mirror that would lose most of its titles, and with them most of those in Plex. Titles that are not in Plex yet
+    count, or a chart with new ones throughout would ask every week, but without them alone nothing is lost."""
     wanted = {entry.media_id for entry in target}
-    leaving = [media_id for media_id, row in members.items() if row["state"] == "in_plex" and media_id not in wanted]
+    in_plex = [media_id for media_id, row in members.items() if row["state"] == "in_plex"]
+    leaving = [media_id for media_id in in_plex if media_id not in wanted]
     key = f"collection:{collection['id']}"
-    if not leaving or not holds.too_few(key, len(members), len(target), released):
+    if len(leaving) * 2 <= len(in_plex) or not holds.too_few(key, len(members), len(target), released):
         return None
     names = db.get().query_in("SELECT title FROM media_cache WHERE id IN ({marks})", leaving)
     return holds.hold(key, title, len(members), len(target), sorted(row["title"] or "" for row in names))

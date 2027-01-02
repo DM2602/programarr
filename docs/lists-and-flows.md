@@ -309,8 +309,10 @@ message.
 
 - The page of the run names the titles that would leave. **Remove these titles** runs the flow again and removes them.
 - When the next result has enough titles again, **Mirror** goes on without you.
-- Only the number of titles counts, so a chart with ten new titles every week loses nothing. In a collection, titles
-  that are not in Plex yet count as well. In a playlist, a show is one title.
+- Only the number of titles counts, so a chart with ten new titles every week loses nothing. In a playlist, a show is
+  one title.
+- In a collection, titles that are not in Plex yet count as well. Programarr does not ask while at least half of the
+  titles that are in Plex stay.
 - A collection still gets new titles meanwhile. A playlist or an MDBList list stays as it is.
 - It makes no difference why the result got smaller. Programarr also asks after you change the flow, and before the last
   title leaves a small collection.
