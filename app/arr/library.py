@@ -234,29 +234,38 @@ def _exclusion(service: str, row: dict) -> tuple[int, dict] | None:
 async def exclusion_list(service: str) -> dict[int, dict]:
     """The import list exclusions: TMDB ids (Radarr) or TVDB ids (Sonarr) -> {arr_id, title, year}.
 
-    Newer versions page them (/paged); older ones only return the whole list.
+    Newer versions page them (/paged); older ones only return the whole list. An answer that is not a list,
+    or a list that ends early, is an error: a title missing from it would count as taken off.
     """
     path = EXCLUSIONS[service]
+    unreadable = f"{label(service)} sent no list of exclusions"
     rows: list = []
     try:
         page = 1
         while True:
             data = await get(service, f"{path}/paged", {"page": page, "pageSize": PAGE_SIZE})
-            records = (data or {}).get("records") or [] if isinstance(data, dict) else []
+            data = data if isinstance(data, dict) else {}
+            records, total = data.get("records"), _int_or_none(data.get("totalRecords"))
+            if not isinstance(records, list) or total is None or total < len(records):
+                raise ArrError(unreadable)
             rows += records
-            total = int((data or {}).get("totalRecords") or 0) if isinstance(data, dict) else 0
-            if not records or len(rows) >= total or page >= 100:
+            if len(rows) >= total:
                 break
+            if not records or page >= 100:
+                raise ArrError(f"{label(service)} sent {len(rows)} of {total} exclusions")
             page += 1
     except ArrError as exc:
         if exc.status not in (404, 405):
             raise
-        data = await get(service, path)
-        rows = data if isinstance(data, list) else []
+        rows = await get(service, path)
+        if not isinstance(rows, list):
+            raise ArrError(unreadable) from None
     result: dict[int, dict] = {}
     for row in rows:
         if isinstance(row, dict) and (found := _exclusion(service, row)):
             result[found[0]] = found[1]
+    if rows and not result:
+        raise ArrError(unreadable)
     return result
 
 

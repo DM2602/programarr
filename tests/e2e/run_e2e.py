@@ -489,6 +489,51 @@ def run_browser(world, keep: bool, shots: Path | None) -> int:
         assert page.inner_text("button[aria-pressed=true]") == "Shows"
         steps.ok("Exclusions synced with Radarr both ways, filtered", page)
 
+        # 19b
+        before = list(world.radarr.exclusions)
+        for number in range(6):
+            world.radarr.exclude(910000 + number, f"Old exclusion {number + 1}", 2001)
+        goto(page, "/lists/exclusions")
+        page.click("[data-action=sync-exclusions]")
+        page.wait_for_selector(".exclusion:has-text('Old exclusion 6')")
+        everything = sorted(world.radarr.excluded)
+        rows = page.locator(".exclusion").count()
+        world.radarr.exclusions = []  # Radarr set up again
+        page.click("[data-action=sync-exclusions]")
+        missing = page.locator("[data-missing=radarr]")
+        missing.wait_for()
+        assert f"Radarr: {len(everything)} of {len(everything)} exclusions missing" in missing.inner_text()
+        assert page.locator(".exclusion").count() == rows
+        assert page.locator(".exclusion[data-row-missing]").count() == len(everything)
+        steps.ok("Exclusions missing in Radarr stay", page)
+        goto(page, "/")
+        page.click("[data-todo=exclusions]")
+        missing.wait_for()
+        missing.locator("[data-action=restore-missing]").click()
+        missing.wait_for(state="detached")
+        assert sorted(world.radarr.excluded) == everything
+        del world.radarr.exclusions[1:]
+        page.click("[data-action=sync-exclusions]")
+        missing.wait_for()
+        missing.locator("[data-action=remove-missing]").click()
+        page.wait_for_selector(f"[role=dialog]:has-text('Remove {len(everything) - 1} exclusions?')")
+        world.radarr.exclusions = []  # the last one goes missing while the question is open
+        page.request.post(BASE + "/api/exclusions/sync", headers={"X-Programarr": "1"})
+        wait_for(lambda: db.get().scalar("SELECT COUNT(*) FROM arr_exclusions WHERE missing_at IS NOT NULL")
+                 == len(everything), what="another exclusion missing")
+        page.click("[role=dialog] button[type=submit]")
+        wait_for(lambda: page.locator(".exclusion").count() == rows - len(everything) + 1, what="the shown ones removed")
+        assert "Radarr: 1 of 1 exclusion missing" in missing.inner_text()
+        missing.locator("[data-action=remove-missing]").click()
+        page.click("[role=dialog] button[type=submit]")
+        missing.wait_for(state="detached")
+        wait_for(lambda: page.locator(".exclusion").count() == rows - len(everything), what="missing exclusions removed")
+        assert world.radarr.exclusions == []
+        world.radarr.exclusions = before
+        page.click("[data-action=sync-exclusions]")
+        page.wait_for_selector(".exclusion[data-service=radarr]:has-text('The Christmas Switch')")
+        steps.ok("Missing exclusions restored in Radarr, then removed here", page)
+
         # 20
         dune = db.get().one("SELECT key FROM items WHERE title='Dune'")["key"]
         sequel = db.get().one("SELECT key, tmdb_id FROM items WHERE title='Dune: Part Two'")

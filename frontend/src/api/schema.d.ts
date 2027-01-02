@@ -1340,6 +1340,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/exclusions/missing/{service}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Resolve Missing */
+        post: operations["resolve_missing_api_exclusions_missing__service__post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/exclusions/media/{media_id}": {
         parameters: {
             query?: never;
@@ -3414,6 +3431,11 @@ export interface components {
              * @default false
              */
             pending: boolean;
+            /**
+             * Missing
+             * @default false
+             */
+            missing: boolean;
         };
         /** ExclusionsPage */
         ExclusionsPage: {
@@ -3431,6 +3453,11 @@ export interface components {
              * @default []
              */
             errors: string[];
+            /**
+             * Missing
+             * @default []
+             */
+            missing: components["schemas"]["MissingExclusions"][];
         };
         /** FeaturedEntry */
         FeaturedEntry: {
@@ -4957,6 +4984,28 @@ export interface components {
             verification_uri_complete: string | null;
             /** Expires At */
             expires_at: number;
+        };
+        /** MissingBody */
+        MissingBody: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "restore" | "remove";
+            /** External Ids */
+            external_ids: number[];
+        };
+        /** MissingExclusions */
+        MissingExclusions: {
+            /**
+             * Service
+             * @enum {string}
+             */
+            service: "radarr" | "sonarr";
+            /** Missing */
+            missing: number;
+            /** Total */
+            total: number;
         };
         /** MissingSeason */
         MissingSeason: {
@@ -6556,6 +6605,11 @@ export interface components {
              * @default 0
              */
             franchises_review: number;
+            /**
+             * Exclusions Missing
+             * @default 0
+             */
+            exclusions_missing: number;
         };
         /** TokenBody */
         TokenBody: {
@@ -8866,6 +8920,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["JobStarted"];
+                };
+            };
+        };
+    };
+    resolve_missing_api_exclusions_missing__service__post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                service: "radarr" | "sonarr";
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MissingBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobStarted"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
