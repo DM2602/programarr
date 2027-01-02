@@ -2,6 +2,9 @@
 from __future__ import annotations
 
 import json
+import re
+from collections.abc import Callable
+from typing import Any
 from urllib.parse import urlsplit
 
 import httpx
@@ -561,6 +564,9 @@ class Router(httpx.AsyncBaseTransport):
     def __init__(self, apps: dict[str, object]):
         self.transports = {host: httpx.ASGITransport(app=app) for host, app in apps.items()}
         self.log: list[str] = []
+        # Services that answer, but wrongly: a pattern for the request, like r"GET plex\.test/library/sections", and a
+        # function that gets the JSON or text the service sent and returns what arrives instead.
+        self.wrong: dict[str, Callable[[Any], Any]] = {}
 
     async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
         host = request.url.host
@@ -568,4 +574,15 @@ class Router(httpx.AsyncBaseTransport):
         transport = self.transports.get(host)
         if transport is None:
             return httpx.Response(502, text=f"no fake for {host}", request=request)
-        return await transport.handle_async_request(request)
+        response = await transport.handle_async_request(request)
+        change = next((change for pattern, change in self.wrong.items() if re.fullmatch(pattern, self.log[-1])), None)
+        if change is None:
+            return response
+        text = (await response.aread()).decode()
+        try:
+            answer = change(json.loads(text))
+        except ValueError:
+            answer = change(text)
+        kept = {name: value for name, value in response.headers.items() if name not in ("content-length", "content-type")}
+        body = {"html": answer} if isinstance(answer, str) else {"json": answer}
+        return httpx.Response(response.status_code, headers=kept, request=request, **body)

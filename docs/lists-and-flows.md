@@ -151,6 +151,9 @@ Radarr or Sonarr.
   Sonarr, or TMDB fails while reading, or if any matching title cannot be matched on TMDB, the source counts as
   incomplete and **Mirror** outputs keep existing entries.
 
+Any other list counts as incomplete too when it has entries that name no title, or ends before the last page that it
+announced. The run then says what is missing.
+
 **Filters** look at rating, release, genre, country, language, list position, number of seasons, movie or show,
 and whether a title is in Plex. Three more look at what Plex knows about the movies in a library, see below. Filters
 with rules send a title to the first branch that fits, or to all of them. **No match** takes the rest.
@@ -276,6 +279,7 @@ TV libraries on the connected server. The output creates a static video playlist
 - **Max items** counts individual movies and episodes. A limit of two in that example stops after B S01E01.
   Zero means unlimited.
 - **Mirror** matches the planned order and removes extra entries, including manual additions and duplicates.
+  Entries whose movie or show Plex did not list in its library at the last sync stay, at the end.
   A complete, empty result clears the managed playlist. Programarr never deletes the playlist or creates an
   empty one. **Append** keeps existing entries in place, including duplicates, and adds missing items only
   while there is room under the limit.

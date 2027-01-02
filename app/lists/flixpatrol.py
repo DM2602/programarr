@@ -14,7 +14,7 @@ from typing import ClassVar
 from bs4 import BeautifulSoup
 
 from .. import cache, settings
-from .base import Adapter, Fetched, Field, RawEntry, SourceError, slug
+from .base import Adapter, Fetched, Field, RawEntry, SourceError, gaps, slug
 from .scrape import NotFound, page
 
 PAGE_HOURS = 2
@@ -74,10 +74,12 @@ def parse_rows(table) -> list[dict]:
     for row in table.find_all("tr"):
         link = row.find("a", href=re.compile(r"^/title/"))
         title = link.get_text(" ", strip=True) if link else ""
-        if not title:
-            continue
         cells = row.find_all("td")
         rank_text = cells[0].get_text(strip=True).rstrip(".") if cells else ""
+        if not title:
+            if rank_text.isdigit():
+                rows.append({"rank": int(rank_text), "title": ""})  # a place on the list, but no title to read
+            continue
         entry = {
             "rank": int(rank_text) if rank_text.isdigit() else len(rows) + 1,
             "title": title,
@@ -113,7 +115,7 @@ def parse_top10(html: str) -> dict[str, list[dict]]:
             continue
         table = heading.find_next("table")
         rows = parse_rows(table) if table is not None else []
-        if rows:
+        if any(row["title"] for row in rows):
             sections[name] = rows
     return sections
 
@@ -126,7 +128,7 @@ def parse_overview(html: str) -> dict[str, dict[str, list[dict]]]:
         platform, kind = _TOC.match(heading["id"]).groups()
         table = heading.find_next("table")
         rows = parse_rows(table) if table is not None else []
-        if rows:
+        if any(row["title"] for row in rows):
             platforms.setdefault(platform, {})["movies" if kind == "movies" else "shows"] = rows
     return platforms
 
@@ -291,8 +293,12 @@ class FlixPatrol(Adapter):
         if len(missing) == len(params["sections"]):
             raise SourceError(f"Sections not on this page. Found: {found}")
         entries: list[RawEntry] = []
+        unreadable = 0
         for name in params["sections"]:
             for row in sections.get(name, [])[: params["limit"]]:
+                if not row["title"]:
+                    unreadable += 1
+                    continue
                 info = await self.title_info(row["path"])
                 kind = SECTION_KIND[name] or info.get("kind")
                 entries.append(RawEntry(
@@ -308,4 +314,5 @@ class FlixPatrol(Adapter):
                            "country": info.get("country"), "page_kind": info.get("kind")},
                 ))
         notes = [f"Not on this page: {', '.join(missing)}. Found: {found}"] if missing else []
-        return Fetched(entries, notes, complete=not missing)
+        notes += gaps(len(entries), unreadable)
+        return Fetched(entries, notes, complete=not notes)

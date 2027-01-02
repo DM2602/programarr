@@ -280,7 +280,8 @@ async def refresh_ratings(media_ids: list[int], max_age_days: int | None = None)
             with database.transaction():
                 for row in chunk:
                     item = by_tmdb.get(row["tmdb_id"]) or {}
-                    values = parse_ratings(item)
+                    # A rating that the answer leaves out stays as it was.
+                    values = {name: value for name, value in parse_ratings(item).items() if value is not None}
                     values["ratings_at"] = db.now()
                     if kind == "show" and not row["tvdb_id"] and (tvdb := _tvdb_id(item)):
                         values["tvdb_id"] = tvdb  # TMDB has no TVDB link for it, MDBList does

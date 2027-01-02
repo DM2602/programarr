@@ -154,13 +154,18 @@ async def apply(library_key: str, plex: Plex | None = None) -> dict:
 
 
 def save(library_key: str, entries: list[str], pinned: set[str]) -> None:
-    """A new order for Home and Recommended; the rows' pins come with it."""
+    """A new order for Home and Recommended; the rows' pins come with it. Saved rows that are not among the entries
+    were not listed by Plex this time: they keep their place and their pin."""
     database = db.get()
+    before = {row["entry"]: bool(row["pinned"]) for row in stored(library_key)}
+    listed = set(entries)
+    order = target_order([*before, *(entry for entry in entries if entry not in before)], entries)
+    pinned = pinned | {entry for entry, pin in before.items() if pin and entry not in listed}
     with database.transaction() as conn:
         conn.execute("DELETE FROM hub_order WHERE library_key=? AND context='home'", (library_key,))
         conn.executemany(
             "INSERT INTO hub_order (library_key, context, entry, position, pinned) VALUES (?, 'home', ?, ?, ?)",
-            [(library_key, entry, index, int(entry in pinned)) for index, entry in enumerate(dict.fromkeys(entries))])
+            [(library_key, entry, index, int(entry in pinned)) for index, entry in enumerate(order)])
 
 
 def fill_slots(order: list[str], entries: list[str]) -> list[str]:

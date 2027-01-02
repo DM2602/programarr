@@ -7,7 +7,7 @@ from typing import ClassVar
 import httpx
 
 from .. import http, services, settings
-from .base import Adapter, Fetched, Field, RawEntry, SourceError, int_or_none
+from .base import Adapter, Fetched, Field, RawEntry, SourceError, gaps, int_or_none
 
 CHARTS = {
     "trending": "Trending",
@@ -145,11 +145,17 @@ class Trakt(Adapter):
             if params["chart"] in ("watched", "played", "collected"):
                 path += f"/{params['period']}"
             rows = await get(path, {"limit": limit} if params["chart"] != "boxoffice" else None)
+        if not isinstance(rows, list):
+            raise SourceError("Trakt sent an unexpected answer")
         entries: list[RawEntry] = []
-        for row in rows if isinstance(rows, list) else []:
-            entry = entry_of(row, len(entries) + 1, wanted)
-            if entry is not None:
+        unreadable = 0
+        for row in rows:
+            entry = entry_of(row, len(entries) + 1, wanted) if isinstance(row, dict) else None
+            if not isinstance(row, dict) or entry and not (entry.title or entry.ids):
+                unreadable += 1
+            elif entry is not None:
                 entries.append(entry)
             if len(entries) >= limit:
                 break
-        return Fetched(entries)
+        notes = gaps(len(entries), unreadable)
+        return Fetched(entries, notes, complete=not notes)

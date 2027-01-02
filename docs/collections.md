@@ -20,6 +20,9 @@ library.
 | Name | Can contain `{list}`, `{month}`, and `{year}`. For awards, the year is that of the ceremony. |
 | **Sort title** | Places the collection in the library without changing its name, for example `01 - {list}`. It goes before the order under **Collections tab**. To get that order or Plex's own back, clear it and run the flow live. |
 
+**Mirror** also keeps a title that Plex has in the collection but did not list in its library at the last sync. When
+Plex really loses a title, it takes it out of its collections itself.
+
 If the library has a movie twice and a **Plex file** or **Plex metadata** filter tells the copies apart, the
 collection gets the copy that met the filter. **Append** keeps the copy it already has.
 
@@ -160,7 +163,7 @@ Good to know:
 - Plex keeps one order per library, for Home and Recommended together. **Continue Watching** stays at the top, and
   the libraries follow the order in which your account has pinned them.
 - Programarr applies your order again after flows and rotations and moves as few rows as possible. New rows in Plex
-  stay next to their neighbors.
+  stay next to their neighbors. Rows that Plex does not list for a while keep their place and their pin.
 - **Rotate order** shuffles the visible rows on a schedule. Pinned rows keep their place, and Plex's own rows start
   pinned.
 

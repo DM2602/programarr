@@ -206,8 +206,12 @@ class Plex:
 
     async def sections(self) -> list[dict]:
         data = await self._get("/library/sections")
+        entries = data.get("Directory") or []
+        # Without this check a cut answer would switch the libraries off that it lacks.
+        if not isinstance(entries, list) or str(data.get("size", len(entries))) != str(len(entries)):
+            raise PlexError("Unexpected response from Plex for /library/sections")
         result = []
-        for entry in data.get("Directory", []):
+        for entry in entries:
             if entry.get("type") not in ("movie", "show"):
                 continue
             result.append(

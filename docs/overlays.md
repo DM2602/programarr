@@ -16,7 +16,8 @@ Each layer is off until you turn it on.
 | **Video quality** | 4K, HDR, and Dolby Vision. A show counts when most of its episodes do. **Dolby Vision as DV** decides between a DV and an HDR badge. | Plex Media Server 1.41.6 or later for Dolby Vision |
 | **Status band** | What is new, and what comes next. | Sonarr for shows, Radarr for movies |
 
-Ratings are read again after the number of days set under **Settings › Lists**.
+Ratings are read again after the number of days set under **Settings › Lists**. A rating that MDBList leaves out of
+its answer stays as it was.
 
 ## Status band
 
