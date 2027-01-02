@@ -103,16 +103,18 @@ async def test_unknown_free_space_is_no_room(charts):
 
 
 async def test_a_disk_that_wakes_up_is_asked_twice(charts, monkeypatch):
-    del charts.radarr.root_folders[0]["freeSpace"]
-    options = library.options
+    folder = charts.radarr.root_folders[0]
+    del folder["freeSpace"]
+    options, asked = library.options, []
 
     async def waking(service, fresh=False):
-        known = await options(service, fresh)
-        charts.radarr.root_folders[0]["freeSpace"] = 900 * GB  # the next time it is awake
-        return known
+        asked.append(await options(service, fresh))
+        if len(asked) == 2:  # the output looks up the name of the profile first
+            folder["freeSpace"] = 900 * GB
+        return asked[-1]
 
     monkeypatch.setattr(library, "options", waking)
-    result, notes = await run_with(charts, movies=(1,))
+    _, notes = await run_with(charts, movies=(1,))
     assert notes == [] and added(charts)[0] == [1]
 
 
