@@ -17,7 +17,7 @@ from bs4.element import Tag
 
 from .. import cache, http, jobs, settings
 from ..util import safe_http_url, split_title_year
-from .base import Adapter, Fetched, Field, RawEntry, SourceError, int_or_none
+from .base import Adapter, Fetched, Field, RawEntry, SourceError, gaps, int_or_none
 from .scrape import NotFound, page
 
 SITE = "https://letterboxd.com"
@@ -247,9 +247,11 @@ class Letterboxd(Adapter):
             cache.put(key, found, CHART_HOURS * 3600)
         return found
 
-    async def _films(self, path: str, limit: int, chart: bool = False, name_key: str | None = None) -> list[dict]:
-        """The first films of a list, page by page."""
+    async def _films(self, path: str, limit: int, chart: bool = False,
+                     name_key: str | None = None) -> tuple[list[dict], bool]:
+        """The first films of a list, page by page, and whether it ended before the last page it announced."""
         films: list[dict] = []
+        ended_early = False
         for number in range(1, MAX_PAGES + 1):
             address = path if number == 1 else f"{path}page/{number}/"
             jobs.progress(message=f"Reading page {number}" if number > 1 else None)
@@ -262,9 +264,10 @@ class Letterboxd(Adapter):
                     cache.put(name_key, name[:200], NAME_DAYS * 86400)
                     name_key = None
             films += rows
+            ended_early = not rows and number > 1
             if not more or not rows or len(films) >= limit:
                 break
-        return films[:limit]
+        return films[:limit], ended_early
 
     async def _diary(self, user: str, limit: int) -> Fetched:
         films = parse_feed(await self._page(f"{user}/rss/"))
@@ -282,14 +285,16 @@ class Letterboxd(Adapter):
                 return await self._diary(user, limit)
             if chart == "popular":
                 period = "" if params["period"] == "all" else f"this/{params['period']}/"
-                films = await self._films(f"popular/{period}", limit, chart=True)
+                films, ended_early = await self._films(f"popular/{period}", limit, chart=True)
             elif chart == "rated":
-                films = await self._films("by/rating/", limit, chart=True)
+                films, ended_early = await self._films("by/rating/", limit, chart=True)
             elif chart == "list":
-                films = await self._films(f"{await _long_address(params['list'])}/", limit, name_key=f"lb:name:{params['list']}")
+                address = f"{await _long_address(params['list'])}/"
+                films, ended_early = await self._films(address, limit, name_key=f"lb:name:{params['list']}")
             else:
-                films = await self._films({"watchlist": f"{user}/watchlist/", "films": f"{user}/films/by/date/",
-                                           "likes": f"{user}/likes/films/"}[chart], limit)
+                address = {"watchlist": f"{user}/watchlist/", "films": f"{user}/films/by/date/",
+                           "likes": f"{user}/likes/films/"}[chart]
+                films, ended_early = await self._films(address, limit)
         except NotFound:
             if chart in CHARTS:
                 raise
@@ -301,7 +306,8 @@ class Letterboxd(Adapter):
                              url=f"{SITE}/film/{film['slug']}/", extra={"slug": film["slug"]})
             _take(entry, cache.get(f"lb:film:{film['slug']}"))
             entries.append(entry)
-        return Fetched(entries)
+        notes = gaps(len(entries), ended_early=ended_early)
+        return Fetched(entries, notes, complete=not notes)
 
     async def identify(self, entry: RawEntry) -> bool:
         slug = entry.extra.get("slug")

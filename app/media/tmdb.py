@@ -172,12 +172,9 @@ async def discover_page(path: str, kind: str, page_number: int = 1, params: dict
     rows: list[dict] = []
     invalid_rows = 0
     for row in raw_results:
-        if not isinstance(row, dict) or isinstance(row.get("id"), bool) or not isinstance(row.get("id"), int) or row["id"] <= 0:
-            invalid_rows += 1
-            continue
-        try:
-            rows.append(brief(kind, row))
-        except (TypeError, ValueError):
+        if title := _readable(kind, row):
+            rows.append(title)
+        else:
             invalid_rows += 1
     return DiscoverPage(
         rows=rows,
@@ -188,17 +185,39 @@ async def discover_page(path: str, kind: str, page_number: int = 1, params: dict
     )
 
 
-async def page(path: str, kind: str, page_number: int = 1, params: dict | None = None) -> tuple[list[dict], int]:
-    """One page of a chart or list: (results, total_pages)."""
-    data = await get(path, {"page": page_number, "language": "en-US", **(params or {})}) or {}
+def _readable(kind: str, row: object) -> dict | None:
+    """A title from a chart or list, None when it is none: without an ID, or with values of another form."""
+    number = row.get("id") if isinstance(row, dict) else None
+    if not isinstance(number, int) or isinstance(number, bool) or number <= 0:
+        return None
+    try:
+        return brief(kind, row)
+    except (TypeError, ValueError):
+        return None
+
+
+async def page(path: str, kind: str, page_number: int = 1, params: dict | None = None) -> tuple[list[dict], int, int]:
+    """One page of a chart or list: (results, total_pages, entries that are no title). Lists can have people as well."""
+    data = await get(path, {"page": page_number, "language": "en-US", **(params or {})})
+    if data is None:
+        return [], 0, 0  # no such chart or list
+    results = data.get("results", data.get("items"))
+    if not isinstance(results, list):
+        raise TmdbError("TMDB sent unexpected data")
     rows = []
-    for row in data.get("results") or data.get("items") or []:
+    unreadable = 0
+    for row in results:
+        media_type = row.get("media_type") if isinstance(row, dict) else None
+        if kind == "any" and media_type == "person":
+            continue
         row_kind = kind
         if kind == "any":
-            row_kind = "show" if row.get("media_type") == "tv" else "movie" if row.get("media_type") == "movie" else ""
-        if row_kind in ("movie", "show") and row.get("id"):
-            rows.append(brief(row_kind, row))
-    return rows, int(data.get("total_pages") or 1)
+            row_kind = "show" if media_type == "tv" else "movie" if media_type == "movie" else ""
+        if row_kind and (title := _readable(row_kind, row)):
+            rows.append(title)
+        else:
+            unreadable += 1
+    return rows, int(data.get("total_pages") or 1), unreadable
 
 
 async def alternative_titles(kind: str, tmdb_id: int) -> list[str]:

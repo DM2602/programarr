@@ -60,6 +60,8 @@ async def refresh_libraries(plex: Plex | None = None) -> list[dict]:
     sections = await plex.sections()
     database = db.get()
     known = {row["key"]: row for row in database.query("SELECT * FROM libraries")}
+    if not sections and any(row["enabled"] for row in known.values()):
+        raise PlexError("Plex lists no libraries")  # still starting, or set up again: the selection stays
     for section in sections:
         row = known.get(section["key"])
         database.upsert(

@@ -11,6 +11,7 @@ import json
 import re
 from calendar import monthrange
 from collections.abc import Callable
+from dataclasses import dataclass, field
 from datetime import date
 from typing import Any, ClassVar
 from urllib.parse import parse_qsl, urlencode, urlsplit
@@ -18,7 +19,8 @@ from urllib.parse import parse_qsl, urlencode, urlsplit
 import httpx
 
 from .. import cache, http, settings
-from .base import Adapter, Fetched, Field, RawEntry, SourceError, int_or_none
+from ..util import plural
+from .base import Adapter, Fetched, Field, RawEntry, SourceError, gaps, int_or_none
 
 CHARTS = {
     "top-movies": ("Top 250 movies", "TOP_RATED_MOVIES"),
@@ -513,21 +515,22 @@ class Imdb(Adapter):
     async def fetch(self, params: dict) -> Fetched:
         chart, limit = params["chart"], params["limit"]
         if chart == "list":
-            rows, left_out = await self._list(params["list"], limit)
+            read = await self._list(params["list"], limit)
         elif chart in CHARTS:
             data = await _post({"query": f"{{ chartTitles(chart: {{chartType: {CHARTS[chart][1]}}}, "
                                          f"first: {min(limit, SEARCH_PAGE)}) {{ edges {{ node {{ {TITLE} }} }} }} }}"})
-            rows, left_out = _usable([_dig(edge, "node") for edge in _edges(data, "chartTitles")])
-            if not rows:
+            read = _Read()
+            read.take([_dig(edge, "node") for edge in _edges(data, "chartTitles")])
+            if not read.rows:
                 raise SourceError("IMDb sent an empty chart")
         else:
             if chart == "search":
                 constraints, sort = parse_search(_filters(params["search"]))
             else:
                 constraints, sort = self._keywords(params)
-            rows, left_out = await self._search(constraints, sort, limit)
+            read = await self._search(constraints, sort, limit)
         entries = []
-        for position, row in enumerate(rows[:limit], start=1):
+        for position, row in enumerate(read.rows[:limit], start=1):
             entries.append(RawEntry(
                 position=position,
                 title=_dig(row, "titleText", "text") or "",
@@ -539,8 +542,11 @@ class Imdb(Adapter):
         if not entries and chart in ("search", "keywords"):
             # Nothing found is more often a typo than the answer: a mirrored collection keeps its titles.
             return Fetched([], ["IMDb found no titles"], complete=False)
-        notes = [f"Left out: {left_out} {'episode, game or podcast' if left_out == 1 else 'episodes, games or podcasts'}"]
-        return Fetched(entries, notes if left_out else [])
+        notes = gaps(len(entries), read.unreadable, read.ended_early)
+        complete = not notes
+        if read.left_out:
+            notes.append(f"Left out: {plural(read.left_out, 'episode, game or podcast', 'episodes, games or podcasts')}")
+        return Fetched(entries, notes, complete)
 
     @staticmethod
     def _keywords(params: dict) -> tuple[dict, dict]:
@@ -558,34 +564,30 @@ class Imdb(Adapter):
         return constraints, {"sortBy": Word(by), "sortOrder": Word(order)}
 
     @staticmethod
-    async def _search(constraints: dict, sort: dict, limit: int) -> tuple[list[dict], int]:
-        rows: list[dict] = []
-        left_out = 0
+    async def _search(constraints: dict, sort: dict, limit: int) -> _Read:
+        read = _Read()
         after = ""
         for _ in range(MAX_PAGES):
             place = f", after: {literal(after)}" if after else ""
             data = await _post({"query": (
-                f"{{ advancedTitleSearch(first: {min(SEARCH_PAGE, limit - len(rows))}{place}, sort: {literal(sort)}, "
+                f"{{ advancedTitleSearch(first: {min(SEARCH_PAGE, limit - len(read.rows))}{place}, sort: {literal(sort)}, "
                 f"constraints: {literal(constraints)}) {{ pageInfo {{ hasNextPage endCursor }} "
                 f"edges {{ node {{ title {{ {TITLE} }} }} }} }} }}")})
-            found, other = _usable([_dig(edge, "node", "title") for edge in _edges(data, "advancedTitleSearch")])
-            rows += found
-            left_out += other
-            after = _next(data, "advancedTitleSearch")
-            if not after or len(rows) >= limit:
+            read.take([_dig(edge, "node", "title") for edge in _edges(data, "advancedTitleSearch")])
+            after = "" if len(read.rows) >= limit else read.next(data, "advancedTitleSearch")
+            if not after:
                 break
-        return rows, left_out
+        return read
 
     @staticmethod
-    async def _list(ref: str, limit: int) -> tuple[list[dict], int]:
+    async def _list(ref: str, limit: int) -> _Read:
         """A list in its own order; a watchlist with the newest titles first."""
         kind = "list" if ref.startswith("ls") else "watchlist"
         _, variable, root, _, _ = STORED[kind]
         order = {"by": "LIST_ORDER", "order": "ASC"} if kind == "list" else {"by": "DATE_ADDED", "order": "DESC"}
         variables = {"locale": "en-US", "first": LIST_PAGE, "isInPace": False, "sort": order,
                      variable: await _user_id(ref) if ref.startswith("p.") else ref}
-        rows: list[dict] = []
-        left_out = 0
+        read = _Read()
         for _ in range(MAX_PAGES):
             try:
                 data = await _list_page(kind, variables)
@@ -597,17 +599,15 @@ class Imdb(Adapter):
                 raise
             if not isinstance(data.get(root), dict):
                 raise SourceError(f"IMDb has no public {kind} {ref}")
-            found, other = _usable([_dig(edge, "listItem") for edge in _edges(data, root, "titleListItemSearch")])
-            rows += found
-            left_out += other
+            read.take([_dig(edge, "listItem") for edge in _edges(data, root, "titleListItemSearch")])
             name = " ".join(str(_dig(data, root, "name", "originalText") or "").split())
             if name and kind == "list":
                 cache.put(f"imdb:name:{ref}", name[:200], NAME_DAYS * 86400)
-            after = _next(data, root, "titleListItemSearch")
-            if not after or len(rows) >= limit:
+            after = "" if len(read.rows) >= limit else read.next(data, root, "titleListItemSearch")
+            if not after:
                 break
             variables["after"] = after
-        return rows, left_out
+        return read
 
 
 def _edges(data: dict, *path: str) -> list[dict]:
@@ -617,13 +617,26 @@ def _edges(data: dict, *path: str) -> list[dict]:
     return edges
 
 
-def _next(data: dict, *path: str) -> str:
-    info = _dig(data, *path, "pageInfo")
-    return str(_dig(info, "endCursor") or "") if _dig(info, "hasNextPage") else ""
+@dataclass
+class _Read:
+    """A list as far as IMDb sent it."""
+    rows: list[dict] = field(default_factory=list)  # its movies and shows
+    left_out: int = 0  # episodes, games and podcasts
+    unreadable: int = 0
+    ended_early: bool = False
 
+    def take(self, titles: list[Any]) -> None:
+        known = [title for title in titles if isinstance(title, dict) and title.get("id")]
+        usable = [title for title in known if _dig(title, "titleType", "id") not in OTHERS]
+        self.rows += usable
+        self.left_out += len(known) - len(usable)
+        self.unreadable += len(titles) - len(known)  # a broken title comes with an error next to all the others
 
-def _usable(rows: list[Any]) -> tuple[list[dict], int]:
-    """The movies and shows among IMDb's titles, and how many others there were."""
-    titles = [row for row in rows if isinstance(row, dict) and row.get("id")]
-    usable = [row for row in titles if _dig(row, "titleType", "id") not in OTHERS]
-    return usable, len(titles) - len(usable)
+    def next(self, data: dict, *path: str) -> str:
+        """Where the next page starts; empty after the last one, and when IMDb names none although it has more."""
+        info = _dig(data, *path, "pageInfo")
+        if not _dig(info, "hasNextPage"):
+            return ""
+        after = str(_dig(info, "endCursor") or "")
+        self.ended_early = not after or not _edges(data, *path)
+        return "" if self.ended_early else after

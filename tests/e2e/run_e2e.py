@@ -116,12 +116,20 @@ def settled(locator) -> dict:
 
 
 def drag(page, source, target) -> None:
-    """Drag with the mouse from one element to another (React Flow connections)."""
-    start, end = settled(source), settled(target)
-    page.mouse.move(start["x"] + start["width"] / 2, start["y"] + start["height"] / 2)
-    page.mouse.down()
-    page.mouse.move(end["x"] + end["width"] / 2, end["y"] + end["height"] / 2, steps=15)
-    page.mouse.up()
+    """Connect two nodes with the mouse. The canvas can start to pan just then: without a new line it is done again."""
+    lines = page.locator(".react-flow__edge")
+    before = lines.count()
+    for _ in range(3):
+        start, end = settled(source), settled(target)
+        page.mouse.move(start["x"] + start["width"] / 2, start["y"] + start["height"] / 2)
+        page.mouse.down()
+        page.mouse.move(end["x"] + end["width"] / 2, end["y"] + end["height"] / 2, steps=15)
+        page.mouse.up()
+        for _ in range(10):
+            if lines.count() > before:
+                return
+            time.sleep(0.1)
+    raise AssertionError("The nodes were not connected")
 
 
 def run_browser(world, keep: bool, shots: Path | None) -> int:

@@ -151,6 +151,9 @@ Radarr or Sonarr.
   Sonarr, or TMDB fails while reading, or if any matching title cannot be matched on TMDB, the source counts as
   incomplete and **Mirror** outputs keep existing entries.
 
+Any other list counts as incomplete too when it has entries that name no title, or ends before the last page that it
+announced. The run then says what is missing.
+
 **Filters** look at rating, release, genre, country, language, list position, number of seasons, movie or show,
 and whether a title is in Plex. Three more look at what Plex knows about the movies in a library, see below. Filters
 with rules send a title to the first branch that fits, or to all of them. **No match** takes the rest.
@@ -286,7 +289,8 @@ and its total. This display limit does not affect playback or sync.
 
 Incomplete source or episode reads stop the update. If Plex reports every matched file inaccessible, the update
 also stops as incomplete so existing playlist entries stay in place, while individual unavailable files,
-deliberate exclusions, and genuine zero matches behave normally. After a write failure, Programarr reads the
+deliberate exclusions, and genuine zero matches behave normally. Entries of a movie or show that Plex did not list
+in its library at the last sync stay, at the end of the playlist. After a write failure, Programarr reads the
 playlist again to report confirmed changes. If it cannot verify the result, check Plex and run again to reconcile.
 During creation a temporary name beginning with `Programarr pending` lets Programarr recover an interrupted
 request. Leave that name in place until the next run.

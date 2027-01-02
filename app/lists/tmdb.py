@@ -7,7 +7,7 @@ from typing import Any, ClassVar
 from .. import cache, services
 from ..flows.codes import COUNTRIES, GENRES, genre_ids
 from ..media import tmdb
-from .base import Adapter, Fetched, Field, RawEntry, SourceError
+from .base import Adapter, Fetched, Field, RawEntry, SourceError, gaps
 
 CHARTS = {
     "trending-movie-day": ("Trending movies today", "/trending/movie/day", "movie"),
@@ -59,11 +59,13 @@ class Tmdb(Adapter):
         if params["chart"] == "list":
             path = f"/list/{params['list']}"
         rows: list[dict] = []
-        page_number, pages = 1, 1
+        page_number, pages, unreadable, ended_early = 1, 1, 0, False
         try:
             while len(rows) < params["limit"] and page_number <= min(pages, 20):
-                found, pages = await tmdb.page(path, kind, page_number)
-                if not found and page_number > 1:
+                found, pages, broken = await tmdb.page(path, kind, page_number)
+                unreadable += broken
+                if not found and not broken and page_number > 1:
+                    ended_early = True
                     break
                 rows += found
                 page_number += 1
@@ -71,13 +73,16 @@ class Tmdb(Adapter):
             raise SourceError(str(exc)) from exc
         if not rows and params["chart"] == "list":
             raise SourceError("TMDB list is empty or private")
+        if not pages:
+            raise SourceError("TMDB returned 404")
         entries = [
             RawEntry(position=index + 1, title=row["title"], year=row["year"], kind=row["kind"],
                      ids={"tmdb": row["tmdb_id"]},
                      url=f"https://www.themoviedb.org/{'movie' if row['kind'] == 'movie' else 'tv'}/{row['tmdb_id']}")
             for index, row in enumerate(rows[: params["limit"]])
         ]
-        return Fetched(entries)
+        notes = gaps(len(entries), unreadable, ended_early)
+        return Fetched(entries, notes, complete=not notes)
 
 
 PROVIDER_TTL = 24 * 3600

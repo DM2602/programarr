@@ -5,7 +5,7 @@ import re
 from typing import ClassVar
 
 from ..media import mdblist
-from .base import Adapter, Fetched, Field, RawEntry, SourceError, int_or_none
+from .base import Adapter, Fetched, Field, RawEntry, SourceError, gaps, int_or_none
 
 _URL = re.compile(r"mdblist\.com/lists/([^/?#]+)/([^/?#]+)", re.IGNORECASE)
 
@@ -45,9 +45,9 @@ class Mdblist(Adapter):
     async def fetch(self, params: dict) -> Fetched:
         try:
             # One array in the list's order; some lists answer nothing that way, then one array per kind.
-            rows = await _rows(params["list"], params["limit"], unified=True)
+            rows, notes = await _rows(params["list"], params["limit"], unified=True)
             if not rows:
-                rows = await _rows(params["list"], params["limit"], unified=False)
+                rows, notes = await _rows(params["list"], params["limit"], unified=False)
         except mdblist.MdblistError as exc:
             raise SourceError(str(exc)) from exc
         # The list's own order counts. MDBList's "rank" is its own popularity rank, not the place in the list.
@@ -67,20 +67,21 @@ class Mdblist(Adapter):
                 extra={"rank": places[kind]},  # place among the list's movies or shows
             ))
         await mdblist.list_name(params["list"])
-        return Fetched(entries)
+        return Fetched(entries, notes, complete=not notes)
 
 
 def _kind(row: dict, default: str) -> str:
     return "show" if (row.get("mediatype") or default) == "show" else "movie"
 
 
-async def _rows(ref: str, limit: int, unified: bool) -> list[dict]:
-    """The list's first titles, each with "_kind", page by page. Answered as one array per kind, the
-    order holds within each kind (movies first) and the limit counts for each, as MDBList does not say
-    how the two interleave."""
+async def _rows(ref: str, limit: int, unified: bool) -> tuple[list[dict], list[str]]:
+    """The list's first titles, each with "_kind", page by page, and what MDBList left out. Answered as one
+    array per kind, the order holds within each kind (movies first) and the limit counts for each, as
+    MDBList does not say how the two interleave."""
     ordered: list[dict] = []
     split: dict[str, list[dict]] = {"movie": [], "show": []}
-    received = 0
+    received = unreadable = 0
+    ended_early = False
     while received < limit:
         data, more = await mdblist.list_page(ref, received, limit - received, unified)
         if data is None:
@@ -89,16 +90,19 @@ async def _rows(ref: str, limit: int, unified: bool) -> list[dict]:
         if isinstance(data, dict) and isinstance(data.get("items"), list):
             data = data["items"]
         if isinstance(data, list):
-            ordered += [{**row, "_kind": _kind(row, "movie")} for row in data if isinstance(row, dict)]
-        elif isinstance(data, dict):
-            for name, kind in (("movies", "movie"), ("shows", "show")):
-                split[kind] += [{**row, "_kind": _kind(row, kind)} for row in data.get(name) or []
-                                if isinstance(row, dict)]
-            if not received and not any(split.values()) and data.get("error"):
-                raise SourceError(f"MDBList: {str(data['error'])[:200]}")
-        received = len(ordered) + len(split["movie"]) + len(split["show"])
+            arrays = [("movie", ordered, data)]
+        else:
+            data = data if isinstance(data, dict) else {}
+            arrays = [(kind, split[kind], data.get(name) or []) for name, kind in (("movies", "movie"), ("shows", "show"))]
+            if not received and (data.get("error") or not unified and not data.keys() & {"movies", "shows"}):
+                raise SourceError(f"MDBList: {str(data.get('error') or 'unexpected answer')[:200]}")
+        for kind, titles, rows in arrays:
+            known = [row for row in rows if isinstance(row, dict)]
+            titles += [{**row, "_kind": _kind(row, kind)} for row in known]
+            unreadable += len(rows) - len(known)
+        received = len(ordered) + len(split["movie"]) + len(split["show"]) + unreadable
         if received == before or not more:
+            ended_early = received == before and bool(before or more)  # a page that was announced brought nothing
             break
-    if ordered:
-        return ordered[:limit]
-    return split["movie"][:limit] + split["show"][:limit]
+    rows = ordered[:limit] if ordered else split["movie"][:limit] + split["show"][:limit]
+    return rows, gaps(len(rows), unreadable, ended_early)

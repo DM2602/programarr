@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from typing import Any, ClassVar
 
 from .. import services
+from ..util import plural
 
 SLUG = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 
@@ -30,6 +31,15 @@ class Fetched:
     entries: list[RawEntry]
     notes: list[str] = field(default_factory=list)  # shown with the run, e.g. a missing section
     complete: bool = True  # False: part of what was asked for could not be read (the notes say which)
+
+
+def gaps(read: int, unreadable: int = 0, ended_early: bool = False) -> list[str]:
+    """What a source left out of a list, for its notes: entries that name no title, and pages that it announced but did
+    not send. With one of them the list is not complete."""
+    notes = [f"Only {plural(read, 'title', 'titles')} read: the list ended early"] if ended_early else []
+    if unreadable:
+        notes.append(f"{plural(unreadable, 'entry', 'entries')} without a title")
+    return notes
 
 
 @dataclass

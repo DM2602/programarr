@@ -72,10 +72,10 @@ async def _entries(plex: Plex, key: str, playlist: dict | None = None) -> list[d
         if kind not in ("movie", "episode", "clip") or not row.get("title"):
             raise PlexError("Unrecognized item in the Plex playlist")
         title = str(row["title"])
-        if kind == "episode" and row.get("grandparentTitle"):
-            title = f"{row['grandparentTitle']} – {title}"
-        entries.append({"key": _id(row.get("ratingKey")), "entry": _id(row.get("playlistItemID")),
-                        "kind": kind, "title": title})
+        show = str(row.get("grandparentTitle") or "") if kind == "episode" else ""
+        show_key = str(row.get("grandparentRatingKey") or show) if kind == "episode" else ""
+        entries.append({"key": _id(row.get("ratingKey")), "entry": _id(row.get("playlistItemID")), "kind": kind,
+                        "title": f"{show} – {title}" if show else title, "show": show, "show_key": show_key})
     return entries
 
 
@@ -91,9 +91,20 @@ class Plan:
     moves: list[tuple[str, str | None]]
 
 
+def _unlisted(entries: list[dict]) -> set[str]:
+    """Entries of titles that Plex has in the playlist, but did not list in their library at the last sync: that listing
+    was wrong, as Plex takes a title it loses out of its playlists."""
+    titles = {item["key"]: item["show_key"] or item["key"] for item in entries}
+    gone = {row["key"] for row in db.get().query_in("SELECT key FROM items WHERE gone=1 AND key IN ({marks})",
+                                                    set(titles.values()))}
+    return {key for key, title in titles.items() if title in gone}
+
+
 def _plan(current: list[dict], media: playlist_media.Resolution, config: dict, result: Result) -> Plan:
     """Plan against occurrences. Append preserves even repeated entries added by hand."""
     mirror = config["mode"] == "mirror"
+    unlisted = _unlisted(current) if mirror else set()
+    staying = []
     limit = config["max_items"]
     existing = set(_keys(current))
     incoming = set(_keys(media.items))
@@ -102,11 +113,13 @@ def _plan(current: list[dict], media: playlist_media.Resolution, config: dict, r
     kept = []
     for item in current:
         key = item["key"]
-        if mirror and (key in seen or key not in incoming):
+        if mirror and (key in seen or key not in incoming and key not in unlisted):
             removed.append(item)
         else:
             seen.add(key)
             kept.append(key)
+            if mirror and key not in incoming:
+                staying.append(item)
     desired = []
     add = []
     for item in media.items:
@@ -119,6 +132,7 @@ def _plan(current: list[dict], media: playlist_media.Resolution, config: dict, r
         desired.append(item)
     if not mirror:
         desired = current + [item for item in desired if item["key"] not in existing]
+    desired += staying
     order = _keys(desired)
     moves: list[tuple[str, str | None]] = []
     if mirror:

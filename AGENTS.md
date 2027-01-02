@@ -50,6 +50,7 @@ npm --prefix frontend ci
 | Build the web app to `app/web/dist` | `npm --prefix frontend run build` | seconds |
 | Browser test, needs the build and Chrome or Playwright's Chromium | `python tests/e2e/run_e2e.py --shots /tmp/shots` | about 5 min |
 | Demo on `127.0.0.1:8796`, needs the build | `python -m tests.demo` | |
+| Suite `failure` of the integration runner, against simulated services | `python -m tests.integration.simulated` | seconds |
 | API types, after a change to routes or `app/web/schemas.py` | `python -m app.openapi > frontend/openapi.json && npm --prefix frontend run types` | seconds |
 
 Before a pull request is ready for review:
@@ -83,6 +84,10 @@ change the baseline or use production accounts or data.
    `smart` for native Plex smart collections. It includes `core` and checks creation, refreshed membership,
    an unchanged save and an in-place edit. Cover behavior outside these scenarios separately, such as watch
    status for two different viewers.
+   Choose `failure` for a change to something that removes entries, or to how an answer of Plex, Radarr or Sonarr
+   is read. It runs `tests/integration/failure.py` of the tested commit: the services answer with nothing, too
+   little, half an answer or another one, Radarr and Sonarr lose their exclusions, and the media folders are empty.
+   Name the cases it skipped. If the helper does not offer the suite yet, say that it was not run.
 3. Run one job at a time. Wait if busy. If disconnected, check the existing job before submitting another.
    Verify the job ID, PR, current head SHA and selected suite. Require both `passed=true` and `rollback=true`.
    Retest after a push. If cleanup fails, stop and tell Admin.
@@ -101,7 +106,7 @@ change the baseline or use production accounts or data.
 | `app/collections/`, `app/overlays/` | Collections, franchises, Home screen; badges and status band |
 | `app/web/` | API routes and Pydantic schemas |
 | `frontend/src/` | `features/` per area, shared parts in `components/`, `lib/` and `api/` |
-| `tests/` | pytest, simulated services in `fakes/`, demo, browser test in `e2e/` |
+| `tests/` | pytest, simulated services in `fakes/`, demo, browser test in `e2e/`, the suite `failure` in `integration/` |
 
 `frontend/openapi.json`, `frontend/src/api/schema.d.ts` and `app/web/dist/` are generated. Never edit them by hand.
 
@@ -159,6 +164,8 @@ change the baseline or use production accounts or data.
 - Update the matching guide in `docs/` in the same pull request. The README changes only for large topics.
 - Code from other projects needs a license that fits GPL-3.0-only (MIT or GPL-3.0, for example). Name the source in the
   pull request. Projects under AGPL or without a license are for reading only.
+- `world.router.wrong` changes the answer of a simulated service. `tests/test_wrong_answers.py` tries everything that
+  removes entries with an empty, a short, a cut and another answer. A new list source or output gets its cases there.
 
 ## Decisions
 
@@ -172,6 +179,9 @@ These are settled. They can look like gaps or bugs, so do not "fix" them on the 
   are already there keep their profile and tags.
 - Existing poster files are archived before they are replaced. Automation leaves manual posters alone.
 - Franchises that already exist when a library is first read wait for **Apply**, even with automation on.
+- What Plex does not list at a sync is only marked as gone. Mirrors leave such titles in their collection or playlist
+  as long as Plex still has them there. The Home order, ratings and the selected libraries also stay when an answer
+  lacks them.
 - Only the user links a franchise to a poster set. The set is for its movies. The franchise's own poster in Plex stays
   the drawn one, also when the set has one for the collection.
 - Overlays are written to files in the media folder, never uploaded to Plex. The clean original is kept.

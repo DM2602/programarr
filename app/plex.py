@@ -205,9 +205,9 @@ class Plex:
         }
 
     async def sections(self) -> list[dict]:
-        data = await self._get("/library/sections")
+        path = "/library/sections"
         result = []
-        for entry in data.get("Directory", []):
+        for entry in _listed(await self._get(path), path, "Directory"):
             if entry.get("type") not in ("movie", "show"):
                 continue
             result.append(
@@ -237,13 +237,7 @@ class Plex:
     async def filter_values(self, section_key: str, field: str) -> list[dict]:
         """What Plex offers for one of its own filters (actor, director, studio, label), with key and title."""
         path = f"/library/sections/{section_key}/{field}"
-        data = await self._get(path, timeout=120.0)
-        rows = data.get("Directory")
-        if rows is None and data.get("size") in (0, "0"):
-            rows = []
-        if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
-            raise PlexError(f"Unexpected response from Plex for {path}")
-        return rows
+        return _listed(await self._get(path, timeout=120.0), path, "Directory")
 
     async def examples(self, section_key: str, plex_type: int, filters: dict, size: int) -> tuple[int, list[str]]:
         """How many titles Plex lists with its own filters, and the names of the first."""
@@ -471,25 +465,26 @@ class Plex:
         })
 
     async def collections(self, section_key: str) -> list[dict]:
-        data = await self._get(f"/library/sections/{section_key}/collections", {"includeExternalMedia": 0})
-        return data.get("Metadata", []) or []
+        path = f"/library/sections/{section_key}/collections"
+        return _listed(await self._get(path, {"includeExternalMedia": 0}), path)
 
     async def collection(self, rating_key: str) -> dict | None:
         """A collection's metadata, or None if Plex no longer has it."""
+        path = f"/library/metadata/{rating_key}"
         try:
-            data = await self._get(f"/library/metadata/{rating_key}")
+            meta = _listed(await self._get(path), path)
         except PlexError as exc:
             if exc.status == 404:
                 return None
             raise
-        meta = data.get("Metadata", [])
-        return meta[0] if meta and meta[0].get("type") == "collection" else None
+        if not meta:  # Plex says 404 when it is gone
+            raise PlexError(f"Unexpected response from Plex for {path}")
+        return meta[0] if meta[0].get("type") == "collection" else None
 
     async def collection_items(self, rating_key: str, guids: bool = False) -> list[dict]:
         """The items in their collection order (with their TMDB, TVDB and IMDb ids if asked)."""
-        data = await self._get(f"/library/collections/{rating_key}/children", {"includeGuids": 1} if guids else None,
-                               timeout=120.0)
-        return data.get("Metadata", []) or []
+        path = f"/library/collections/{rating_key}/children"
+        return _listed(await self._get(path, {"includeGuids": 1} if guids else None, timeout=120.0), path)
 
     async def create_collection(self, section_key: str, plex_type: int, title: str, item_keys: list[str]) -> str:
         """A regular collection with these items (Plex needs at least one); returns its rating key."""
@@ -590,6 +585,17 @@ class Plex:
         """The sort title, e.g. to put a collection first in the library's Collections tab."""
         await self._request("PUT", f"/library/sections/{section_key}/all", {
             "type": plex_type, "id": rating_key, "titleSort.value": value, "titleSort.locked": int(locked)})
+
+
+def _listed(data: dict, path: str, name: str = "Metadata") -> list[dict]:
+    """The entries of a list that Plex sends in one answer. Fewer than it announces are an error: what is not listed
+    would count as gone, so a library would be switched off or a collection deleted."""
+    rows, size = data.get(name), _count(data.get("size"))
+    if rows is None and size == 0:
+        return []
+    if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows) or len(rows) < (size or 0):
+        raise PlexError(f"Unexpected response from Plex for {path}")
+    return rows
 
 
 def parse_guids(meta: dict) -> dict:

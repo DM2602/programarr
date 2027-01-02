@@ -327,6 +327,14 @@ async def _grouped_title_conflict(plex: Plex, lib_key: str, title: str, own_key:
     return None
 
 
+def _leaving(members: list[str], wanted: list[str]) -> list[str]:
+    """What a mirror takes out of its collection. A title that Plex has in the collection, but did not list in its
+    library at the last sync, stays: that listing was wrong, as Plex takes a title it loses out of its collections."""
+    others = [key for key in members if key not in wanted]
+    unlisted = {row["key"] for row in db.get().query_in("SELECT key FROM items WHERE gone=1 AND key IN ({marks})", others)}
+    return [key for key in others if key not in unlisted]
+
+
 async def _push(collection_id: int) -> dict:
     collection = store.get(collection_id)
     if collection is not None and collection.get("smart"):
@@ -354,8 +362,14 @@ async def _push(collection_id: int) -> dict:
     values: dict = {"synced_at": db.now(), "error": None, "push_pending": 0}
     if not wanted:
         if plex_key and mirror:
-            await plex.delete_collection(plex_key)  # Plex keeps no empty collections
-            plex_key = None
+            members = [str(item.get("ratingKey")) for item in await plex.collection_items(plex_key)]
+            leaving = _leaving(members, [])
+            if members and len(leaving) == len(members):  # Plex keeps no empty collections, so none is a wrong answer
+                await plex.delete_collection(plex_key)
+                plex_key = None
+            else:
+                for key in leaving:
+                    await plex.remove_from_collection(plex_key, key)
         values.update(plex_key=plex_key, plex_library=lib["key"] if plex_key else None)
         store.update(collection_id, values)
         return {"ok": True, "items": 0}
@@ -409,9 +423,8 @@ async def _push(collection_id: int) -> dict:
         if missing:
             await plex.add_to_collection(plex_key, missing)
         if mirror:
-            for key in members:
-                if key not in wanted:
-                    await plex.remove_from_collection(plex_key, key)
+            for key in _leaving(members, wanted):
+                await plex.remove_from_collection(plex_key, key)
         if (meta or {}).get("title") != title:
             await plex.edit_title(lib["key"], plex_key, title)
     sort = "custom" if collection["item_order"] == "list" else collection["item_order"]
