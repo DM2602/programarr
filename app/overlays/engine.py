@@ -71,9 +71,9 @@ def inputs_of(original_sha1: str, badges: list[draw.Badge]) -> str:
 
 
 def compose(original: bytes, ext: str, badges: list[draw.Badge], shown: dict, original_sha1: str) -> bytes:
-    """The poster with its overlays, stamped with where the original came from and what was drawn."""
+    """The poster with its overlays, stamped with where the original came from, what was drawn and when."""
     drawn = draw.render(original, ext, badges)
-    info = {**(imaging.read_stamp(original) or {}), "ov": describe(shown), "o": original_sha1[:12]}
+    info = {**(imaging.read_stamp(original) or {}), "ov": describe(shown), "o": original_sha1[:12], "d": db.now()}
     return imaging.stamp(drawn, ext, info)
 
 
@@ -183,8 +183,13 @@ async def act(item: dict, slot: dict, action: str, badges: list[draw.Badge], sho
             # Bypass the size/mtime shortcut even for a replacement with identical metadata.
             db.get().update("slots", "id", slot["id"], {"file_mtime": None})
             await library.scan_files_async({item["key"]}, _locked=True)
-            event("info", "overlays", f"{item['title']}: poster changed outside Programarr, skipped", item["key"])
-            return False
+            slot = db.get().one("SELECT * FROM slots WHERE id=?", (slot["id"],))
+            if not store.in_place(slot["id"]):
+                event("info", "overlays", f"{item['title']}: poster changed outside Programarr, skipped", item["key"])
+                return False
+            # Drawn here after all, by a write the database did not know of (it came back from a backup).
+            if not await _change(item, slot, "redraw" if badges else "restore", badges, shown):
+                return False
     await apply.refresh_in_plex(item, [slot["id"]], plex)
     return True
 

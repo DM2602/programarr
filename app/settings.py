@@ -134,6 +134,7 @@ DEFAULTS: dict[str, Any] = {
     "last_sync": 0,
     "last_set_check": 0,
     "last_folder_check": 0,
+    "last_database_backup": 0,  # the last nightly one
     "discord_avatar_for": "",
     "franchise_libraries": {},  # library key -> when Programarr first listed its franchises
     "last_schedule_check": 0,  # collections' dates and weekdays
@@ -156,7 +157,7 @@ SECRETS = {
 }
 
 INTERNAL = {"naming_detected", "mediux_follows", "mediux_account", "last_sync", "last_set_check", "last_folder_check", "tpdb_cookies",
-            "discord_avatar_for", "franchise_libraries", "awards_url", "imdb_api", "imdb_hashes", "letterboxd_base",
+            "last_database_backup", "discord_avatar_for", "franchise_libraries", "awards_url", "imdb_api", "imdb_hashes", "letterboxd_base",
             "last_schedule_check", "overlay_day"}
 
 FIXED_URLS = frozenset({

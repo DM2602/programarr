@@ -112,6 +112,8 @@ change the baseline or use production accounts or data.
 - One process, one Uvicorn worker, one SQLite connection. Short synchronous queries in the event loop are intended.
   No `await` inside `db.transaction()` (a test checks this), and no database access from worker threads. Slow file and
   image work goes to a thread.
+- Whatever the app keeps in memory from the database is forgotten in `app/lifecycle.py`. Restoring a backup swaps the
+  database while the app runs: requests to `/api/` end before, and new ones wait.
 - Use `db.query_in()` for long `IN (...)` lists and `util.KeyedLocks` for one change at a time per title or collection.
 - A schema change is a new `SCHEMA_V<n>` script in `app/db.py` plus the new `SCHEMA_VERSION`, with a migration test in
   `tests/test_core.py`. Never change a script that is already on `main`.
@@ -184,6 +186,9 @@ These are settled. They can look like gaps or bugs, so do not "fix" them on the 
 - MediUX is read through its public API at `api.mediux.io`. The old endpoints are gone.
 - **Continue Watching** stays at the top of Home. Rotation changes only the order of rows.
 - Sonarr 4 is required.
+- The database is backed up every night, and the last seven of these backups are kept. Poster files can be newer than a
+  restored database. Every file Programarr writes carries the time in its stamp (`t`, for overlays `d`), so that the
+  folder scan recognises it instead of taking it for a file from someone else.
 
 **Access**
 

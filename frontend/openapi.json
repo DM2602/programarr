@@ -300,6 +300,87 @@
         }
       }
     },
+    "/api/database/backups": {
+      "get": {
+        "tags": [
+          "system"
+        ],
+        "summary": "Database Backups",
+        "operationId": "database_backups_api_database_backups_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DatabaseBackups"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "system"
+        ],
+        "summary": "Back Up Database",
+        "operationId": "back_up_database_api_database_backups_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobStarted"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/database/restore": {
+      "post": {
+        "tags": [
+          "system"
+        ],
+        "summary": "Restore Database",
+        "operationId": "restore_database_api_database_restore_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DatabaseRestore"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/settings/hook-token": {
       "post": {
         "tags": [
@@ -8524,6 +8605,105 @@
           "file"
         ],
         "title": "CurrentPoster"
+      },
+      "DatabaseBackup": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "nightly",
+              "manual",
+              "before-restore"
+            ],
+            "title": "Kind"
+          },
+          "made_at": {
+            "type": "integer",
+            "title": "Made At"
+          },
+          "bytes": {
+            "type": "integer",
+            "title": "Bytes"
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Problem"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "kind",
+          "made_at",
+          "bytes",
+          "problem"
+        ],
+        "title": "DatabaseBackup"
+      },
+      "DatabaseBackups": {
+        "properties": {
+          "backups": {
+            "items": {
+              "$ref": "#/components/schemas/DatabaseBackup"
+            },
+            "type": "array",
+            "title": "Backups"
+          },
+          "folder": {
+            "type": "string",
+            "title": "Folder"
+          },
+          "keep": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "propertyNames": {
+              "enum": [
+                "nightly",
+                "manual",
+                "before-restore"
+              ]
+            },
+            "type": "object",
+            "title": "Keep"
+          },
+          "next": {
+            "type": "integer",
+            "title": "Next"
+          }
+        },
+        "type": "object",
+        "required": [
+          "backups",
+          "folder",
+          "keep",
+          "next"
+        ],
+        "title": "DatabaseBackups"
+      },
+      "DatabaseRestore": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "title": "DatabaseRestore"
       },
       "DateRange": {
         "properties": {

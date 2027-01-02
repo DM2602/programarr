@@ -29,7 +29,7 @@ BASE = f"http://127.0.0.1:{PORT}"
 MAIN_PAGES = ("/", "/library", "/review", "/pending", "/match", "/overlays", "/history", "/lists", "/lists/matches",
               "/lists/exclusions", "/flows", "/flows/history", "/collections", "/collections?tab=smart",
               "/collections?tab=franchises", "/collections?tab=other", "/collections/queue", "/logs",
-              "/settings/plex", "/settings/lists", "/settings/services")
+              "/settings/plex", "/settings/lists", "/settings/services", "/settings/database")
 
 
 def png(color: tuple[int, int, int]) -> bytes:
@@ -694,7 +694,8 @@ def run_browser(world, keep: bool, shots: Path | None) -> int:
         assert "in both" in netflix.locator(f"[data-compare='{top10['id']}']").inner_text()
         assert page.locator(".flow-add").count() == 8  # 3 movies, 5 shows from the live run
         assert page.locator(".flow-add", has_text="Guarding Stars").locator("svg").count() == 1  # Radarr mark
-        assert page.locator(".schedule [data-schedule]").count() == 5
+        assert page.locator(".schedule [data-schedule]").count() == 6
+        assert "Every 24 hours" in page.locator(".schedule [data-schedule=database]").inner_text()
         assert "Home rotation, Filme" in page.locator(".schedule [data-schedule='rotation-1']").inner_text()
         steps.ok("Dashboard: flows with their last run, titles added by flows, schedule", page)
 
@@ -2082,6 +2083,37 @@ def run_browser(world, keep: bool, shots: Path | None) -> int:
         steps.ok(f"All links of the main pages work ({len(visited)} pages)", page)
 
         # 44
+        goto(page, "/settings/database")
+        page.click("[data-action=back-up-database]")
+        saved = page.locator("[data-backup=manual]")
+        saved.wait_for()
+        assert "Next " in page.inner_text("[data-next-backup]") and "KB" in saved.inner_text()
+        page.get_by_role("link", name="Files", exact=True).click()
+        kept = page.locator("#f-archive_keep")
+        before = kept.input_value()
+        kept.fill("25")
+        page.click("[data-settings] button[type=submit]")
+        page.wait_for_selector("text=Saved")
+        later = page.request.post(BASE + "/api/flows", headers={"X-Programarr": "1"}, data={"name": "Made after the backup"})
+        assert later.ok and page.request.get(BASE + f"/api/flows/{later.json()['id']}").ok
+        page.get_by_role("link", name="Database", exact=True).click()
+        saved.get_by_role("button", name="Restore").click()
+        dialog = page.get_by_role("dialog")
+        assert "The current database is backed up first" in dialog.inner_text()
+        dialog.get_by_role("button", name="Restore", exact=True).click()
+        page.wait_for_selector("text=Database restored")
+        page.locator("[data-backup=before-restore]").wait_for()
+        page.get_by_role("link", name="Files", exact=True).click()
+        wait_for(lambda: kept.input_value() == before, what="the setting of then")  # the page reads everything again
+        assert page.request.get(BASE + f"/api/flows/{later.json()['id']}").status == 404
+        wait_for(lambda: not page.request.get(BASE + "/api/status").json()["jobs"], 60, "the sync after the restore")
+        page.set_viewport_size({"width": 390, "height": 844})
+        goto(page, "/settings/database")
+        assert not page.evaluate("() => document.documentElement.scrollWidth > window.innerWidth + 1")
+        page.set_viewport_size({"width": 1360, "height": 900})
+        steps.ok("Database: backed up, changed and restored without a restart", page)
+
+        # 45
         from app import config
 
         config.APP_AUTH = ""  # no password and sign-in not switched off: locked

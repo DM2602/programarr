@@ -128,7 +128,9 @@ async def _write_one(item: dict, assignment: Assignment, origin: str, mode: str,
         # A pending slot still waits for its set with the poster Plex shows by itself, or with one of an earlier set that
         # came back from the backup.
         stand_in = origin == "plex_file" or origin == "backup" and mode == "set"
-        with database.transaction():  # slot and history together
+        original = overlay_store.keep_original(item, stamped, target.suffix.lower()) if overlay else None
+        # All at once: a backup of the database must not know the poster without its overlays.
+        with database.transaction():
             database.update(
                 "slots",
                 "id",
@@ -159,18 +161,17 @@ async def _write_one(item: dict, assignment: Assignment, origin: str, mode: str,
                  ref.set_key, info["img"] if local_copy else ref.image_id, ref.designer, origin,
                  note or (f"{len(archived) - 1} more file(s) archived" if len(archived) > 1 else None)),
             )
+            if original:
+                overlay_store.record(slot, item["key"], *original, sha1,
+                                     overlay_engine.inputs_of(original[1], overlay[0]), overlay[1])
+            else:
+                overlay_store.forget(slot)  # a clean poster replaced one with overlays
         backup.save_bytes(item, kind, season, stamped, target.suffix.lower())  # the clean poster
         try:
             hashes = await asyncio.to_thread(imaging.hashes, prepared.data)
             database.upsert("hashes", ("key",), {"key": f"file:{sha1}", **hashes, "at": db.now()})
         except imaging.ImageError:
             pass
-        if overlay:
-            original, original_sha1 = overlay_store.keep_original(item, stamped, target.suffix.lower())
-            overlay_store.record(slot, item["key"], original, original_sha1, sha1,
-                                 overlay_engine.inputs_of(original_sha1, overlay[0]), overlay[1])
-        else:
-            overlay_store.forget(slot)  # a clean poster replaced one with overlays
         paths.prune_archive(slot, int(settings.get("archive_keep") or 0))
         return Outcome(slot, True, f"Saved as {target.name}", str(target), prepared.data)
     except (SourceError, imaging.ImageError, paths.PathError) as exc:

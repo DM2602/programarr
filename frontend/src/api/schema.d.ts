@@ -157,6 +157,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/database/backups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Database Backups */
+        get: operations["database_backups_api_database_backups_get"];
+        put?: never;
+        /** Back Up Database */
+        post: operations["back_up_database_api_database_backups_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/database/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Restore Database */
+        post: operations["restore_database_api_database_restore_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/settings/hook-token": {
         parameters: {
             query?: never;
@@ -3266,6 +3301,40 @@ export interface components {
             large: string;
             /** File */
             file: boolean;
+        };
+        /** DatabaseBackup */
+        DatabaseBackup: {
+            /** Name */
+            name: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "nightly" | "manual" | "before-restore";
+            /** Made At */
+            made_at: number;
+            /** Bytes */
+            bytes: number;
+            /** Problem */
+            problem: string | null;
+        };
+        /** DatabaseBackups */
+        DatabaseBackups: {
+            /** Backups */
+            backups: components["schemas"]["DatabaseBackup"][];
+            /** Folder */
+            folder: string;
+            /** Keep */
+            keep: {
+                [key: string]: number;
+            };
+            /** Next */
+            next: number;
+        };
+        /** DatabaseRestore */
+        DatabaseRestore: {
+            /** Name */
+            name: string;
         };
         /** DateRange */
         DateRange: {
@@ -6863,6 +6932,79 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LogPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    database_backups_api_database_backups_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DatabaseBackups"];
+                };
+            };
+        };
+    };
+    back_up_database_api_database_backups_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobStarted"];
+                };
+            };
+        };
+    };
+    restore_database_api_database_restore_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DatabaseRestore"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Ok"];
                 };
             };
             /** @description Validation Error */

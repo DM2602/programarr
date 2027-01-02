@@ -130,6 +130,10 @@ export function useBackup() {
   return useQuery({ queryKey: ["backup"], queryFn: () => unwrap(api.GET("/api/backup")) });
 }
 
+export function useDatabaseBackups() {
+  return useQuery({ queryKey: ["database-backups"], queryFn: () => unwrap(api.GET("/api/database/backups")) });
+}
+
 export function useDetectStats() {
   return useQuery({
     queryKey: ["detect-stats"],

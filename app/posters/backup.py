@@ -150,7 +150,7 @@ def save_bytes(item: dict, kind: str, season: int | None, data: bytes, ext: str)
 
 
 class _Changed(Exception):
-    """The file is no longer what the scan saw: it is copied after the next scan."""
+    """Not the clean poster the scan saw: nothing is copied."""
 
 
 def _plan(item: dict, slot: dict) -> tuple[Path, str, str, Path] | None:
@@ -185,6 +185,8 @@ def _copy(plan: tuple[Path, str, str, Path]) -> bool:
                 dst.write(chunk)
         if digest.hexdigest() != sha1:
             raise _Changed
+        if (imaging.read_stamp_file(target) or {}).get("ov"):
+            raise _Changed  # overlays on an unknown original: the last clean copy stays
 
     try:
         return _store(folder, name, sha1, source.suffix.lower(), write)

@@ -6,12 +6,14 @@ import contextlib
 import errno
 import hashlib
 import os
+import re
 from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 
 from .. import db, imaging, jobs, settings
-from . import paths
+from ..overlays import store as overlays
+from . import backup, paths
 from ..plex import TYPE_MOVIE, TYPE_SEASON, TYPE_SHOW, Plex, PlexError, locked_fields, media_files, parse_guids, year_of
 from .sources.base import slot_id
 from ..util import event
@@ -399,6 +401,7 @@ _SLOT_GUARD_FIELDS = (
 class _SlotTarget:
     slot: dict
     place: paths.Place
+    clean_folders: list[Path] = field(default_factory=list)  # where the original of a poster with overlays can be
 
 
 @dataclass
@@ -415,6 +418,7 @@ class _SlotProbe:
     stat_mtime: float | None = None
     sha1: str | None = None
     stamp: dict | None = None
+    clean: tuple[bytes, str] | None = None  # the original of a poster with overlays, and its extension
     unchanged: bool = False
     skipped: bool = False
     renamed: bool = False
@@ -501,7 +505,8 @@ def _load_scan_targets(keys: list[str], mp: paths.PathMapper) -> list[_ScanTarge
                 )
             except paths.PathError:
                 continue
-            slot_targets.append(_SlotTarget(slot=slot, place=place))
+            folders = (overlays.title_dir(item), backup.title_dir(item)) if slot["kind"] in overlays.KINDS else ()
+            slot_targets.append(_SlotTarget(slot, place, [folder for folder in folders if folder]))
         targets.append(_ScanTarget(item_key=key, slots=slot_targets))
     return targets
 
@@ -556,10 +561,11 @@ def _probe_existing_path(
         return _SlotProbe(snapshot, path=path, skipped=True, renamed=renamed, rename_event=rename_event)
     if snapshot["file"] == str(path) and snapshot["file_size"] == stat.st_size and snapshot["file_mtime"] == stat.st_mtime:
         return _SlotProbe(snapshot, path=path, unchanged=True, renamed=renamed, rename_event=rename_event)
-    need_stamp = not snapshot["written_sha1"] and snapshot["source"] in (None, "extern")
     for _ in range(2):
         try:
             sha1 = _sha1(path)
+            need_stamp = (sha1 != snapshot["written_sha1"] if snapshot["written_sha1"]
+                          else snapshot["source"] in (None, "extern"))
             stamp = imaging.read_stamp_file(path) if need_stamp else None
             post = path.stat()
         except OSError:
@@ -642,8 +648,27 @@ async def _finish_specials_rename_async(
         _apply_slot_probe(final_probe, notes)
 
 
+def _clean_poster(folders: list[Path], stamp: dict | None) -> tuple[bytes, str] | None:
+    """The original of a poster with overlays; the stamp names it by the start of its hash."""
+    name = str(stamp.get("o")) if stamp and stamp.get("ov") else ""
+    if not re.fullmatch(r"[0-9a-f]{12}", name):
+        return None
+    for folder in folders:
+        for path in folder.glob(f"poster*-{name}.*"):
+            with contextlib.suppress(OSError):
+                data = path.read_bytes()
+                if hashlib.sha1(data).hexdigest().startswith(name):
+                    return data, path.suffix.lower()
+    return None
+
+
 def _probe_item(target: _ScanTarget, names: dict) -> list[_SlotProbe]:
-    return [_probe_slot(slot_target.slot, slot_target.place, names) for slot_target in target.slots]
+    probes = []
+    for slot_target in target.slots:
+        probe = _probe_slot(slot_target.slot, slot_target.place, names)
+        probe.clean = _clean_poster(slot_target.clean_folders, probe.stamp)
+        probes.append(probe)
+    return probes
 
 
 def _apply_slot_probe(probe: _SlotProbe, notes: dict | None = None) -> None:
@@ -687,20 +712,48 @@ def _apply_slot_probe(probe: _SlotProbe, notes: dict | None = None) -> None:
     }
     if current["plex_state"] in (None, "no_file"):
         updates["plex_state"] = "unknown"
-    if current["written_sha1"] and sha1 != current["written_sha1"]:
-        # Someone changed the file outside Programarr: the folder is the truth,
-        # and set updates leave this slot alone from now on.
-        updates.update({"mode": "extern", "source": "extern", "set_key": None, "image_id": None,
-                        "image_modified": None, "designer": None, "written_sha1": None})
-        event("info", "files", f"File changed outside Programarr: {path.name}", current["item_key"])
+    stamp = probe.stamp or {}
+    changed = bool(current["written_sha1"]) and sha1 != current["written_sha1"]
+    state = (overlays.state(current["id"]) if changed or stamp.get("ov") else None) or {}
+    known = current["file_sha1"] or current["written_sha1"] or ""
+    if state.get("drawn_sha1") == known:
+        known = state["original_sha1"]
+    on_known = bool(stamp.get("ov")) and known.startswith(str(stamp.get("o")))
+    # After a restore the database can be older than the files. A file Programarr wrote since then says so in its stamp:
+    # "t" is when the poster was written, "d" when overlays were drawn on it (not in files of 0.1.5 and before).
+    # Overlays on the poster it knows, when it knows of none, were drawn since as well, even in the same second.
+    last = max(current["applied_at"] or 0, state.get("drawn_at") or 0)
+    written, drawn = (isinstance(at, int) and at > last for at in (stamp.get("t"), stamp.get("d")))
+    since = written or drawn or on_known and not state
+    if written and stamp.get("mode") == "set" and notes is not None:
+        notes.setdefault("from_set", []).append(current["item_key"])
+    if changed:
+        if sha1 == known or since and on_known:
+            updates["written_sha1"] = sha1  # the same poster: its overlays are gone, or were drawn since
+        elif since and stamp.get("src"):
+            updates.update({"source": stamp["src"], "set_key": stamp.get("set"), "image_id": stamp.get("img"),
+                            "image_modified": None, "designer": stamp.get("by"), "source_url": None,
+                            "mode": stamp.get("mode") or "detected", "applied_at": stamp.get("t"),
+                            "written_sha1": sha1})
+        else:
+            # Someone changed the file outside Programarr: the folder is the truth,
+            # and set updates leave this slot alone from now on.
+            updates.update({"mode": "extern", "source": "extern", "set_key": None, "image_id": None,
+                            "image_modified": None, "designer": None, "written_sha1": None})
+            event("info", "files", f"File changed outside Programarr: {path.name}", current["item_key"])
     elif not current["written_sha1"] and current["source"] in (None, "extern"):
-        stamp = probe.stamp
-        if stamp and stamp.get("src"):
+        if stamp.get("src"):
             updates.update({"source": stamp.get("src"), "set_key": stamp.get("set"), "image_id": stamp.get("img"),
                             "designer": stamp.get("by"), "mode": stamp.get("mode") or "detected",
                             "written_sha1": sha1})
         else:
             updates.setdefault("source", "extern")
+    if since and probe.clean:
+        # Overlays drawn since: with the original recorded they can be drawn again and taken off.
+        item = database.one("SELECT * FROM items WHERE key=?", (current["item_key"],))
+        original, original_sha1 = overlays.keep_original(item, *probe.clean)
+        overlays.record(current["id"], item["key"], original, original_sha1, sha1, "", {})
+        updates["written_sha1"] = sha1
     database.update("slots", "id", current["id"], updates)
 
 

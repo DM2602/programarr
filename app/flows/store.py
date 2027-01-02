@@ -460,6 +460,14 @@ def scheduled(flow: dict, now: int) -> None:
     db.get().update("flows", "id", flow["id"], {"next_run_at": schedule.next_run(flow["schedule"], now)})
 
 
+def skip_missed(now: int) -> int:
+    """Flows whose time has passed run at their next regular time instead of all at once."""
+    flows = due(now)
+    for flow in flows:
+        scheduled(flow, now)
+    return len(flows)
+
+
 def recover() -> None:
     """Runs cut off by a restart."""
     db.get().execute(

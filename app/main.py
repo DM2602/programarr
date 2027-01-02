@@ -11,12 +11,7 @@ from fastapi.exceptions import HTTPException
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from starlette.middleware.sessions import SessionMiddleware
 
-from . import config, db, jobs, settings
-from .flows import store as flow_store
-from .lists import runs
-from .posters import refsign
-from .posters import tasks as poster_tasks
-from .posters.sources import mediux, mediux_account
+from . import config, db, db_backup, lifecycle
 from .web import auth, collections, flows, franchises, home, hooks, images, lists, overlays, posters, system
 
 DIST_DIR = Path(__file__).resolve().parent / "web" / "dist"
@@ -26,6 +21,7 @@ DIST_DIR = Path(__file__).resolve().parent / "web" / "dist"
 PROTECTED = ("/api/", "/img/")
 OPEN_API = ("/api/auth/", "/api/hooks/")
 CHANGING = ("POST", "PUT", "PATCH", "DELETE")
+RESTORE = "/api/database/restore"
 
 NOT_BUILT = """<!doctype html><html lang="en"><meta charset="utf-8"><title>Programarr</title>
 <body style="font-family:system-ui;background:#111827;color:#e5e7eb;padding:40px">
@@ -72,6 +68,21 @@ def _add_security_headers(request: Request, response) -> None:
     if request.url.scheme == "https":
         response.headers.setdefault("Strict-Transport-Security", HSTS)
 
+
+
+class CountRequests:
+    """Tells lifecycle.requests which API requests are under way. The one that restores the database waits for the
+    others, so it does not count itself."""
+
+    def __init__(self, app) -> None:
+        self.app = app
+
+    async def __call__(self, scope, receive, send) -> None:
+        if scope["type"] != "http" or not scope["path"].startswith("/api/") or scope["path"] == RESTORE:
+            await self.app(scope, receive, send)
+            return
+        async with lifecycle.requests.one():
+            await self.app(scope, receive, send)
 
 
 class SecureSessionCookie:
@@ -126,24 +137,14 @@ def setup_logging() -> None:
 async def lifespan(app: FastAPI):
     config.ensure_dirs()
     setup_logging()
-    db.init(config.DATA_DIR / "programarr.db")
-    settings.reset_cache()
-    refsign.reset()
-    auth.reset_rate_limit()
-    hooks.reset_rate_limit()
-    mediux.reset()
-    mediux_account.reset()
-    runs.recover()
-    flow_store.recover()
-    jobs.runner.start(scheduler=config.SCHEDULER)
-    if config.SCHEDULER:
-        jobs.runner.later(20, poster_tasks.refresh_mediux)  # names renamed at MediUX' move, followed designers
+    db_backup.reset()
+    lifecycle.requests = lifecycle.Requests()
+    lifecycle.start()
     logging.getLogger("programarr").info("Programarr %s started, data in %s", config.VERSION, config.DATA_DIR)
     if config.password_missing():
         logging.getLogger("programarr").warning("No APP_PASSWORD: the web app stays locked. %s.", auth.MISSING)
     yield
-    mediux_account.reset()  # a sign-in waiting for approval ends with the app
-    await jobs.runner.stop()
+    await lifecycle.stop()
 
 
 def _dist_file(path: str) -> Path | None:
@@ -186,6 +187,7 @@ def create_app() -> FastAPI:
     app.add_middleware(SessionMiddleware, secret_key=config.secret_key(), session_cookie=SESSION_COOKIE,
                        max_age=30 * 86400, same_site="lax")
     app.add_middleware(SecureSessionCookie)  # outside the session middleware, to see its cookie
+    app.add_middleware(CountRequests)
 
     @app.exception_handler(HTTPException)
     async def http_error(request: Request, exc: HTTPException):

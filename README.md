@@ -147,6 +147,7 @@ saved, and Programarr does not use it.
 | [Collections and Home screen](docs/collections.md) | Collections, queue, franchise posters, row order, dates and weekdays |
 | [Overlays](docs/overlays.md) | The three layers, badge positions, going live, removing overlays |
 | [Remote access and webhooks](docs/remote-access.md) | HTTPS, reverse proxies, sign-in, webhooks from Radarr, Sonarr, and Plex |
+| [Database backups](docs/backups.md) | Nightly backups, restoring one, a copy on another disk |
 | [Development](docs/development.md) | Running a checkout, tests, demo, API types, releases |
 
 ## Updates and backups
@@ -158,7 +159,8 @@ docker compose pull programarr
 docker compose up -d
 ```
 
-Programarr updates its database when it starts and keeps a copy of the old one.
+Programarr updates its database when it starts and keeps a copy of the old one. It also [backs up the
+database](docs/backups.md) every night. You can restore one of these backups under **Settings › Database**.
 
 Back up the `data` folder before you update. It holds the database, the keys of your services, logs,
 archived posters, the poster backup, and the clean originals of overlays, so keep the copy private. The

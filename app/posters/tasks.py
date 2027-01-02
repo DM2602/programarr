@@ -215,13 +215,17 @@ async def _follow_up(result: library.SyncResult) -> dict:
     return {key: value for key, value in summary.items() if value}
 
 
-async def check_folders() -> dict:
+async def check_folders(relink: bool = False) -> dict:
     """Every folder, for poster files added, replaced or deleted outside Programarr (setting
-    folder_check_hours; a sync reads only the folders of titles Plex changed)."""
+    folder_check_hours; a sync reads only the folders of titles Plex changed).
+    relink: the database came back from a backup; titles follow the set again that wrote their posters since."""
     settings.set("last_folder_check", db.now())
     jobs.progress(message="Checking folders…")
     notes: dict[str, list[str]] = {"vanished": [], "appeared": []}
     result: dict = {"checked": await library.scan_files_async(None, notes, progress_message="Checking folders…")}
+    if relink:
+        for item_key in dict.fromkeys(notes.get("from_set", [])):
+            await detect.relink(item_key, replace=True)
     if settings.get("automation"):
         try:
             result.update(await _follow_up(library.SyncResult(vanished=notes["vanished"], appeared=notes["appeared"])))
