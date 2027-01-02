@@ -62,11 +62,11 @@ def clean(path: Path | str) -> bytes:
     return imaging.strip_stamp(data)
 
 
-def as_by_0_1_5(path: Path) -> None:
-    """Up to then the stamp did not say when the overlays were drawn."""
-    data = path.read_bytes()
-    info = {key: value for key, value in imaging.read_stamp(data).items() if key != "d"}
-    path.write_bytes(imaging.stamp(data, path.suffix, info))
+def as_version_0_1_5(monkeypatch) -> None:
+    """Up to then the stamp of a poster did not say when its overlays were drawn."""
+    stamp = imaging.stamp
+    monkeypatch.setattr(imaging, "stamp", lambda data, ext, info: stamp(
+        data, ext, {name: value for name, value in info.items() if name != "d"}))
 
 
 def backup_copy(key: str) -> Path | None:
@@ -100,8 +100,29 @@ async def test_overlays_drawn_again_since(titles, past):  # noqa: F811
     assert titles.dune_file.read_bytes() == before
 
 
+async def test_overlays_that_0_1_5_drew_again_since(titles, past, monkeypatch):  # noqa: F811
+    """They look like a poster edited by hand, and nothing may overwrite that. It is settled with the next poster."""
+    as_version_0_1_5(monkeypatch)
+    dune = f"m:{titles.dune}"
+    await engine.go_live("1")
+    past.keep()
+    titles.mdblist.ratings["movie:438631"]["score"] = 64
+    db.get().execute("UPDATE media_cache SET ratings_at=0 WHERE tmdb_id=438631")
+    assert (await engine.run("1"))["written"] == 1
+    newer = titles.dune_file.read_bytes()
+    past.back()
+    await tasks.check_folders()
+    assert slot(dune)["mode"] == "extern" and len(outside_changes()) == 1
+    await engine.run("1")
+    assert titles.dune_file.read_bytes() == newer
+    await apply.apply(titles.dune, [Assignment(dune, upload_ref("movie", name="dune-new"))], "manual", "manual")
+    assert store.in_place(dune) and slot(dune)["mode"] == "manual"
+
+
 @pytest.mark.parametrize("version", ["0.1.5", "this"])
-async def test_new_poster_with_overlays_since(titles, past, version):  # noqa: F811
+async def test_new_poster_with_overlays_since(titles, past, monkeypatch, version):  # noqa: F811
+    if version == "0.1.5":
+        as_version_0_1_5(monkeypatch)
     dune = f"m:{titles.dune}"
     await engine.go_live("1")
     first = Path(store.state(dune)["original"])
@@ -109,8 +130,6 @@ async def test_new_poster_with_overlays_since(titles, past, version):  # noqa: F
     await apply.apply(titles.dune, [Assignment(dune, upload_ref("movie", name="dune-new"))], "manual", "manual")
     written = slot(dune)
     assert not first.exists()
-    if version == "0.1.5":
-        as_by_0_1_5(titles.dune_file)
     past.back()
 
     await tasks.check_folders()
@@ -242,8 +261,11 @@ async def test_overlays_right_after_going_back(titles, past, then):  # noqa: F81
     assert titles.dune_file.read_bytes() == before and not outside_changes()
 
 
-async def test_a_poster_edited_by_hand_stays(titles, past):  # noqa: F811
+@pytest.mark.parametrize("version", ["0.1.5", "this"])
+async def test_a_poster_edited_by_hand_stays(titles, past, monkeypatch, version):  # noqa: F811
     """An image editor can keep the stamp. Its times say that Programarr wrote nothing since."""
+    if version == "0.1.5":
+        as_version_0_1_5(monkeypatch)
     dune = f"m:{titles.dune}"
 
     def edit() -> bytes:

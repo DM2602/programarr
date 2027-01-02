@@ -36,6 +36,8 @@ Backups from an older version are brought up to date. One from a newer version c
 
 - Programarr reads all folders. Posters it wrote after the backup are recognised: they stay, follow their set again,
   and keep their clean original. Overlays are drawn again with the options of the backup.
+- When version 0.1.5 or earlier drew new overlays on a poster after the backup, the poster counts as changed by someone
+  else. Choose a poster for the title again, then Programarr keeps it up to date.
 - Flows wait for their next regular time.
 - The sign-in to MediUX and the addresses for webhooks stay as they are now.
 - Radarr, Sonarr, Plex, and MDBList do not go back. A collection, playlist, or list that a flow made after the backup
