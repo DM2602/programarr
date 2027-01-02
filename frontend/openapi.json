@@ -9770,6 +9770,17 @@
               }
             ],
             "title": "Dry Run"
+          },
+          "release": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Release"
           }
         },
         "type": "object",
@@ -10061,6 +10072,17 @@
             "type": "array",
             "title": "Notes"
           },
+          "held": {
+            "items": {
+              "$ref": "#/components/schemas/HeldMirror"
+            },
+            "type": "array",
+            "title": "Held"
+          },
+          "can_release": {
+            "type": "boolean",
+            "title": "Can Release"
+          },
           "current": {
             "type": "boolean",
             "title": "Current"
@@ -10124,6 +10146,8 @@
           "mdblist",
           "playlists",
           "notes",
+          "held",
+          "can_release",
           "current",
           "nodes",
           "sources",
@@ -11609,6 +11633,47 @@
         },
         "type": "object",
         "title": "HTTPValidationError"
+      },
+      "HeldMirror": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "title": "Key"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "before": {
+            "type": "integer",
+            "title": "Before"
+          },
+          "after": {
+            "type": "integer",
+            "title": "After"
+          },
+          "leaving": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Leaving"
+          },
+          "count": {
+            "type": "integer",
+            "title": "Count"
+          }
+        },
+        "type": "object",
+        "required": [
+          "key",
+          "title",
+          "before",
+          "after",
+          "leaving",
+          "count"
+        ],
+        "title": "HeldMirror"
       },
       "HistoryPage": {
         "properties": {
@@ -18765,6 +18830,14 @@
             "title": "Match Open",
             "default": 0
           },
+          "flows_held": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Flows Held",
+            "default": []
+          },
           "flows_failed": {
             "type": "integer",
             "title": "Flows Failed",
@@ -18784,6 +18857,7 @@
           "unlinked_with_files",
           "detect_open",
           "match_open",
+          "flows_held",
           "flows_failed",
           "franchises_review"
         ],

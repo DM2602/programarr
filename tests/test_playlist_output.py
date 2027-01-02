@@ -88,9 +88,12 @@ async def test_complete_result_without_playable_titles(world, setup):
     key, = lists.rows
     assert lists.keys(key) == [a, b]
     world.tmdb.charts[chart] = ["movie:1002"]
-    dry = await engine.run(flow, dry_run=True)
+    held = await engine.run(flow)
+    assert preview(held)["removed"] == ["Guarding Stars", "The Grinch"] and lists.keys(key) == [a, b]
+    agreed = store.release(flow, held["run"])
+    dry = await engine.run(flow, dry_run=True, released=agreed)
     assert dry["playlists"]["removed"] == 2 and lists.keys(key) == [a, b]
-    assert (await engine.run(flow))["outcome"] == "ok"
+    assert (await engine.run(flow, released=agreed))["outcome"] == "ok"
     assert lists.keys(key) == [] and key in lists.rows
     lists.calls.clear()
     assert (await engine.run(flow))["outcome"] == "ok" and not lists.calls
@@ -368,7 +371,7 @@ async def test_run_preview_is_bounded_without_truncating_sync(world, setup, monk
     assert preview(live)["item_count"] == 2 and len(preview(live)["items"]) == 1
     lists.add(key, [c, c])
     store.update(flow, graph=output(max_items=1))
-    plan = preview(await engine.run(flow))
+    plan = preview(await engine.run(flow, released={"playlist:out": 1}))
     assert plan["removed_count"] == 3 and len(plan["removed"]) == 1
     assert plan["skipped_count"] == 2 and len(plan["skipped"]) == 1
     assert lists.keys(key) == [a]

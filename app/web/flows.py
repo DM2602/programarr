@@ -200,8 +200,13 @@ async def clone(flow_id: int):
 @router.post("/flows/{flow_id}/run", response_model=JobStarted)
 async def run(flow_id: int, body: FlowRunBody | None = None):
     _flow_or_404(flow_id)
+    dry_run, released = body.dry_run if body else None, None
+    if body and body.release is not None:
+        released, dry_run = store.release(flow_id, body.release), False
+        if released is None:
+            raise HTTPException(409, "There is a newer run, or the flow has changed")
     try:
-        job = engine.start(flow_id, "manual", body.dry_run if body else None)
+        job = engine.start(flow_id, "manual", dry_run, released)
     except engine.FlowError as exc:
         raise HTTPException(409 if "running" in str(exc) else 400, str(exc)) from exc
     return {"job": job}

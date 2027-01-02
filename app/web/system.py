@@ -95,6 +95,7 @@ async def overview():
             "detect_open": counts["review_kinds"].get("detect", 0),
             "match_open": list_runs.problem_count(),
             "flows_failed": flow_store.failed_count(),
+            "flows_held": flow_store.held_runs(),
             "franchises_review": franchises.review_count(),
         },
         "recent": views.recent_cards(),

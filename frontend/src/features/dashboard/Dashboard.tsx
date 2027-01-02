@@ -131,6 +131,14 @@ function todos(todo: Overview["todo"]): Todo[] {
       tone: "red",
       icon: ShareIcon,
     },
+    todo.flows_held.length > 0 && {
+      key: "flows-held",
+      to: `/flows/runs/${todo.flows_held[0]}`,
+      count: todo.flows_held.length,
+      text: `${todo.flows_held.length === 1 ? "flow" : "flows"} with removals on hold`,
+      tone: "yellow",
+      icon: ShareIcon,
+    },
     todo.franchises_review > 0 && {
       key: "franchises",
       to: "/collections?tab=franchises",

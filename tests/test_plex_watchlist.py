@@ -505,7 +505,9 @@ async def test_a_partial_list_takes_nothing_out_of_a_collection(numbered):
     result = await engine.run(flow_id)
     assert result["outcome"] == "ok" and members() == 3
     watchlist.titles[:] = []  # everything watched
-    await engine.run(flow_id)
+    held = await engine.run(flow_id)
+    assert members() == 3  # most titles at once: only once the user agrees
+    await engine.run(flow_id, released=store.release(flow_id, held["run"]))
     assert members() == 0
     watchlist.titles[:] = everything
     await engine.run(flow_id)

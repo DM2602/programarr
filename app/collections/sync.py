@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 
 from .. import arr, db, jobs, notify
 from ..arr import library as arr_library
+from ..flows import holds
 from ..flows.nodes import Title, Verdict, by_rank
 from ..media import store as media_store
 from ..plex import COLLECTION_SORT, TYPE_MOVIE, TYPE_SHOW, Plex, PlexError
@@ -41,6 +42,7 @@ class Outcome:
     counts: dict[str, int] = field(default_factory=lambda: {port: 0 for port in PORTS})
     notes: list[str] = field(default_factory=list)
     title: str = ""
+    held: holds.Hold | None = None  # a mirror that would have lost most of its titles
 
     def put(self, media_id: int, port: str, detail: str = "") -> None:
         """A title's outcome; a later one replaces an earlier one (a skipped title leaves the collection)."""
@@ -86,17 +88,33 @@ async def _members(plex: Plex, collection: dict) -> list[str] | None:
 
 async def run_output(collection_id: int, titles: list[Title], arr_titles: dict[int, str], list_name: str | None,
                      dry_run: bool, values: dict | None = None, incomplete: str | None = None,
-                     sort_title: str = "") -> Outcome:
+                     sort_title: str = "", released: dict[str, int] | None = None) -> Outcome:
     """One collection output in a flow run: the titles' states, and in a live run Plex brought in line.
     `values` are the source's own placeholders (an award source: {year} of its ceremony). `incomplete`
-    names a source that failed or answered only in part: then nothing leaves the collection, as in Append."""
+    names a source that failed or answered only in part: then nothing leaves the collection, as in Append.
+    The same goes for a result with far fewer titles, unless the user `released` it (see flows/holds.py)."""
     async with _lock(collection_id):
-        return await _run_output(collection_id, titles, arr_titles, list_name, dry_run, values, incomplete, sort_title)
+        return await _run_output(collection_id, titles, arr_titles, list_name, dry_run, values, incomplete, sort_title,
+                                 released)
+
+
+def hold(collection: dict, members: dict[int, dict], target: list[Title], title: str,
+         released: dict[str, int] | None = None) -> holds.Hold | None:
+    """A mirror that would lose most of its titles, and with them most of those in Plex. Titles that are not in Plex yet
+    count, or a chart with new ones throughout would ask every week, but without them alone nothing is lost."""
+    wanted = {entry.media_id for entry in target}
+    in_plex = [media_id for media_id, row in members.items() if row["state"] == "in_plex"]
+    leaving = [media_id for media_id in in_plex if media_id not in wanted]
+    key = f"collection:{collection['id']}"
+    if len(leaving) * 2 <= len(in_plex) or not holds.too_few(key, len(members), len(target), released):
+        return None
+    names = db.get().query_in("SELECT title FROM media_cache WHERE id IN ({marks})", leaving)
+    return holds.hold(key, title, len(members), len(target), sorted(row["title"] or "" for row in names))
 
 
 async def _run_output(collection_id: int, titles: list[Title], arr_titles: dict[int, str], list_name: str | None,
                       dry_run: bool, values: dict | None = None, incomplete: str | None = None,
-                      sort_title: str = "") -> Outcome:
+                      sort_title: str = "", released: dict[str, int] | None = None) -> Outcome:
     outcome = Outcome()
     collection = store.get(collection_id)
     if collection is not None and collection.get("smart"):
@@ -112,10 +130,11 @@ async def _run_output(collection_id: int, titles: list[Title], arr_titles: dict[
     outcome.title = store.resolve(collection["name_template"], list_name, values=values)
     mirror = collection["sync_mode"] == "mirror"
     incomplete_mirror = mirror and bool(incomplete)
+    moving = collection["plex_library"] not in (None, lib["key"])  # that deletes the collection from its library
     if incomplete_mirror:
         outcome.notes.append(f"{outcome.title}: nothing taken out, {incomplete}")
-        if collection["plex_library"] not in (None, lib["key"]):
-            return outcome  # a move would delete the collection from its current library
+        if moving:
+            return outcome
     candidates: list[Title] = []
     for title in by_rank(titles):
         if title.media.get("kind") != kind:
@@ -140,8 +159,16 @@ async def _run_output(collection_id: int, titles: list[Title], arr_titles: dict[
     asked, notes = await requested([title for title in target if title.media_id not in copies], arr_titles)
     outcome.notes.extend(notes)
     plex = Plex.from_settings()
-    current = ({row["media_id"]: row for row in store.items(collection_id)}
-               if collection["membership_library"] == lib["key"] else {})
+    items = {row["media_id"]: row for row in store.items(collection_id)}
+    current = items if collection["membership_library"] == lib["key"] else {}
+    if mirror and not incomplete_mirror:
+        outcome.held = hold(collection, items if moving else current, target, outcome.title, released)
+        if outcome.held:
+            incomplete_mirror = True  # from here on like a source that answered only in part
+            kept = f"not moved to {lib['title']}" if moving else "nothing taken out"
+            outcome.notes.append(f"{outcome.title}: {kept}, {outcome.held.reason}")
+            if moving:
+                return outcome
     try:
         members = await _members(plex, collection)
     except PlexError as exc:

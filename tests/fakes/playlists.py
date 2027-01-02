@@ -26,7 +26,7 @@ class Playlists:
             entry = {"ratingKey": key, "playlistItemID": self.next_entry}
             if key in self.plex.episodes:
                 episode = self.plex.episodes[key]
-                entry.update(type="episode", title=f"Episode {episode['index']}",
+                entry.update(type="episode", title=f"Episode {episode['index']}", grandparentRatingKey=episode["show"],
                              grandparentTitle=self.plex.items[episode["show"]]["title"])
             else:
                 movie = self.plex.items[key]

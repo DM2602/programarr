@@ -3687,6 +3687,8 @@ export interface components {
         FlowRunBody: {
             /** Dry Run */
             dry_run?: boolean | null;
+            /** Release */
+            release?: number | null;
         };
         /** FlowRunBrief */
         FlowRunBrief: {
@@ -3777,6 +3779,10 @@ export interface components {
             playlists: components["schemas"]["PlaylistTotals"] | null;
             /** Notes */
             notes: string[];
+            /** Held */
+            held: components["schemas"]["HeldMirror"][];
+            /** Can Release */
+            can_release: boolean;
             /** Current */
             current: boolean;
             /** Nodes */
@@ -4272,6 +4278,21 @@ export interface components {
         HTTPValidationError: {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
+        };
+        /** HeldMirror */
+        HeldMirror: {
+            /** Key */
+            key: string;
+            /** Title */
+            title: string;
+            /** Before */
+            before: number;
+            /** After */
+            after: number;
+            /** Leaving */
+            leaving: string[];
+            /** Count */
+            count: number;
         };
         /** HistoryPage */
         HistoryPage: {
@@ -6546,6 +6567,11 @@ export interface components {
              * @default 0
              */
             match_open: number;
+            /**
+             * Flows Held
+             * @default []
+             */
+            flows_held: number[];
             /**
              * Flows Failed
              * @default 0

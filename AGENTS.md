@@ -176,6 +176,9 @@ These are settled. They can look like gaps or bugs, so do not "fix" them on the 
   the drawn one, also when the set has one for the collection.
 - Overlays are written to files in the media folder, never uploaded to Plex. The clean original is kept.
 - Collections made by others are only deleted when the user selects them.
+- A mirror removes nothing when its result has fewer than half of the titles it had, an empty result included. For a
+  collection, more than half of its titles in Plex must be leaving as well. The user removes them on the page of the run.
+  A new output that removes titles needs the same rule (`app/flows/holds.py`).
 
 **Behavior**
 
